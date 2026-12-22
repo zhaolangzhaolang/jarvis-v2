@@ -22,6 +22,18 @@ class KnowledgeReasonerTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_revoked_facts_are_excluded_from_reasoning_and_prompt_context(self):
+        self.memory.remember_fact("active_windows_goal", "Build the Windows Jarvis brain", "goal")
+        self.memory.remember_fact("revoked_windows_goal", "Use an outdated platform", "goal")
+        self.memory.revoke_fact("revoked_windows_goal", "No longer valid")
+        result = self.reasoner.analyze("Windows")
+        keys = {fact["key"] for fact in result["facts"]}
+        self.assertIn("active_windows_goal", keys)
+        self.assertNotIn("revoked_windows_goal", keys)
+        context = self.reasoner.prompt_context("Windows")
+        self.assertIn("active_windows_goal", context)
+        self.assertNotIn("revoked_windows_goal", context)
+
     def test_surfaces_related_facts_and_possible_conflict_without_mutation(self):
         self.memory.remember_fact("windows_project_goal", "Build the Windows Jarvis brain", "goal")
         self.memory.remember_fact("windows_project_goal_old", "Build the Ubuntu Jarvis brain", "goal")
