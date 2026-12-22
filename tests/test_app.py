@@ -883,6 +883,117 @@ class TestAskJarvisToolRouting(unittest.TestCase):
 
 
 
+class TestCapabilityVerificationTaskReport(unittest.TestCase):
+    def test_capability_verification_persists_summary_to_linked_task_without_completing_step(self):
+        import json
+
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        task_store.get.return_value = {
+            "id": "task-123",
+            "status": "in_progress",
+            "steps": [{"index": 4, "status": "in_progress"}],
+        }
+        registry = Mock()
+        registry.get.side_effect = [
+            {
+                "capability_id": "windows_core",
+                "name": "Windows Core",
+                "version": "1.0",
+                "development_task_id": "task-123",
+                "acceptance_checks": ["tests/test_core.py"],
+            },
+            {
+                "capability_id": "windows_core",
+                "status": "planned",
+                "verification_status": "passed",
+            },
+        ]
+        registry.record_verification.return_value = {
+            "verification_status": "passed",
+            "verification": {
+                "duration_seconds": 2.5,
+                "exit_code": 0,
+                "summary": "all tests passed",
+            },
+        }
+        tools = Mock()
+        tools.call.return_value = json.dumps({
+            "status": "passed",
+            "target": "tests/test_core.py",
+            "exit_code": 0,
+            "duration_seconds": 2.5,
+            "summary": "all tests passed",
+        })
+        with patch.object(app, "Brain") as brain_cls, \\
+             patch.object(app, "Memory"), \\
+             patch.object(app, "TaskStore", return_value=task_store), \\
+             patch.object(app, "CapabilityRegistry", return_value=registry), \\
+             patch.object(app, "ToolRegistry", return_value=(tools, Mock())), \\
+             patch.object(app, "Evolution"), \\
+             patch.object(app, "ExperienceStore"), \\
+             patch.object(app, "KnowledgeReasoner"), \\
+             patch.object(app, "AgentOrchestrator"), \\
+             patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]), \\
+             redirect_stdout(output):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+
+        task_store.record_step_result.assert_called_once()
+        args = task_store.record_step_result.call_args.args
+        self.assertEqual(args[:2], ("task-123", 4))
+        self.assertIn("tests/test_core.py: passed", args[2])
+        self.assertIn("all tests passed", args[2])
+        self.assertIn("不是步骤完成证明", args[2])
+        self.assertIn("/task-confirm", args[2])
+        self.assertIn("未更改步骤状态", output.getvalue())
+
+    def test_capability_verification_without_linked_task_does_not_write_task_report(self):
+        import json
+
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        registry = Mock()
+        registry.get.side_effect = [
+            {
+                "capability_id": "windows_core",
+                "name": "Windows Core",
+                "version": "1.0",
+                "acceptance_checks": ["tests/test_core.py"],
+            },
+            {"capability_id": "windows_core", "status": "planned", "verification_status": "passed"},
+        ]
+        registry.record_verification.return_value = {
+            "verification_status": "passed",
+            "verification": {"duration_seconds": 1, "exit_code": 0, "summary": ""},
+        }
+        tools = Mock()
+        tools.call.return_value = json.dumps({
+            "status": "passed", "exit_code": 0, "duration_seconds": 1,
+        })
+        with patch.object(app, "Brain") as brain_cls, \\
+             patch.object(app, "Memory"), \\
+             patch.object(app, "TaskStore", return_value=task_store), \\
+             patch.object(app, "CapabilityRegistry", return_value=registry), \\
+             patch.object(app, "ToolRegistry", return_value=(tools, Mock())), \\
+             patch.object(app, "Evolution"), \\
+             patch.object(app, "ExperienceStore"), \\
+             patch.object(app, "KnowledgeReasoner"), \\
+             patch.object(app, "AgentOrchestrator"), \\
+             patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]), \\
+             redirect_stdout(output):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+
+        task_store.record_step_result.assert_not_called()
+
+
 class TestCapabilityProposalTaskPrompt(unittest.TestCase):
     def test_task_prompt_includes_proposal_as_untrusted_reference_not_write_authorization(self):
         task = {

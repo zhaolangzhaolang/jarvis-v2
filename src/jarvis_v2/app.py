@@ -681,6 +681,7 @@ def main() -> None:
                 print(f"JARVIS: 开始验证 {item['capability_id']} v{item['version']}；每个测试目标硬限制 300 秒。")
                 if linked_task_id:
                     print(f"JARVIS: 验收结果将关联开发任务 {linked_task_id} 的第 {verification_step_index} 步。")
+                verification_records = []
                 for target in item.get("acceptance_checks", []):
                     raw_report = tools.call("run_tests", target)
                     report = None
@@ -706,10 +707,42 @@ def main() -> None:
                         task_id=linked_task_id,
                         step_index=verification_step_index if linked_task_id else None,
                     )
+                    verification_records.append({
+                        "target": target,
+                        "status": recorded["verification_status"],
+                        "duration_seconds": recorded["verification"]["duration_seconds"],
+                        "exit_code": recorded["verification"].get("exit_code"),
+                        "summary": str(recorded["verification"].get("summary", ""))[:500],
+                    })
                     print(f"JARVIS: {target} -> {recorded['verification_status']}（耗时 {recorded['verification']['duration_seconds']} 秒）")
                     if recorded["verification_status"] != "passed":
                         print("JARVIS: 验证未全部通过，停止后续测试；能力不会被自动启用。")
                         break
+                if linked_task_id and verification_records:
+                    report_lines = [
+                        f"能力验收：{item['capability_id']} v{item['version']}",
+                        f"验收时间：{verification_records[-1]['target']} 完成后记录",
+                    ]
+                    for result in verification_records:
+                        report_lines.append(
+                            f"- {result['target']}: {result['status']}；"
+                            f"耗时 {result['duration_seconds']} 秒；退出码 {result['exit_code']}"
+                        )
+                        if result["summary"]:
+                            report_lines.append(f"  摘要：{result['summary']}")
+                    report_lines.append(
+                        "能力验收结果已写入能力登记；此记录不是步骤完成证明，"
+                        "仍需主人审阅并使用 /task-confirm 确认。"
+                    )
+                    try:
+                        task_store.record_step_result(
+                            linked_task_id, verification_step_index, "\\n".join(report_lines),
+                        )
+                        print(f"JARVIS: 验收摘要已保存到开发任务 {linked_task_id} 第 {verification_step_index} 步；未更改步骤状态。")
+                    except (ValueError, OSError, RuntimeError) as task_error:
+                        print(
+                            f"JARVIS: 能力验收已写入能力登记，但任务步骤摘要保存失败：{task_error}"
+                        )
                 latest = capability_registry.get(capability_id)
                 print(f"JARVIS: 当前状态 {latest['status']}；验证状态 {latest['verification_status']}。通过测试仍需主人使用 /capability-approve 明确批准。")
             except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
