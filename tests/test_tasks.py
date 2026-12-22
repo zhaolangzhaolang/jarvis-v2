@@ -115,8 +115,8 @@ class TaskStoreTests(unittest.TestCase):
         task = self.store.create("截断报告", ["执行步骤"])
         updated = self.store.record_step_result(task["id"], 1, "甲" * 4100)
         result = updated["steps"][0]["last_result"]
-        self.assertTrue(result.endswith("\\n[结果已截断]"))
-        self.assertNotIn("\\\\n[结果已截断]", result)
+        self.assertTrue(result.endswith("\n[结果已截断]"))
+        self.assertNotIn("\\n[结果已截断]", result)
         self.assertLess(len(result), 4020)
 
 
