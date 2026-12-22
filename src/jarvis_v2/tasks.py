@@ -257,6 +257,45 @@ class TaskStore:
             }
             if error_type:
                 safe_event["error_type"] = error_type[:80]
+            evidence = event.get("result_evidence")
+            if evidence is not None:
+                if not isinstance(evidence, dict):
+                    raise ValueError("工具结果证据必须是对象")
+                kind = evidence.get("kind", "tool_return")
+                if not isinstance(kind, str):
+                    raise ValueError("工具结果证据 kind 必须是文本")
+                safe_evidence = {"kind": kind[:40]}
+                for key in ("result_status", "target", "path"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if not isinstance(value, str):
+                            raise ValueError(f"工具结果证据 {key} 必须是文本")
+                        safe_evidence[key] = value[:240]
+                for key in ("sha256", "before_sha256", "after_sha256",
+                            "current_sha256", "proposed_sha256"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if not isinstance(value, str) or len(value) != 64 or any(
+                            char not in "0123456789abcdef" for char in value.lower()
+                        ):
+                            raise ValueError(f"工具结果证据 {key} 必须是 SHA-256")
+                        safe_evidence[key] = value.lower()
+                exit_code = evidence.get("exit_code")
+                if exit_code is not None:
+                    if isinstance(exit_code, bool) or not isinstance(exit_code, int):
+                        raise ValueError("工具结果证据 exit_code 必须是整数或 null")
+                    safe_evidence["exit_code"] = exit_code
+                duration = evidence.get("duration_seconds")
+                if duration is not None:
+                    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+                        raise ValueError("工具结果证据 duration_seconds 必须是数字")
+                    safe_evidence["duration_seconds"] = max(0, min(float(duration), 86400))
+                write_performed = evidence.get("write_performed")
+                if write_performed is not None:
+                    if not isinstance(write_performed, bool):
+                        raise ValueError("工具结果证据 write_performed 必须是布尔值")
+                    safe_evidence["write_performed"] = write_performed
+                safe_event["result_evidence"] = safe_evidence
             safe_events.append(safe_event)
         successful_returns = sum(item["status"] == "success" for item in safe_events)
         failed_calls = sum(item["status"] == "failed" for item in safe_events)
