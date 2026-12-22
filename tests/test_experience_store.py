@@ -2,10 +2,12 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import Mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from jarvis_v2.experience_store import ExperienceStore
+from jarvis_v2.agent import AgentOrchestrator
 
 
 class ExperienceStoreTests(unittest.TestCase):
@@ -72,6 +74,31 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertIn("仅供参考", context)
         self.assertIn("[unverified]", context)
         self.assertIn("不得作为已验证方案", context)
+
+    def test_agent_retrieves_prior_experience_and_records_current_attempt(self):
+        self.record()
+        task_store = Mock()
+        task_store.start_step_attempt.return_value = {"id": "attempt-2"}
+        task_store.finish_step_attempt.return_value = {
+            "steps": [{"index": 1, "status": "in_progress",
+                       "execution_attempts": [{"id": "attempt-2", "status": "reported"}]}]
+        }
+        agent = AgentOrchestrator(task_store, experience_store=self.store)
+        prompt_step = {}
+        result = agent.run_one_step(
+            "task-1",
+            prepare_step=Mock(return_value={
+                "status": "ready",
+                "task": {"id": "task-1", "goal": "Windows package install"},
+                "step": {"index": 1, "description": "Run Windows tests"},
+            }),
+            build_prompt=Mock(side_effect=lambda task, step: prompt_step.update(step) or "prompt"),
+            execute=Mock(return_value="completed report"),
+            verify_evidence=Mock(return_value={"status": "needs_review", "issues": []}),
+        )
+        self.assertIn("[unverified]", prompt_step["experience_context"])
+        self.assertTrue(result["experience_id"])
+        self.assertEqual(len(self.store.search("Windows", 5)), 2)
 
     def test_search_and_limit_validation(self):
         self.record()
