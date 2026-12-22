@@ -61,10 +61,10 @@ class ToolRegistryTests(unittest.TestCase):
         with patch("jarvis_v2.tools.prepare_repair_change", return_value='{"status":"awaiting_owner_approval"}') as prepare:
             result = self.tools.call_from_model(
                 "prepare_repair_change",
-                {"path": "src/sample.py", "content": "new", "expected_sha256": "a" * 64},
+                {"path": "src/sample.py", "content": "new", "expected_sha256": "a" * 64, "test_target": "test_sample.py::Sample::test_value"},
             )
         self.assertIn("awaiting_owner_approval", result)
-        prepare.assert_called_once_with("src/sample.py", "new", "a" * 64)
+        prepare.assert_called_once_with("src/sample.py", "new", "a" * 64, "test_sample.py::Sample::test_value")
 
     def test_model_direct_write_call_is_rejected(self) -> None:
         with self.assertRaisesRegex(KeyError, "未授权"):
