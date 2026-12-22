@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -47,6 +48,16 @@ def _test_file_path(value: Any) -> str | None:
     ):
         return None
     return path
+
+
+def _finite_nonnegative_number(value: Any) -> int | float | None:
+    """Accept finite non-negative numeric metadata, excluding booleans."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+        return None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def _safe_evidence_value(value: Any, depth: int = 0) -> Any:
@@ -258,7 +269,7 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
         "last_progress": last_progress[:500] if isinstance(last_progress, str) else None,
         "last_visible_test": last_visible_test[:500] if isinstance(last_visible_test, str) else None,
         "last_visible_test_state": last_visible_test_state[:80] if isinstance(last_visible_test_state, str) else None,
-        "duration_seconds": duration_seconds if isinstance(duration_seconds, (int, float)) and not isinstance(duration_seconds, bool) and duration_seconds >= 0 else None,
+        "duration_seconds": _finite_nonnegative_number(duration_seconds),
         "exit_code": exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
         "runner_next_steps": next_steps,
         "historical_knowledge": history,
