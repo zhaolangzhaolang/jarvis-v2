@@ -100,6 +100,38 @@ def diagnose_test_output(output: str, status: str, root: Path | None = None) -> 
 
 
 
+def _parse_unittest_test_id(test_id: str) -> dict[str, str] | None:
+    """Map a unittest ID to its test file, class, and method.
+
+    unittest IDs may include package components (for example,
+    package.tests.test_sample.Sample.test_case). The final two components
+    identify the TestCase class and method; all preceding components form
+    the importable module path.
+    """
+    if not isinstance(test_id, str):
+        return None
+    parts = test_id.split(".")
+    if len(parts) < 3:
+        return None
+    module_parts, test_class, test_method = parts[:-2], parts[-2], parts[-1]
+    identifier = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\\Z")
+    if not all(identifier.fullmatch(part) for part in parts):
+        return None
+    if not test_method.startswith("test_"):
+        return None
+    # unittest discover -s tests imports top-level test modules without the
+    # "tests." prefix; package-qualified IDs retain their package segments.
+    if module_parts and module_parts[0] == "tests":
+        module_parts = module_parts[1:]
+    if not module_parts or not module_parts[-1].startswith("test_"):
+        return None
+    return {
+        "test_file": "tests/" + "/".join(module_parts) + ".py",
+        "test_class": test_class,
+        "test_method": test_method,
+    }
+
+
 def build_test_failure_report(output: str, status: str, target: str,
                               duration_seconds: float, exit_code: int | None,
                               root: Path | None = None) -> dict:
@@ -161,7 +193,7 @@ def build_test_failure_report(output: str, status: str, target: str,
         if match:
             failed_test_ids.append(match.group(1))
     parsed_test = failed_test_ids[0] if failed_test_ids else None
-    test_parts = parsed_test.split(".") if parsed_test else []
+    parsed_identity = _parse_unittest_test_id(parsed_test) if parsed_test else None
     primary_location = next(
         (location for location in reversed(source_locations) if not location["path"].startswith("tests/")),
         source_locations[-1] if source_locations else None,
@@ -188,9 +220,9 @@ def build_test_failure_report(output: str, status: str, target: str,
         "timeout_seconds": TEST_TIMEOUT_SECONDS, "exit_code": exit_code,
         "failed_tests": failures, "source_locations": source_locations,
         "failed_test_ids": failed_test_ids,
-        "test_file": test_parts[0].replace(".", "/") + ".py" if test_parts else None,
-        "test_class": test_parts[-2] if len(test_parts) >= 3 else None,
-        "test_method": test_parts[-1] if len(test_parts) >= 3 else None,
+        "test_file": parsed_identity["test_file"] if parsed_identity else None,
+        "test_class": parsed_identity["test_class"] if parsed_identity else None,
+        "test_method": parsed_identity["test_method"] if parsed_identity else None,
         "primary_source_location": primary_location,
         "last_progress": progress[-1] if progress else None,
         "last_visible_test": last_visible_test,
