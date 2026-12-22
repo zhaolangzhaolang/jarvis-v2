@@ -106,6 +106,37 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_review_command_displays_candidates_read_only(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-review", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.fact_review.return_value = [{
+                "kind": "potential_conflict",
+                "label": "同主题潜在冲突",
+                "reason": "需要主人判断",
+                "facts": [
+                    {"key": "project_goal", "content": "Finish Windows", "category": "goal"},
+                    {"key": "project_goal_old", "content": "Start mobile", "category": "goal"},
+                ],
+            }]
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("记忆审查发现 1 项候选", rendered)
+        self.assertIn("project_goal", rendered)
+        self.assertIn("project_goal_old", rendered)
+        self.assertIn("不会修改或删除", rendered)
+        memory_cls.return_value.fact_review.assert_called_once_with()
+
     def test_fact_compare_command_displays_potential_conflict(self):
         output = io.StringIO()
         with (
