@@ -52,17 +52,26 @@ class ToolRegistryTests(unittest.TestCase):
                 {"path": "src/sample.py", "content": "updated"},
             )
 
-    def test_model_schema_requires_hash_for_write_file(self) -> None:
-        spec = next(
-            item["function"]
-            for item in self.tools.model_tool_specs()
-            if item["function"]["name"] == "write_file"
-        )
-        self.assertEqual(
-            set(spec["parameters"]["required"]),
-            {"path", "content", "expected_sha256"},
-        )
-        self.assertFalse(spec["parameters"]["additionalProperties"])
+    def test_model_schema_does_not_expose_direct_file_writes(self) -> None:
+        names = {item["function"]["name"] for item in self.tools.model_tool_specs()}
+        self.assertNotIn("write_file", names)
+        self.assertIn("prepare_repair_change", names)
+
+    def test_model_can_only_stage_a_repair_for_owner_approval(self) -> None:
+        with patch("jarvis_v2.tools.prepare_repair_change", return_value='{"status":"awaiting_owner_approval"}') as prepare:
+            result = self.tools.call_from_model(
+                "prepare_repair_change",
+                {"path": "src/sample.py", "content": "new", "expected_sha256": "a" * 64},
+            )
+        self.assertIn("awaiting_owner_approval", result)
+        prepare.assert_called_once_with("src/sample.py", "new", "a" * 64)
+
+    def test_model_direct_write_call_is_rejected(self) -> None:
+        with self.assertRaisesRegex(KeyError, "未授权"):
+            self.tools.call_from_model(
+                "write_file",
+                {"path": "src/sample.py", "content": "new", "expected_sha256": "a" * 64},
+            )
 
     def test_repair_pattern_search_is_registered_for_model_calls(self) -> None:
         self.assertIn("find_repair_patterns", self.tools.names())
