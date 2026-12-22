@@ -113,6 +113,26 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_step_result(self, task_id: str, step_index: int, result: str) -> dict:
+        """Persist the latest execution report without changing the step status."""
+        if not isinstance(result, str) or not result.strip():
+            raise ValueError("步骤结果不能为空")
+        if len(result) > 4000:
+            result = result[:4000] + "\\n[结果已截断]"
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task["steps"] if item["index"] == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            step["last_result"] = result
+            step["result_updated_at"] = self._now()
+            task["updated_at"] = self._now()
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def resume(self, task_id: str) -> dict:
         task = self.get(task_id)
         task["next_step"] = next(
