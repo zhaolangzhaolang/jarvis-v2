@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from jarvis_v2.tasks import TaskStore
+from jarvis_v2.app import prepare_task_step
 from jarvis_v2.tools import ToolRegistry
 
 
@@ -54,6 +55,37 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(updated["steps"][0]["status"], "in_progress")
         names = {item["function"]["name"] for item in registry.model_tool_specs()}
         self.assertTrue({"create_task", "update_task_step", "list_tasks"}.issubset(names))
+
+    def test_prepare_task_step_marks_only_next_pending_step_in_progress(self):
+        task = self.store.create("继续任务", ["已完成步骤", "当前步骤", "后续步骤"])
+        self.store.update_step(task["id"], 1, "completed")
+
+        prepared = prepare_task_step(self.store, task["id"])
+
+        self.assertEqual(prepared["status"], "ready")
+        self.assertEqual(prepared["step"]["index"], 2)
+        self.assertEqual(prepared["step"]["status"], "in_progress")
+        saved = self.store.get(task["id"])
+        self.assertEqual(saved["steps"][2]["status"], "pending")
+
+    def test_prepare_task_step_does_not_skip_blocked_step(self):
+        task = self.store.create("存在阻塞", ["需要主人处理", "后续步骤"])
+        self.store.update_step(task["id"], 1, "blocked")
+
+        prepared = prepare_task_step(self.store, task["id"])
+
+        self.assertEqual(prepared["status"], "blocked")
+        self.assertEqual(prepared["step"]["index"], 1)
+        self.assertEqual(self.store.get(task["id"])["steps"][1]["status"], "pending")
+
+    def test_prepare_task_step_reports_fully_completed_task(self):
+        task = self.store.create("已完成任务", ["唯一步骤"])
+        self.store.update_step(task["id"], 1, "completed")
+
+        prepared = prepare_task_step(self.store, task["id"])
+
+        self.assertEqual(prepared["status"], "completed")
+        self.assertIsNone(prepared["step"])
 
     def test_empty_goal_and_steps_are_rejected(self):
         with self.assertRaises(ValueError):
