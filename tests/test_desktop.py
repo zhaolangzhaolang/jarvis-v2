@@ -395,5 +395,25 @@ class TestDesktopGlobalTaskRecommendation(unittest.TestCase):
         self.assertIn("WAITING", rendered)
 
 
+class TestDesktopTaskPlanSummary(unittest.TestCase):
+    def test_summary_shows_priority_dependencies_and_not_executed_state(self):
+        rendered = desktop.task_plan_summary({
+            "id": "plan-1", "goal": "构建 Windows 任务中心",
+            "priority": "high", "status": "pending",
+            "steps": [
+                {"index": 1, "description": "检查现状", "depends_on": []},
+                {"index": 2, "description": "实现任务面板", "depends_on": [1]},
+            ],
+        })
+        self.assertIn("PRIORITY  HIGH", rendered)
+        self.assertIn("2. 实现任务面板  /  DEPENDS ON 1", rendered)
+        self.assertIn("PLAN SAVED / NOT EXECUTED", rendered)
+
+    def test_summary_handles_empty_steps(self):
+        rendered = desktop.task_plan_summary({"id": "empty", "steps": []})
+        self.assertIn("JARVIS / TASK PLAN", rendered)
+        self.assertIn("PLAN SAVED / NOT EXECUTED", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()

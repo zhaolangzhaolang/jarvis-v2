@@ -630,6 +630,59 @@ class JarvisDesktop:
         view.configure(state="disabled")
         ttk.Button(window, text="关闭", command=window.destroy).pack(anchor="e", padx=12, pady=(0, 12))
 
+    def _open_task_planner(self) -> None:
+        from tkinter import messagebox, ttk
+
+        if self._busy:
+            messagebox.showinfo("JARVIS", "当前请求尚未完成，请稍后再规划任务。")
+            return
+        if not getattr(self.brain, "is_configured", False):
+            messagebox.showwarning("JARVIS", "请先配置模型连接，再使用自然语言任务规划。")
+            return
+        window = self._tk.Toplevel(self.root)
+        self._plan_window = window
+        window.title("JARVIS / NATURAL LANGUAGE TASK PLANNER")
+        window.geometry("680x360")
+        window.configure(bg="#07111f")
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=16)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(shell, text="DEFINE THE OBJECTIVE", style="Jarvis.TLabel",
+                  font=("Consolas", 11, "bold")).pack(anchor="w")
+        ttk.Label(shell, text="描述你希望 JARVIS 完成的目标。模型只生成并保存计划，不会自动执行。",
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(6, 12))
+        goal = self._tk.Text(shell, height=7, wrap="word", bg="#081827", fg="#d8f3ff",
+                             insertbackground="#ffffff", relief="flat", padx=10, pady=10)
+        goal.pack(fill="both", expand=True)
+        goal.focus_set()
+        submit = ttk.Button(shell, text="生成并保存计划", style="Jarvis.TButton")
+        submit.pack(anchor="e", pady=(12, 0))
+
+        def generate() -> None:
+            objective = goal.get("1.0", "end").strip()
+            if not objective:
+                messagebox.showwarning("JARVIS", "请先输入任务目标。", parent=window)
+                return
+            submit.configure(state="disabled")
+            goal.configure(state="disabled")
+            self._busy = True
+            self.send_button.configure(state="disabled")
+            self.status.configure(text="JARVIS 正在分析目标并构建任务依赖…")
+            self._hud_state = "ANALYZING"
+            self.mode_value.configure(text=self._hud_state)
+            self._draw_hud()
+
+            def work() -> None:
+                try:
+                    task = create_task_plan(self.brain, self.tools.task_store, objective)
+                    self._queue.put(("task_plan", task_plan_summary(task)))
+                except Exception as exc:
+                    self._queue.put(("error", f"任务规划失败：{type(exc).__name__}: {exc}"))
+
+            threading.Thread(target=work, name="jarvis-task-planner", daemon=True).start()
+
+        submit.configure(command=generate)
+        window.protocol("WM_DELETE_WINDOW", lambda: None)
+
     def _show_task_lifecycle(self) -> None:
         content = task_lifecycle_snapshot(self.tools.task_store)
         self._show_detail_window("JARVIS / TASK LIFECYCLE", content)
@@ -865,7 +918,13 @@ class JarvisDesktop:
         try:
             while True:
                 kind, value = self._queue.get_nowait()
-                self._append("jarvis" if kind == "answer" else "system", value)
+                self._append("jarvis" if kind in {"answer", "task_plan"} else "system", value)
+                if kind in {"task_plan", "error"} and self._plan_window is not None:
+                    try:
+                        self._plan_window.destroy()
+                    except self._tk.TclError:
+                        pass
+                    self._plan_window = None
                 self._busy = False
                 self.send_button.configure(state="normal")
                 self.status.configure(text=f"运行模式：{self.brain.status()}  |  记忆：{self.memory.path}")
