@@ -56,6 +56,17 @@ class TaskStoreTests(unittest.TestCase):
         names = {item["function"]["name"] for item in registry.model_tool_specs()}
         self.assertTrue({"create_task", "update_task_step", "list_tasks"}.issubset(names))
 
+    def test_model_cannot_mark_task_step_completed_without_owner_review(self):
+        task = self.store.create("主人核验完成", ["执行并检查"])
+        registry = ToolRegistry(task_store=self.store)
+
+        with self.assertRaisesRegex(ValueError, "模型不能自行确认步骤完成"):
+            registry.call_from_model("update_task_step", {
+                "task_id": task["id"], "step_index": 1, "status": "completed",
+            })
+
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
+
     def test_prepare_task_step_marks_only_next_pending_step_in_progress(self):
         task = self.store.create("继续任务", ["已完成步骤", "当前步骤", "后续步骤"])
         self.store.update_step(task["id"], 1, "completed")
