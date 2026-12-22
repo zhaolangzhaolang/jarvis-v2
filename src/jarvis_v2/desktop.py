@@ -219,7 +219,7 @@ def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
     lines.insert(4, f"READY FOR OWNER REVIEW  {review_ready}")
     lines.append("")
     lines.append("说明：执行报告和证据核验不会自动把任务标记为完成；最终完成仍需主人确认。")
-    return "\\n".join(lines)[:18000]
+    return "\n".join(lines)[:18000]
 
 
 def capability_detail_snapshot(item: dict) -> str:
