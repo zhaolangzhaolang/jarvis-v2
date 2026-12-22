@@ -1,6 +1,7 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
 import json
+import re
 import sqlite3
 from . import __version__
 from .brain import Brain
@@ -28,6 +29,81 @@ SYSTEM = (
     "主人提出需要多步骤完成的目标时，先用 create_task 将目标拆成有序、可验收步骤并保存；先展示任务计划，再逐步推进。仅在有真实执行证据时调用 update_task_step 标记完成；遇到阻塞标记 blocked。可用 list_tasks 恢复任务。创建任务只保存计划，不代表已执行。简单问答不要创建任务。"
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
+
+def summarize_tool_result(tool_name: str, result: object) -> dict:
+    """Extract small, typed verification metadata; never persist raw tool output."""
+    raw = str(result)
+    summary = {"kind": "tool_return", "result_length": len(raw)}
+    if tool_name == "run_tests":
+        decoder = json.JSONDecoder()
+        report = None
+        for index, char in enumerate(raw):
+            if char != "{":
+                continue
+            try:
+                candidate, _end = decoder.raw_decode(raw[index:])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, dict) and candidate.get("status") in {
+                "passed", "failed", "timeout", "verification_error", "invalid_report"
+            }:
+                report = candidate
+                break
+        if report is not None:
+            summary.update({
+                "kind": "test_report",
+                "result_status": str(report.get("status", ""))[:40],
+                "target": str(report.get("target", ""))[:120],
+            })
+            exit_code = report.get("exit_code")
+            if exit_code is None or (isinstance(exit_code, int) and not isinstance(exit_code, bool)):
+                summary["exit_code"] = exit_code
+            duration = report.get("duration_seconds")
+            if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+                summary["duration_seconds"] = max(0, min(float(duration), 86400))
+            return summary
+    if tool_name == "inspect_file":
+        path_match = re.search(r"^文件：([^\\r\\n]+)", raw, re.MULTILINE)
+        digest_match = re.search(r"^SHA-256：([0-9a-fA-F]{64})$", raw, re.MULTILINE)
+        if path_match and digest_match:
+            summary.update({
+                "kind": "file_inspection",
+                "path": path_match.group(1)[:240],
+                "sha256": digest_match.group(1).lower(),
+            })
+            return summary
+    if tool_name == "write_file":
+        path_match = re.search(r"^已修改：([^\\r\\n]+)", raw, re.MULTILINE)
+        hashes = re.findall(r"(?:原文件|新文件) SHA-256：([0-9a-fA-F]{64})", raw)
+        if path_match and len(hashes) == 2:
+            summary.update({
+                "kind": "file_write",
+                "path": path_match.group(1)[:240],
+                "before_sha256": hashes[0].lower(),
+                "after_sha256": hashes[1].lower(),
+                "result_status": "written",
+            })
+            return summary
+    if tool_name in {"preview_file_change", "prepare_repair_change"}:
+        try:
+            start = raw.index("{")
+            candidate, _end = json.JSONDecoder().raw_decode(raw[start:])
+        except (ValueError, json.JSONDecodeError):
+            candidate = None
+        if isinstance(candidate, dict):
+            summary.update({
+                "kind": "file_change_preview",
+                "result_status": str(candidate.get("status", ""))[:40],
+                "path": str(candidate.get("path", ""))[:240],
+                "write_performed": candidate.get("write_performed") is True,
+            })
+            for key in ("current_sha256", "proposed_sha256"):
+                value = candidate.get(key)
+                if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{64}", value):
+                    summary[key] = value.lower()
+            return summary
+    return summary
+
 
 def ask_jarvis(
     brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str,
@@ -66,6 +142,7 @@ def ask_jarvis(
                             "tool_name": str(name)[:80] or "unknown",
                             "status": "success",
                             "result_length": len(str(result)),
+                            "result_evidence": summarize_tool_result(name, result),
                         })
                 except Exception as exc:
                     result = f"工具执行失败：{exc}"
