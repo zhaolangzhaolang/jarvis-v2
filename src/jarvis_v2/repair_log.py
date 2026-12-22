@@ -169,7 +169,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
     """Search prior issue fingerprints, outcomes, and associated repair steps."""
     if not isinstance(query, str) or not query.strip():
         raise ValueError("经验检索关键词不能为空")
-    terms = [term.casefold() for term in re.findall(r"[\\w.-]+", query) if term]
+    terms = [term.casefold() for term in re.findall(r"[\w.-]+", query) if term]
     events = _events()
     grouped: dict[str, list[dict[str, Any]]] = {}
     for event in events:
