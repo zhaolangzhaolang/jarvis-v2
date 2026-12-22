@@ -1,6 +1,7 @@
 """Bounded unittest runner with failure-location hints."""
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -96,6 +97,82 @@ def diagnose_test_output(output: str, status: str, root: Path | None = None) -> 
     return "\n".join(hints) if hints else "没有额外诊断线索"
 
 
+
+def build_test_failure_report(output: str, status: str, target: str,
+                              duration_seconds: float, exit_code: int | None,
+                              root: Path | None = None) -> dict:
+    """Build an evidence-led JSON report; possible causes are explicitly hypotheses."""
+    failures = list(dict.fromkeys(_FAILURE_RE.findall(output)))[:10]
+    frames = list(dict.fromkeys(_FRAME_RE.findall(output)))
+    source_locations: list[dict[str, str | int]] = []
+    base = root.resolve() if root is not None else None
+    for raw_path, raw_line, function in frames:
+        candidate = Path(raw_path)
+        if not candidate.is_absolute() and base is not None:
+            candidate = base / candidate
+        try:
+            resolved = candidate.resolve(strict=True)
+            if base is None:
+                continue
+            relative = resolved.relative_to(base).as_posix()
+            line_number = int(raw_line)
+        except (OSError, ValueError):
+            continue
+        source_locations.append({"path": relative, "line": line_number, "function": function})
+
+    progress = _PROGRESS_RE.findall(output)
+    exception_lines = re.findall(
+        r"^(?:[A-Za-z_][\\w.]*?(?:Error|Exception)|AssertionError)(?::.*)?$",
+        output, re.MULTILINE,
+    )
+    error_summary = exception_lines[-1] if exception_lines else (
+        failures[0] if failures else ("测试进程超过硬超时" if status == "timeout" else "")
+    )
+    possible_causes: list[str] = []
+    if re.search(r"ModuleNotFoundError|ImportError", output):
+        possible_causes.append("导入或依赖缺失（候选原因，需核对环境与导入路径）")
+    if re.search(r"AssertionError|FAIL:", output):
+        possible_causes.append("断言结果与预期不一致（候选原因，需检查断言和实际值）")
+    if re.search(r"SyntaxError|IndentationError", output):
+        possible_causes.append("Python 语法或缩进错误（候选原因，需核对报告位置）")
+    if status == "timeout":
+        possible_causes.append("测试执行超过 300 秒；可能存在慢测试、阻塞或循环（尚未证实具体根因）")
+    if status == "failed" and not possible_causes:
+        possible_causes.append("现有输出不足以分类根因，需检查原始错误与复现结果")
+
+    evidence = []
+    if failures:
+        evidence.append({"type": "failed_tests", "items": failures})
+    if source_locations:
+        evidence.append({"type": "traceback_locations", "items": source_locations})
+    if error_summary:
+        evidence.append({"type": "error_summary", "value": error_summary})
+    if progress:
+        evidence.append({"type": "last_visible_progress", "value": progress[-1]})
+    if status == "timeout":
+        evidence.append({"type": "timeout_threshold_seconds", "value": TEST_TIMEOUT_SECONDS})
+
+    if status == "timeout":
+        next_steps = ["根据最后可见进度定位当前测试", "单独运行该测试并观察是否重复卡住", "检查该测试的等待、循环和外部资源依赖"]
+    elif status == "failed":
+        next_steps = ["检查失败测试和工作区源码位置", "读取相关源码与测试断言以验证候选原因", "修复后重跑对应单个测试，再运行全部测试"]
+    elif status == "passed":
+        next_steps = ["本次目标测试已以退出码 0 结束"]
+    else:
+        next_steps = ["检查测试输出并确认执行状态"]
+
+    return {
+        "status": status, "target": target,
+        "duration_seconds": round(duration_seconds, 2),
+        "timeout_seconds": TEST_TIMEOUT_SECONDS, "exit_code": exit_code,
+        "failed_tests": failures, "source_locations": source_locations,
+        "last_progress": progress[-1] if progress else None,
+        "error_summary": error_summary or None,
+        "possible_causes": possible_causes, "evidence": evidence,
+        "source_context": _source_context(root, frames) if root is not None else "",
+        "next_steps": next_steps,
+    }
+
 def run_workspace_tests(target: str = "all") -> str:
     """Run all tests or one direct test_*.py file; never accept shell commands."""
     from .workspace import workspace_root
@@ -149,13 +226,8 @@ def run_workspace_tests(target: str = "all") -> str:
 
     output = output[-MAX_OUTPUT_CHARS:] if output else "（测试进程没有输出）"
     exit_text = "无（超时终止）" if exit_code is None else str(exit_code)
-    diagnosis = diagnose_test_output(output, status, root)
-    return (
-        f"测试状态：{status}\n"
-        f"目标：{target}\n"
-        f"耗时：{elapsed:.2f} 秒\n"
-        f"超时阈值：{TEST_TIMEOUT_SECONDS} 秒（5 分钟）\n"
-        f"退出码：{exit_text}\n"
-        f"诊断线索：\n{diagnosis}\n"
-        f"输出（最多保留末尾 {MAX_OUTPUT_CHARS} 字符）：\n{output}"
+    report = build_test_failure_report(output, status, target, elapsed, exit_code, root)
+    report["output_tail"] = output
+    return "结构化测试故障报告（JSON；possible_causes 均为待验证假设）：\\n" + json.dumps(
+        report, ensure_ascii=False, indent=2
     )
