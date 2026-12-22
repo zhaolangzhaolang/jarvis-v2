@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast, operator
 from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace
+from .project_analysis import analyze_project
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
            ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
@@ -25,7 +26,11 @@ def _calculate_node(node):
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files}
+        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project}
+
+    @staticmethod
+    def analyze_project(_: str = "") -> str:
+        return analyze_project()
 
     @staticmethod
     def describe_workspace(_: str = "") -> str:
@@ -58,6 +63,9 @@ class ToolRegistry:
                     "expression": {"type": "string", "description": "例如 12 * (3 + 4)"}},
                     "required": ["expression"], "additionalProperties": False}}},
             {"type": "function", "function": {
+                "name": "analyze_project", "description": "扫描当前项目的 Python 模块、类函数、导入关系、语法问题和待办标记；不执行代码",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+            {"type": "function", "function": {
                 "name": "workspace", "description": "查看当前项目工作区的目录概览",
                 "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {
@@ -80,6 +88,8 @@ class ToolRegistry:
             if not isinstance(expression, str):
                 raise ValueError("calc 参数 expression 必须是文本")
             return self.call("calc", expression)
+        if name == "analyze_project":
+            return self.call("analyze_project")
         if name == "workspace":
             return self.call("workspace")
         if name == "read_file":
