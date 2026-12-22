@@ -73,7 +73,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "read_file", "description": "只读查看工作区 UTF-8 文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文本文件", "parameters": {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "inspect_file", "description": "读取指定工作区文件并返回精确 SHA-256，修改文件前必须先调用", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "run_tests", "description": "运行工作区 unittest；单次 5 分钟超时，超时绝不算通过。target 仅允许 all 或 tests 下单个 test_*.py 文件名", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "run_tests", "description": "运行工作区 unittest；单次 5 分钟超时，超时绝不算通过。target 允许 all、单个 test_*.py 文件，或 test_file.py::TestClass::test_method 精确定位", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
