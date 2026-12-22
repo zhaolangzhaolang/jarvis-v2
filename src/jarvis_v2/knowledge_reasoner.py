@@ -54,11 +54,13 @@ class KnowledgeReasoner:
         fact_evidence = []
         for item in fact_items.values():
             updated_at = item.get("updated_at", "")
+            freshness_at = item.get("reviewed_at") or updated_at
             fact_evidence.append({
                 **item,
                 "source_type": "owner_long_term_memory",
                 "evidence_class": "stored_fact_not_independently_verified",
-                "freshness": _age_label(updated_at),
+                "freshness": _age_label(freshness_at),
+                "freshness_reference_at": freshness_at,
                 "source_timestamp": updated_at,
                 "confidence_basis": "主人保存的结构化长期记忆；记录存在不等于当前仍然正确，需结合更新时间和当前上下文复核。",
             })
@@ -180,7 +182,7 @@ class KnowledgeReasoner:
         for fact in result["facts"]:
             lines.append(
                 f"- 主人长期记忆 [{fact['category']}] [{fact['freshness']}] "
-                f"{fact['key']}（更新时间={fact.get('updated_at', 'unknown')}）：{fact['content']}"
+                f"{fact['key']}（更新时间={fact.get('updated_at', 'unknown')}，主人复核={fact.get('reviewed_at') or '尚未复核'}，新鲜度={fact.get('freshness', 'unknown')}）：{fact['content']}"
             )
         for conflict in result["fact_conflicts"]:
             lines.append(f"- 潜在记忆冲突 {', '.join(conflict['keys'])}：{conflict['reason']}")
