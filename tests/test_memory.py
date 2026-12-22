@@ -55,5 +55,17 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(recent[-1]["content"], "message-24")
 
 
+    def test_recent_accepts_zero_and_rejects_invalid_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.add("user", "one message")
+
+            self.assertEqual(memory.recent(0), [])
+            for invalid in (-1, 101, 1.5, "20", True):
+                with self.subTest(limit=invalid):
+                    with self.assertRaises(ValueError):
+                        memory.recent(invalid)
+
+
 if __name__ == "__main__":
     unittest.main()
