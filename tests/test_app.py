@@ -1118,3 +1118,51 @@ class TestOwnerReviewArtifactCapture(unittest.TestCase):
                 owner_review_artifacts=artifacts,
             )
         self.assertEqual(artifacts, [])
+
+
+class TestTaskPriorityCommand(unittest.TestCase):
+    def test_task_priority_command_persists_priority(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        task_store.set_priority.return_value = {"id": "task123", "priority": "urgent"}
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=[
+                "/task-priority task123 urgent", EOFError,
+            ]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+        task_store.set_priority.assert_called_once_with("task123", "urgent")
+        self.assertIn("优先级设为 urgent", output.getvalue())
+
+    def test_task_priority_command_rejects_invalid_syntax(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=[
+                "/task-priority task123", EOFError,
+            ]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+        task_store.set_priority.assert_not_called()
+        self.assertIn("用法：/task-priority", output.getvalue())
+
