@@ -133,6 +133,7 @@ def execute_approved_repair(approval_id: str) -> str:
         status = "verification_error"
 
     try:
+        verification_scope = "full_suite" if pending["test_target"] == "all" else "targeted"
         repair_record = record_repair_execution(
             pending["path"],
             pending["expected_sha256"],
@@ -140,6 +141,7 @@ def execute_approved_repair(approval_id: str) -> str:
             pending["test_target"],
             verification,
             status,
+            verification_scope,
         )
         repair_record_result = {"status": "saved", "path": str(repair_record)}
     except (OSError, ValueError) as exc:
@@ -174,11 +176,15 @@ def execute_approved_repair(approval_id: str) -> str:
         "write_result": write_result,
         "approval_consumed": True,
         "verification_target": pending["test_target"],
+        "verification_scope": "full_suite" if pending["test_target"] == "all" else "targeted",
+        "full_suite_verified": pending["test_target"] == "all" and status == "verified",
+        "baseline_status": "not_run",
+        "regression_assessment": "not_assessed",
         "verification": verification,
         "repair_record": repair_record_result,
         "follow_up_plan": follow_up_plan,
         "next_step": (
-            "修改和指定测试均已通过。"
+            ("完整测试套件通过。" if pending["test_target"] == "all" else "指定测试通过；这不代表完整回归测试通过。")
             if status == "verified"
             else "文件已修改并备份，但验证未通过或结果异常；保留现场，检查报告后再决定下一步，不要自动重试。"
         ),
