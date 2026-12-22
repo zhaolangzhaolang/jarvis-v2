@@ -290,7 +290,7 @@ class Memory:
         source = self.get_fact(key)
         if source is None:
             return []
-        tokenize = lambda value: set(re.findall(r"[^\\W_]+", value.casefold()))
+        tokenize = lambda value: set(re.findall(r"[^\W_]+", value.casefold()))
         source_key = tokenize(source["key"])
         source_content = tokenize(source["content"])
         results: list[dict[str, object]] = []
