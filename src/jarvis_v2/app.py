@@ -754,22 +754,29 @@ def main() -> None:
         if user_text.startswith("/fact-timeline "):
             key = user_text[len("/fact-timeline "):].strip()
             try:
-                fact = memory.get_fact(key)
-                history = memory.fact_history(key)
-                if fact is None and not history:
-                    print(f"JARVIS: key 为 {key!r} 的长期事实没有当前版本或历史版本。")
+                events = memory.fact_timeline(key)
+                if not events:
+                    print(f"JARVIS: key 为 {key!r} 的长期事实没有可用时间线记录。")
                 else:
-                    print(f"JARVIS: {key!r} 的事实时间线（只读；当前版本与归档版本分开显示）：")
-                    if fact is not None:
-                        print(
-                            f"  [当前] [{fact['category']}] {fact['content']} "
-                            f"(更新时间 {fact['updated_at']})"
-                        )
-                    for version in reversed(history):
-                        print(
-                            f"  [历史] [{version['category']}] {version['content']} "
-                            f"(原更新时间 {version['updated_at']}，归档时间 {version['archived_at']})"
-                        )
+                    print(f"JARVIS: {key!r} 的完整记忆时间线（只读，按时间倒序）：")
+                    labels = {
+                        "current_fact": "当前版本",
+                        "archived_version": "归档版本",
+                        "owner_approval": "主人审批",
+                        "fact_revoked": "撤销",
+                        "fact_restored": "恢复",
+                        "freshness_review": "新鲜度复核",
+                        "conflict_review": "冲突裁决",
+                    }
+                    for event in events:
+                        label = labels.get(event["event"], event["event"])
+                        print(f"  [{label}] {event.get('occurred_at', '时间未知')}")
+                        if event.get("category"):
+                            print(f"    分类：{event['category']}")
+                        if event.get("content"):
+                            print(f"    内容：{event['content']}")
+                        if event.get("note"):
+                            print(f"    说明：{event['note']}")
             except (ValueError, OSError, sqlite3.Error) as exc:
                 print(f"长期事实时间线读取失败：{exc}")
             continue
