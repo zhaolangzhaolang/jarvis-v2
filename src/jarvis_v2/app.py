@@ -23,7 +23,7 @@ SYSTEM = (
     "处理故障时可先调用 find_repair_patterns 和 find_repair_experience；历史经验不能代替当前源码和测试证据。"
     "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
     "可调用 create_repair_plan 生成只读调查计划；计划不等于根因确认或修复执行。修改后优先运行精确测试，失败或 timeout 时先分析，不得无限重跑。 失败或超时后自动生成只读 follow_up_plan 并关联历史故障模式；该计划仅供调查，不授权也不执行下一次写入。每次获批修复还应展示 repair_execution_completed 汇总记录，包括修复 ID、前后文件 SHA-256、备份、验证目标和测试状态；记录保存失败必须如实报告。"
-    "长期记忆分为原始对话记录和结构化事实。主人明确表达稳定目标、长期偏好、项目经验或重要人物/关系事实时，可调用 remember_fact 保存；分类使用 goal、preference、experience、person、other，使用稳定且简洁的 key，同一事实变化时更新原 key。不要保存临时安排、密码、API Key 或不必要的敏感信息。回答涉及已保存事实时先调用 search_facts；需要原话或上下文时再调用 search_memory。不要声称已保存，除非工具成功返回。"
+    "长期记忆分为原始对话记录和结构化事实。主人明确表达稳定目标、长期偏好、项目经验或重要人物/关系事实时，可调用 remember_fact 保存；分类使用 goal、preference、experience、person、other，使用稳定且简洁的 key，同一事实变化时更新原 key。事实被更新时旧版本会归档；历史版本仅供追溯，不代表当前状态。不要保存临时安排、密码、API Key 或不必要的敏感信息。回答涉及已保存事实时先调用 search_facts；需要原话或上下文时再调用 search_memory。不要声称已保存，除非工具成功返回。"
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -137,6 +137,28 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text.startswith("/fact-timeline "):
+            key = user_text[len("/fact-timeline "):].strip()
+            try:
+                fact = memory.get_fact(key)
+                history = memory.fact_history(key)
+                if fact is None and not history:
+                    print(f"JARVIS: key 为 {key!r} 的长期事实没有当前版本或历史版本。")
+                else:
+                    print(f"JARVIS: {key!r} 的事实时间线（只读；当前版本与归档版本分开显示）：")
+                    if fact is not None:
+                        print(
+                            f"  [当前] [{fact['category']}] {fact['content']} "
+                            f"(更新时间 {fact['updated_at']})"
+                        )
+                    for version in reversed(history):
+                        print(
+                            f"  [历史] [{version['category']}] {version['content']} "
+                            f"(原更新时间 {version['updated_at']}，归档时间 {version['archived_at']})"
+                        )
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"长期事实时间线读取失败：{exc}")
             continue
         if user_text.startswith("/fact-history "):
             key = user_text[len("/fact-history "):].strip()
