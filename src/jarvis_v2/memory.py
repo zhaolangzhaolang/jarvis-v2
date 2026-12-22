@@ -160,6 +160,35 @@ class Memory:
             },
         }
 
+    def prepare_fact_create(self, key: str, content: str, category: str = "other") -> dict[str, object]:
+        """Stage a new fact; it remains absent until the owner approves the proposal."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if not isinstance(content, str) or not content.strip() or len(content) > 1000:
+            raise ValueError("content must contain 1 to 1000 characters")
+        if category not in {"goal", "preference", "experience", "person", "other"}:
+            raise ValueError("unsupported fact category")
+        normalized_key, normalized_content = key.strip(), content.strip()
+        if self.get_fact(normalized_key) is not None:
+            raise ValueError("fact key already exists; use prepare_fact_update")
+        approval_id = secrets.token_urlsafe(9)
+        if len(self._pending_fact_updates) >= 20:
+            self._pending_fact_updates.pop(next(iter(self._pending_fact_updates)))
+        self._pending_fact_updates[approval_id] = {
+            "key": normalized_key,
+            "expected_content": None,
+            "expected_category": None,
+            "expected_updated_at": None,
+            "content": normalized_content,
+            "category": category,
+            "operation": "create",
+        }
+        return {
+            "approval_id": approval_id,
+            "current": None,
+            "proposed": {"key": normalized_key, "content": normalized_content, "category": category},
+        }
+
     def approve_fact_update(self, approval_id: str) -> dict[str, object]:
         """Apply one staged update once, only if the original fact is unchanged."""
         if not isinstance(approval_id, str) or not approval_id.strip():
@@ -172,24 +201,34 @@ class Memory:
                 "SELECT content, category, updated_at FROM facts WHERE key = ?",
                 (pending["key"],),
             ).fetchone()
-            if row is None or row != (
-                pending["expected_content"],
-                pending["expected_category"],
-                pending["expected_updated_at"],
-            ):
-                return {"status": "stale", "key": pending["key"]}
-            db.execute(
-                """INSERT INTO fact_history(key, content, category, updated_at)
-                   VALUES (?, ?, ?, ?)""",
-                (pending["key"], row[0], row[1], row[2]),
-            )
-            db.execute(
-                """UPDATE facts SET content = ?, category = ?, updated_at = CURRENT_TIMESTAMP
-                   WHERE key = ?""",
-                (pending["content"], pending["category"], pending["key"]),
-            )
+            if pending.get("operation") == "create":
+                if row is not None:
+                    return {"status": "stale", "key": pending["key"]}
+                db.execute(
+                    "INSERT INTO facts(key, content, category) VALUES (?, ?, ?)",
+                    (pending["key"], pending["content"], pending["category"]),
+                )
+                result_status = "created"
+            else:
+                if row is None or row != (
+                    pending["expected_content"],
+                    pending["expected_category"],
+                    pending["expected_updated_at"],
+                ):
+                    return {"status": "stale", "key": pending["key"]}
+                db.execute(
+                    """INSERT INTO fact_history(key, content, category, updated_at)
+                       VALUES (?, ?, ?, ?)""",
+                    (pending["key"], row[0], row[1], row[2]),
+                )
+                db.execute(
+                    """UPDATE facts SET content = ?, category = ?, updated_at = CURRENT_TIMESTAMP
+                       WHERE key = ?""",
+                    (pending["content"], pending["category"], pending["key"]),
+                )
+                result_status = "updated"
         return {
-            "status": "updated",
+            "status": result_status,
             "key": pending["key"],
             "content": pending["content"],
             "category": pending["category"],
