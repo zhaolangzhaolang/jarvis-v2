@@ -39,6 +39,18 @@ class Brain:
             return "模型地址无效：仅支持 http/https URL"
         return f"已配置兼容模型：{self.model}（尚未验证连通性）"
 
+    def test_connection(self) -> str:
+        """Send a minimal explicit connectivity probe; never run during startup."""
+        if not self.is_configured:
+            return "尚未配置模型；没有发送网络请求。"
+        message = self.complete([
+            {"role": "user", "content": "请只回复 OK，用于连接测试。"}
+        ])
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError("模型连接已建立，但响应没有可读文本；请检查模型兼容性。")
+        return f"模型连接成功：{self.model}；已收到有效响应。"
+
     def reply(self, messages: list[dict]) -> str:
         message = self.complete(messages)
         content = message.get("content")
