@@ -89,7 +89,8 @@ class TaskStore:
         raise ValueError("没有找到该任务")
 
     def update_step(
-        self, task_id: str, step_index: int, status: str, completion_evidence: str | None = None
+        self, task_id: str, step_index: int, status: str, completion_evidence: str | None = None,
+        reason: str | None = None,
     ) -> dict:
         if status not in STATUSES:
             raise ValueError("状态仅允许 pending、in_progress、completed、blocked")
@@ -99,6 +100,8 @@ class TaskStore:
             not isinstance(completion_evidence, str) or not completion_evidence.strip()
         ):
             raise ValueError("完成确认必须提供非空的执行证据")
+        if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError("状态变更原因必须是非空字符串")
         tasks = self._read()
         for task in tasks:
             if task["id"] != task_id:
@@ -110,6 +113,12 @@ class TaskStore:
             changed_at = self._now()
             history = step.setdefault("status_history", [])
             event = {"type": "status", "from": previous_status, "to": status, "at": changed_at}
+            if reason is not None:
+                event["reason"] = reason.strip()[:1000]
+                if status == "blocked":
+                    step["block_reason"] = event["reason"]
+            elif status != "blocked":
+                step.pop("block_reason", None)
             if status == "completed" and completion_evidence is not None:
                 step["completion_evidence"] = completion_evidence.strip()[:2000]
                 step["completion_confirmed_at"] = changed_at
