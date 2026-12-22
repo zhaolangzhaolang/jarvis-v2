@@ -223,14 +223,41 @@ class TaskStore:
 
     def finish_step_attempt(
         self, task_id: str, step_index: int, attempt_id: str,
-        outcome: str, summary: str,
+        outcome: str, summary: str, tool_events: list[dict] | None = None,
     ) -> dict:
-        """Close a persisted attempt without implying that its step is complete."""
+        """Close an attempt and persist bounded tool-call outcomes without completing its step."""
         allowed = {"reported", "blocked", "failed", "interrupted"}
         if outcome not in allowed:
             raise ValueError("执行尝试结果仅允许 reported、blocked、failed、interrupted")
         if not isinstance(summary, str) or not summary.strip():
             raise ValueError("执行尝试摘要不能为空")
+        if tool_events is None:
+            tool_events = []
+        if not isinstance(tool_events, list):
+            raise ValueError("工具事件必须是列表")
+        safe_events = []
+        for event in tool_events[:20]:
+            if not isinstance(event, dict):
+                raise ValueError("工具事件必须是对象")
+            name, status = event.get("tool_name"), event.get("status")
+            result_length = event.get("result_length", 0)
+            error_type = event.get("error_type")
+            if not isinstance(name, str) or not name.strip() or not isinstance(status, str):
+                raise ValueError("工具事件缺少有效工具名或状态")
+            if status not in {"success", "failed"}:
+                raise ValueError("工具事件状态仅允许 success 或 failed")
+            if isinstance(result_length, bool) or not isinstance(result_length, int) or result_length < 0:
+                raise ValueError("工具事件 result_length 必须是非负整数")
+            if error_type is not None and not isinstance(error_type, str):
+                raise ValueError("工具事件 error_type 必须是文本")
+            safe_event = {
+                "tool_name": name.strip()[:80],
+                "status": status,
+                "result_length": result_length,
+            }
+            if error_type:
+                safe_event["error_type"] = error_type[:80]
+            safe_events.append(safe_event)
         tasks = self._read()
         for task in tasks:
             if task["id"] != task_id:
@@ -251,6 +278,7 @@ class TaskStore:
                 "ended_at": ended_at,
                 "status": outcome,
                 "summary": summary.strip()[:1000],
+                "tool_events": safe_events,
             })
             history = step.setdefault("status_history", [])
             history.append({
