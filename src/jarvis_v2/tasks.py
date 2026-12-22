@@ -110,6 +110,13 @@ class TaskStore:
         step = next((item for item in task["steps"] if item["index"] == step_index), None)
         if step is None:
             raise ValueError("步骤编号不存在")
+        if step.get("status") == "completed":
+            raise ValueError("已完成步骤不能修改证据要求；请先将步骤重新打开为 pending")
+        if any(
+            item.get("status") == "running"
+            for item in step.get("execution_attempts", [])
+        ):
+            raise ValueError("步骤正在执行，不能修改证据要求；请等待本次尝试结束")
         step["required_evidence"] = list(required_evidence)
         step.setdefault("status_history", []).append({
             "type": "verification_requirements_updated",
