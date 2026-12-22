@@ -48,6 +48,23 @@ def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str
     memory.add("assistant", answer)
     return answer
 
+def create_upgrade_plan(brain: Brain, tools: ToolRegistry, evolution: Evolution, goal: str):
+    """Analyze the workspace and save a reviewable, non-executing upgrade plan."""
+    analysis = tools.call("analyze_project")
+    plan_text = ""
+    if brain.is_configured:
+        prompt = (
+            "请根据升级目标和项目静态分析报告，生成具体、分阶段、可执行的开发计划。"
+            "列出优先级、任务拆分、可能涉及的模块、验收标准和风险。"
+            "不要声称测试已运行，不要要求自动部署。使用简洁 Markdown。\n\n"
+            f"升级目标：{goal}\n\n项目静态分析报告：\n{analysis}"
+        )
+        plan_text = brain.reply([
+            {"role": "system", "content": "你是谨慎的资深软件架构师，输出务实的最小可交付计划。"},
+            {"role": "user", "content": prompt},
+        ])
+    return evolution.plan(goal, analysis, plan_text)
+
 def main() -> None:
     brain, memory, tools, evolution = Brain(), Memory(), ToolRegistry(), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
@@ -63,7 +80,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -105,6 +122,13 @@ def main() -> None:
                 print("JARVIS:", tools.call("calc", user_text[6:]))
             except Exception as exc:
                 print(f"工具执行失败：{exc}")
+            continue
+        if user_text.startswith("/plan "):
+            try:
+                path = create_upgrade_plan(brain, tools, evolution, user_text[6:])
+                print(f"JARVIS: 已完成项目分析并生成待审阅升级计划：{path}")
+            except Exception as exc:
+                print(f"升级计划生成失败：{exc}")
             continue
         if user_text.startswith("/upgrade "):
             try:
