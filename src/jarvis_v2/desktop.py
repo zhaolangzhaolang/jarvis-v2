@@ -426,6 +426,44 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
     return recommendations
 
 
+def task_command_center_metrics(tasks: list[dict]) -> dict[str, int]:
+    """Aggregate task, step, active-attempt, and owner-review signals read-only."""
+    from .execution_verifier import verify_execution_evidence
+
+    metrics = {
+        "tasks": len(tasks), "pending": 0, "in_progress": 0,
+        "blocked": 0, "completed": 0, "steps": 0,
+        "running_attempts": 0, "owner_review": 0, "evidence_ready": 0,
+    }
+    for task in tasks:
+        status = str(task.get("status", "unknown"))
+        if status in metrics:
+            metrics[status] += 1
+        for step in task.get("steps", [])[:50]:
+            metrics["steps"] += 1
+            attempts = step.get("execution_attempts", [])
+            if not isinstance(attempts, list):
+                attempts = []
+            running = any(
+                isinstance(attempt, dict) and attempt.get("status") == "running"
+                for attempt in attempts
+            )
+            latest = attempts[-1] if attempts and isinstance(attempts[-1], dict) else None
+            if running:
+                metrics["running_attempts"] += 1
+                metrics["owner_review"] += 1
+            elif latest and latest.get("status") in {"reported", "failed", "interrupted", "blocked"}:
+                metrics["owner_review"] += 1
+            if latest and latest.get("status") == "reported":
+                try:
+                    checked = verify_execution_evidence(step)
+                    if checked.get("ready_for_owner_review"):
+                        metrics["evidence_ready"] += 1
+                except (TypeError, ValueError):
+                    pass
+    return metrics
+
+
 def task_scheduler_status_counts(tasks: list[dict]) -> dict[str, int]:
     """Count task lifecycle states in the currently loaded command-center window."""
     counts = {status: 0 for status in ("pending", "in_progress", "blocked", "completed", "other")}
@@ -1172,11 +1210,12 @@ class JarvisDesktop:
             listing.delete(0, "end")
             for task in state["visible_tasks"]:
                 listing.insert("end", task_scheduler_task_label(task))
-            counts = task_scheduler_status_counts(state["tasks"])
+            metrics = task_command_center_metrics(state["tasks"])
             summary.configure(text=(
-                f"TASKS {counts['total']}  PENDING {counts['pending']}  "
-                f"ACTIVE {counts['in_progress']}  BLOCKED {counts['blocked']}  "
-                f"DONE {counts['completed']}"
+                f"TASKS {metrics['tasks']}  PENDING {metrics['pending']}  "
+                f"ACTIVE {metrics['in_progress']}  BLOCKED {metrics['blocked']}  "
+                f"DONE {metrics['completed']}  OWNER REVIEW {metrics['owner_review']}  "
+                f"EVIDENCE READY {metrics['evidence_ready']}"
             ))
             if state["visible_tasks"]:
                 listing.selection_set(0)

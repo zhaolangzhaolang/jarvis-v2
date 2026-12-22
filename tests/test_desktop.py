@@ -478,6 +478,38 @@ class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
             desktop.task_scheduler_recommendations(task_store, limit=0)
 
 
+class TestDesktopTaskCommandCenterMetrics(unittest.TestCase):
+    def test_metrics_unify_task_attempt_and_evidence_review_counts(self):
+        tasks = [
+            {"status": "pending", "steps": [
+                {"status": "in_progress", "execution_attempts": [
+                    {"status": "running", "summary": "still active"},
+                ]},
+                {"status": "in_progress", "execution_attempts": [
+                    {"status": "failed", "summary": "needs owner review"},
+                ]},
+            ]},
+            {"status": "completed", "steps": [
+                {"status": "completed", "execution_attempts": []},
+            ]},
+        ]
+        metrics = desktop.task_command_center_metrics(tasks)
+        self.assertEqual(metrics["tasks"], 2)
+        self.assertEqual(metrics["pending"], 1)
+        self.assertEqual(metrics["completed"], 1)
+        self.assertEqual(metrics["steps"], 3)
+        self.assertEqual(metrics["running_attempts"], 1)
+        self.assertEqual(metrics["owner_review"], 2)
+        self.assertEqual(metrics["evidence_ready"], 0)
+
+    def test_metrics_handle_empty_task_list(self):
+        self.assertEqual(desktop.task_command_center_metrics([]), {
+            "tasks": 0, "pending": 0, "in_progress": 0, "blocked": 0,
+            "completed": 0, "steps": 0, "running_attempts": 0,
+            "owner_review": 0, "evidence_ready": 0,
+        })
+
+
 class TestDesktopTaskCommandCenterFilters(unittest.TestCase):
     def test_status_counts_cover_known_and_unknown_lifecycle_states(self):
         counts = desktop.task_scheduler_status_counts([
