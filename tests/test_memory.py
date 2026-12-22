@@ -430,5 +430,31 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(facts[0]["category"], "other")
 
 
+
+    def test_related_facts_returns_explainable_read_only_matches(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Build the Windows Jarvis brain", category="goal")
+            memory.remember_fact("windows_setup", "Install Jarvis brain on Windows", category="goal")
+            memory.remember_fact("food_choice", "Prefer noodles", category="preference")
+
+            related = memory.related_facts("project_goal")
+
+            self.assertEqual([item["key"] for item in related], ["windows_setup"])
+            self.assertEqual(related[0]["relation"], "same_category_topic")
+            self.assertIn("windows", related[0]["shared_content_terms"])
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Build the Windows Jarvis brain")
+
+    def test_related_facts_returns_empty_for_missing_or_unrelated_facts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Build Jarvis", category="goal")
+            memory.remember_fact("food_choice", "Prefer noodles", category="preference")
+
+            self.assertEqual(memory.related_facts("missing"), [])
+            self.assertEqual(memory.related_facts("project_goal"), [])
+            with self.assertRaises(ValueError):
+                memory.related_facts("project_goal", limit=0)
+
 if __name__ == "__main__":
     unittest.main()
