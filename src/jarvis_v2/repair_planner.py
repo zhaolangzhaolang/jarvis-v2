@@ -70,6 +70,51 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> st
                         "lesson": str(item.get("lesson", ""))[:500],
                     })
 
+    current_paths = {item["path"] for item in source_locations}
+    if test_file:
+        current_paths.add(test_file)
+    historical_guidance: list[dict[str, Any]] = []
+    for item in history:
+        solutions = item.get("verified_solutions", [])
+        if item.get("latest_status") != "resolved" or not isinstance(solutions, list):
+            continue
+        for solution in solutions[:5]:
+            if not isinstance(solution, dict):
+                continue
+            verification = solution.get("verification")
+            if not isinstance(verification, dict) or verification.get("status") not in {"verified", "passed"}:
+                continue
+            old_steps = solution.get("steps", [])
+            old_paths = sorted({
+                path for step in old_steps if isinstance(step, dict)
+                for path in [_workspace_path(step.get("path"))] if path
+            }) if isinstance(old_steps, list) else []
+            old_target = verification.get("target")
+            target_match = isinstance(old_target, str) and bool(target) and old_target == target
+            path_overlap = sorted(current_paths.intersection(old_paths))
+            if target_match:
+                relevance = "same_test_target"
+            elif path_overlap:
+                relevance = "shared_file_path"
+            else:
+                relevance = "weak_similarity_only"
+            historical_guidance.append({
+                "fingerprint": str(solution.get("fingerprint", ""))[:40],
+                "pattern": str(item.get("pattern", ""))[:300],
+                "relevance": relevance,
+                "matched_paths": path_overlap,
+                "historical_target": old_target,
+                "historical_changed_paths": old_paths[:10],
+                "verification": {
+                    "verification_scope": verification.get("verification_scope", "unknown"),
+                    "full_suite_verified": bool(verification.get("full_suite_verified", False)),
+                    "baseline_status": verification.get("baseline_status", "unknown"),
+                    "regression_assessment": verification.get("regression_assessment", "unknown"),
+                },
+                "candidate_steps": old_steps[:5] if isinstance(old_steps, list) else [],
+                "required_recheck": "仅作候选调查线索；重新检查当前文件内容与 SHA-256，确认代码路径和根因一致后再考虑。历史测试结果不代表当前版本通过。",
+            })
+
     steps = []
     if test_file:
         steps.append({"action": "inspect", "path": test_file, "reason": "先读取失败测试及其断言，确认测试实际要求。"})
@@ -94,7 +139,7 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> st
         "evidence": evidence,
         "possible_causes_are_hypotheses": hypotheses,
         "timeout_seconds": timeout if status == "timeout" else None,
-        "historical_knowledge": history,
+        "historical_knowledge": history,\n        "historical_guidance": historical_guidance,
         "steps": steps,
         "write_authorized": False,
         "execution_performed": False,
