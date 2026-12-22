@@ -7,6 +7,7 @@ from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
 from .repair_log import read_repair_history, find_repair_experience, find_repair_patterns
+from .repair_workflow import create_repair_plan_from_test_run
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -81,7 +82,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repairs [条数]  /experience 关键词  /knowledge 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /repairs [条数]  /experience 关键词  /knowledge 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -112,6 +113,14 @@ def main() -> None:
                 print(find_repair_patterns(user_text[11:]))
             except (ValueError, OSError) as exc:
                 print(f"工程知识检索失败：{exc}")
+            continue
+        if user_text == "/repair-plan" or user_text.startswith("/repair-plan "):
+            target = user_text[len("/repair-plan "):].strip() if user_text.startswith("/repair-plan ") else "all"
+            try:
+                print("JARVIS: 测试结果与只读修复计划：")
+                print(create_repair_plan_from_test_run(tools, target))
+            except Exception as exc:
+                print(f"修复计划生成失败：{exc}")
             continue
         if user_text == "/test" or user_text.startswith("/test "):
             target = user_text[6:].strip() if user_text.startswith("/test ") else "all"
