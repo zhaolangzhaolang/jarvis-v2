@@ -44,6 +44,31 @@ class ToolRegistryTests(unittest.TestCase):
                     if item["function"]["name"] == "search_memory")
         self.assertEqual(spec["parameters"]["properties"]["limit"]["maximum"], 20)
 
+    def test_model_can_save_and_search_durable_facts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            tools = ToolRegistry(memory=memory)
+            saved = tools.call_from_model(
+                "remember_fact",
+                {"key": "jarvis_platform", "content": "Windows is the primary development platform"},
+            )
+            found = tools.call_from_model(
+                "search_facts", {"query": "primary development"}
+            )
+
+        self.assertIn("已保存长期记忆", saved)
+        self.assertIn("Windows is the primary development platform", found)
+        specs = {item["function"]["name"] for item in tools.model_tool_specs()}
+        self.assertIn("remember_fact", specs)
+        self.assertIn("search_facts", specs)
+
+    def test_model_fact_tools_validate_argument_types(self) -> None:
+        tools = ToolRegistry()
+        with self.assertRaisesRegex(ValueError, "必须是文本"):
+            tools.call_from_model("remember_fact", {"key": 1, "content": "value"})
+        with self.assertRaisesRegex(ValueError, "必须是文本"):
+            tools.call_from_model("search_facts", {"query": 123})
+
     def test_memory_search_tool_rejects_non_text_query(self) -> None:
         tools = ToolRegistry()
         with self.assertRaisesRegex(ValueError, "必须是文本"):
