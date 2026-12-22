@@ -186,6 +186,31 @@ def ask_jarvis(
     memory.add("assistant", answer)
     return answer
 
+
+def format_knowledge_advisory(advisory: dict | None) -> list[str]:
+    """Render read-only knowledge review signals without implying a task-state change."""
+    if not isinstance(advisory, dict) or advisory.get("status") != "review_signal":
+        return []
+    labels = (
+        ("fact_conflict_count", "记忆冲突"),
+        ("experience_conflict_count", "经验结果分歧"),
+        ("aged_fact_count", "超过 180 天的记忆"),
+        ("stale_experience_count", "过期经验"),
+        ("unverified_experience_count", "未确认经验"),
+    )
+    counts = [
+        f"{label} {advisory.get(key, 0)} 条"
+        for key, label in labels
+        if advisory.get(key, 0)
+    ]
+    message = str(advisory.get("message", "")).strip()
+    lines = ["知识审阅提醒：" + ("；".join(counts) if counts else "存在需要复核的知识线索")]
+    if message:
+        lines.append(message)
+    lines.append("此提醒仅供主人审阅，不改变任务状态、证据核验结果或执行决策。")
+    return lines
+
+
 def format_tool_call_assessment(attempt: dict) -> str:
     """Describe tool-call outcomes without treating returned values as task proof."""
     assessment = attempt.get("tool_call_assessment")
@@ -885,6 +910,8 @@ def main() -> None:
                     print(f"JARVIS: 动态决策：{review['decision']}。")
                     print(f"JARVIS: 建议下一动作：{review['recommended_action']}。")
                     print(f"JARVIS: 判断依据：{review['reason']}。")
+                    for advisory_line in format_knowledge_advisory(review.get("knowledge_advisory")):
+                        print(f"JARVIS: {advisory_line}")
                     next_step = review.get("next_step_after_owner_confirmation")
                     if next_step:
                         print(f"JARVIS: 主人确认当前步骤后，可进入第 {next_step['index']} 步：{next_step['description']}。")
@@ -984,12 +1011,13 @@ def main() -> None:
                 print("JARVIS: 跨来源知识关联分析（只读，不自动修改记忆或经验）：")
                 print(f"  长期记忆：{len(report['facts'])} 条；任务经验：{len(report['experiences'])} 条。")
                 print(f"  潜在记忆冲突：{len(report['fact_conflicts'])}；经验结果分歧：{len(report['experience_conflicts'])}。")
+                print(f"  过期经验：{sum(item.get('status') == 'stale' for item in report['experiences'])}；未确认经验：{sum(item.get('status') == 'unverified' for item in report['experiences'])}；排除的已撤销经验：{report.get('revoked_experiences_excluded', 0)}。")
                 for item in report["fact_conflicts"]:
                     print(f"  记忆冲突候选：{' / '.join(item['keys'])}；{item['reason']}")
                 for item in report["experience_conflicts"]:
                     print(f"  经验分歧：{' / '.join(item['experience_ids'])}；{item['reason']}")
                 for item in report["facts"]:
-                    print(f"  [{item['category']}] {item['key']}: {item['content']}")
+                    print(f"  [{item['category']}] [{item.get('freshness', 'unknown')}] {item['key']}: {item['content']}")
                 for item in report["experiences"]:
                     print(f"  [{item['status']}] {item['experience_id']} {item['goal']} / {item['step']}；{item['outcome']}")
                 if report["engineering_knowledge"]:
