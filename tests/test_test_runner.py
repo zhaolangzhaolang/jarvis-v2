@@ -65,9 +65,9 @@ class TestRunnerTests(unittest.TestCase):
 
     def test_structured_failure_report_contains_evidence_and_hypotheses(self) -> None:
         output = (
-            "ERROR: test_broken (test_sample.Sample.test_broken)\\n"
-            '  File "tests/test_sample.py", line 3, in test_broken\\n'
-            "ModuleNotFoundError: No module named 'missing'\\n"
+            "ERROR: test_broken (test_sample.Sample.test_broken)\n"
+            '  File "tests/test_sample.py", line 3, in test_broken\n'
+            "ModuleNotFoundError: No module named 'missing'\n"
         )
         report = build_test_failure_report(output, "failed", "test_sample.py", 1.25, 1, self.root)
         self.assertEqual(report["status"], "failed")
@@ -80,7 +80,7 @@ class TestRunnerTests(unittest.TestCase):
 
     def test_timeout_report_labels_cause_as_unconfirmed(self) -> None:
         report = build_test_failure_report(
-            "test_wait (test_sample.Sample.test_wait) ...\\n", "timeout",
+            "test_wait (test_sample.Sample.test_wait) ...\n", "timeout",
             "all", 300.0, None, self.root,
         )
         self.assertEqual(report["timeout_seconds"], 300)
@@ -102,7 +102,7 @@ class TestRunnerTests(unittest.TestCase):
     def test_timeout_diagnostic_reports_last_visible_test(self) -> None:
         output = "test_first (test_sample.Sample.test_first) ...\n"
         diagnosis = diagnose_test_output(output, "timeout", self.root)
-        self.assertIn("最后可见测试进度", diagnosis)
+        self.assertIn("最后可见测试标记", diagnosis)
         self.assertIn("test_first", diagnosis)
 
 
