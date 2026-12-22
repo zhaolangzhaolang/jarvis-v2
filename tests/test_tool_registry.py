@@ -174,5 +174,28 @@ class ToolRegistryTests(unittest.TestCase):
         search.assert_called_once_with("AssertionError")
 
 
+    def test_model_can_save_and_search_facts_by_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            tools = ToolRegistry(memory=memory)
+            tools.call_from_model(
+                "remember_fact",
+                {"key": "goal", "content": "Finish Windows brain", "category": "goal"},
+            )
+            tools.call_from_model(
+                "remember_fact",
+                {"key": "preference", "content": "Prefer simple Windows setup", "category": "preference"},
+            )
+            result = tools.call_from_model(
+                "search_facts", {"query": "Windows", "category": "goal"}
+            )
+
+        self.assertIn('"category": "goal"', result)
+        self.assertNotIn('"category": "preference"', result)
+        specs = {item["function"]["name"]: item["function"] for item in tools.model_tool_specs()}
+        self.assertIn("goal", specs["remember_fact"]["parameters"]["properties"]["category"]["enum"])
+        self.assertIn("category", specs["search_facts"]["parameters"]["properties"])
+
+
 if __name__ == "__main__":
     unittest.main()
