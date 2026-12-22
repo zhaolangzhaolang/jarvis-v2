@@ -126,7 +126,7 @@ class RepairLogTests(unittest.TestCase):
                 record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
                 record_repair_tool_event("inspect_file", {"path": "src/demo.py"}, f"SHA-256：{'1' * 64}")
                 record_repair_tool_event("write_file", {"path": "src/demo.py", "expected_sha256": "1" * 64},
-                                         f"备份：backup.py\\n新文件 SHA-256：{'2' * 64}")
+                                         f"备份：backup.py\n新文件 SHA-256：{'2' * 64}")
                 passed = {"status": "passed", "target": failed["target"], "failed_test_ids": [], "exit_code": 0}
                 record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
                 experience = json.loads(find_repair_experience("AssertionError"))[0]
@@ -140,6 +140,33 @@ class RepairLogTests(unittest.TestCase):
                 failed = {"status": "failed", "target": "test_demo.py::Demo::test_case",
                           "failed_test_ids": ["test_demo.Demo.test_case"], "error_summary": "AssertionError"}
                 record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                experience = json.loads(find_repair_experience("AssertionError"))[0]
+                self.assertEqual(experience["status"], "unverified/open")
+                self.assertNotIn("verified_solution", experience)
+
+
+    def test_new_failure_occurrence_invalidates_old_verified_playbook(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_demo.py::Demo::test_case",
+                          "failed_test_ids": ["test_demo.Demo.test_case"], "error_summary": "AssertionError"}
+                passed = {"status": "passed", "target": failed["target"], "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                experience = json.loads(find_repair_experience("AssertionError"))[0]
+                self.assertEqual(experience["occurrences"], 2)
+                self.assertEqual(experience["status"], "unverified/open")
+                self.assertNotIn("verified_solution", experience)
+
+    def test_nonzero_exit_cannot_resolve_issue_even_if_status_says_passed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_demo.py::Demo::test_case",
+                          "failed_test_ids": ["test_demo.Demo.test_case"], "error_summary": "AssertionError"}
+                false_pass = {"status": "passed", "target": failed["target"], "failed_test_ids": [], "exit_code": 1}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(false_pass))
                 experience = json.loads(find_repair_experience("AssertionError"))[0]
                 self.assertEqual(experience["status"], "unverified/open")
                 self.assertNotIn("verified_solution", experience)
