@@ -70,6 +70,7 @@ class KnowledgeReasoner:
         fact_evidence.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
 
         fact_conflicts = []
+        fact_conflict_decisions = []
         values = list(fact_items.values())
         for index, first in enumerate(values):
             for second in values[index + 1:]:
@@ -78,7 +79,7 @@ class KnowledgeReasoner:
                 except (KeyError, OSError, ValueError):
                     continue
                 if comparison.get("potential_conflict"):
-                    fact_conflicts.append({
+                    conflict = {
                         "keys": [first["key"], second["key"]],
                         "category": first["category"],
                         "evidence": [
@@ -88,7 +89,27 @@ class KnowledgeReasoner:
                         ],
                         "chronology": "按各条记忆更新时间比较；较新记录不自动证明其内容正确。",
                         "reason": "同主题、同类别的长期事实内容不同；可能是版本更新，也可能是真正冲突。",
-                    })
+                    }
+                    try:
+                        owner_decision = self.memory.fact_conflict_decision(
+                            first["key"], second["key"]
+                        )
+                    except (KeyError, OSError, ValueError):
+                        owner_decision = None
+                    if owner_decision is not None:
+                        fact_conflict_decisions.append({
+                            **conflict,
+                            "owner_decision": owner_decision,
+                            "resolution": (
+                                "主人已审阅并保留当前事实组合"
+                                if owner_decision["status"] == "keep"
+                                else "主人已审阅并标记为已修正"
+                                if owner_decision["status"] == "corrected"
+                                else "主人已审阅并忽略该候选"
+                            ),
+                        })
+                    else:
+                        fact_conflicts.append(conflict)
 
         searched_experiences = self.experience_store.search(query, limit=min(limit * 2, 20))
         revoked_experiences_excluded = sum(
@@ -162,6 +183,7 @@ class KnowledgeReasoner:
             "experiences": experiences,
             "revoked_experiences_excluded": revoked_experiences_excluded,
             "fact_conflicts": fact_conflicts,
+            "fact_conflict_decisions": fact_conflict_decisions,
             "experience_conflicts": experience_conflicts,
             "engineering_knowledge": engineering_knowledge,
             "interpretation": (
@@ -189,6 +211,14 @@ class KnowledgeReasoner:
             )
         for conflict in result["fact_conflicts"]:
             lines.append(f"- 潜在记忆冲突 {', '.join(conflict['keys'])}：{conflict['reason']}")
+        for conflict in result.get("fact_conflict_decisions", []):
+            decision = conflict["owner_decision"]
+            lines.append(
+                f"- 主人已裁决记忆候选 {', '.join(conflict['keys'])} "
+                f"[{decision['status']}]（{decision['reviewed_at']}）："
+                f"{conflict['resolution']}。裁决备注={decision.get('note') or '无'}；"
+                "这是针对当前内容快照的主人决定，不得重复作为未处理冲突提出。"
+            )
         for item in result["experiences"]:
             lines.append(
                 f"- 历史任务经验 [{item['status']}/{item['freshness']}] "
