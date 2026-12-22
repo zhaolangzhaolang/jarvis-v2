@@ -135,6 +135,87 @@ class TaskStore:
         self._write(tasks)
         return task
 
+    def revise_pending_task(
+        self, task_id: str, goal: str, steps: list[str],
+        priority: str = "normal", step_dependencies: dict[int, list[int]] | None = None,
+    ) -> dict:
+        """Revise an untouched pending plan while preserving an auditable prior revision."""
+        goal = goal.strip() if isinstance(goal, str) else ""
+        if not goal:
+            raise ValueError("任务目标不能为空")
+        if not isinstance(priority, str) or priority not in {"urgent", "high", "normal", "low"}:
+            raise ValueError("任务优先级仅允许 urgent、high、normal、low")
+        if not isinstance(steps, list) or not steps or any(
+            not isinstance(step, str) or not step.strip() for step in steps
+        ):
+            raise ValueError("任务步骤必须是非空字符串列表")
+        if len(steps) > 50:
+            raise ValueError("单个任务最多包含 50 个步骤")
+        dependencies = {} if step_dependencies is None else step_dependencies
+        if not isinstance(dependencies, dict):
+            raise ValueError("步骤依赖必须是步骤编号到依赖编号列表的对象")
+        normalized_dependencies = {}
+        for step_index, required in dependencies.items():
+            if isinstance(step_index, bool) or not isinstance(step_index, int) or not 1 <= step_index <= len(steps):
+                raise ValueError("步骤依赖中的步骤编号无效")
+            if not isinstance(required, list) or any(
+                isinstance(value, bool) or not isinstance(value, int)
+                or not 1 <= value <= len(steps) or value == step_index
+                for value in required
+            ) or len(set(required)) != len(required):
+                raise ValueError("依赖编号必须是有效、去重且非自身的步骤编号列表")
+            normalized_dependencies[step_index] = sorted(required)
+        visiting, visited = set(), set()
+        def visit(index: int) -> None:
+            if index in visiting:
+                raise ValueError("步骤依赖不能形成循环")
+            if index in visited:
+                return
+            visiting.add(index)
+            for dependency in normalized_dependencies.get(index, []):
+                visit(dependency)
+            visiting.remove(index)
+            visited.add(index)
+        for index in range(1, len(steps) + 1):
+            visit(index)
+
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            if task.get("status") != "pending" or any(
+                step.get("status") != "pending" or step.get("execution_attempts")
+                for step in task.get("steps", [])
+            ):
+                raise ValueError("仅允许修改尚未开始且没有执行尝试的 pending 计划")
+            changed_at = self._now()
+            previous = {
+                "revision_id": uuid.uuid4().hex[:12],
+                "at": changed_at,
+                "goal": task.get("goal", ""),
+                "priority": task.get("priority", "normal"),
+                "steps": [
+                    {"index": item.get("index"), "description": item.get("description", ""),
+                     "status": item.get("status", "pending"),
+                     "depends_on": list(item.get("depends_on", []))}
+                    for item in task.get("steps", [])
+                ],
+            }
+            history = (task.get("plan_revision_history", []) + [previous])[-20:]
+            task["goal"] = goal
+            task["priority"] = priority
+            task["steps"] = [
+                {"index": index, "description": description.strip(), "status": "pending",
+                 "depends_on": normalized_dependencies.get(index, []),
+                 "status_history": [{"type": "status", "from": None, "to": "pending", "at": changed_at}]}
+                for index, description in enumerate(steps, 1)
+            ]
+            task["plan_revision_history"] = history
+            task["updated_at"] = changed_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
