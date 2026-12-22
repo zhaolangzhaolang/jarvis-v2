@@ -78,6 +78,14 @@ class RepairExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair(approval_id)
 
+    def test_real_bounded_test_runner_result_is_parsed_and_verified(self) -> None:
+        approval_id, _ = self._prepare()
+        result = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["verification"]["status"], "passed")
+        self.assertEqual(result["verification"]["exit_code"], 0)
+        self.assertLessEqual(result["verification"]["timeout_seconds"], 300)
+
     def test_failed_verification_keeps_change_and_reports_failure(self) -> None:
         approval_id, _ = self._prepare()
         with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("failed", 1)):
