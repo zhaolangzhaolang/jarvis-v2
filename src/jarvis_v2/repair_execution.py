@@ -80,8 +80,13 @@ def execute_approved_repair(approval_id: str) -> str:
 
     verification_raw = run_workspace_tests(pending["test_target"])
     try:
-        verification = json.loads(verification_raw)
-    except (json.JSONDecodeError, TypeError):
+        report_start = verification_raw.find("{")
+        if report_start < 0:
+            raise json.JSONDecodeError("missing JSON object", verification_raw, 0)
+        verification = json.loads(verification_raw[report_start:])
+        if not isinstance(verification, dict):
+            raise ValueError("测试报告不是 JSON 对象")
+    except (json.JSONDecodeError, TypeError, ValueError):
         verification = {"status": "invalid_report", "raw_report": str(verification_raw)[:2000]}
     try:
         record_repair_tool_event(
