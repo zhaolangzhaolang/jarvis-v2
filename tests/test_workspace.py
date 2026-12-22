@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file
+from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -31,6 +31,11 @@ class WorkspaceTests(unittest.TestCase):
     def test_search_finds_text(self) -> None:
         self.assertIn("src/sample.py:1", search_workspace("workspace"))
 
+    def test_inspect_returns_exact_sha256_and_content(self) -> None:
+        content = (self.root / "src" / "sample.py").read_bytes()
+        result = inspect_workspace_file("src/sample.py")
+        self.assertIn(hashlib.sha256(content).hexdigest(), result)
+        self.assertIn("JARVIS workspace test", result)
     def test_write_requires_matching_hash_and_creates_backup(self) -> None:
         target = self.root / "src" / "sample.py"
         original = target.read_bytes()
