@@ -106,6 +106,32 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_duplicates_command_displays_groups_without_deleting(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-duplicates", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.find_fact_duplicates.return_value = [[
+                {"key": "goal_a", "content": "Finish Windows brain", "category": "goal"},
+                {"key": "goal_b", "content": "Finish Windows brain", "category": "goal"},
+            ]]
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("发现 1 组", rendered)
+        self.assertIn("goal_a", rendered)
+        self.assertIn("goal_b", rendered)
+        self.assertIn("不会自动删除", rendered)
+        memory_cls.return_value.find_fact_duplicates.assert_called_once_with()
+
     def test_fact_stats_command_displays_category_counts(self):
         output = io.StringIO()
         with (
