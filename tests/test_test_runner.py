@@ -109,6 +109,20 @@ class TestRunnerTests(unittest.TestCase):
         import json
         self.assertEqual(json.loads(json.dumps(report, ensure_ascii=False))["status"], "failed")
 
+    def test_report_ignores_directory_traceback_frames(self) -> None:
+        directory = self.root / "src" / "package"
+        directory.mkdir(parents=True)
+        output = (
+            "ERROR: test_broken (test_sample.Sample.test_broken)\\n"
+            '  File "src/package", line 1, in run\\n'
+        )
+        report = build_test_failure_report(
+            output, "failed", "test_sample.py", 0.1, 1, self.root
+        )
+        self.assertEqual(report["source_locations"], [])
+        self.assertIsNone(report["primary_source_location"])
+        self.assertEqual(report["source_context"], "")
+
     def test_report_links_failure_to_test_id_and_primary_source(self) -> None:
         source = self.root / "src"
         source.mkdir()
