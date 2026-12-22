@@ -691,7 +691,11 @@ class Memory:
         """Find exact duplicate fact contents, ignoring case and repeated whitespace."""
         with self._connection() as db:
             rows = db.execute(
-                "SELECT key, content, category, updated_at FROM facts ORDER BY key"
+                """SELECT key, content, category, updated_at FROM facts
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM fact_revocations r
+                       WHERE r.key = facts.key AND r.restored_at IS NULL
+                   ) ORDER BY key"""
             ).fetchall()
         groups: dict[str, list[dict[str, str]]] = {}
         for key, content, category, updated_at in rows:
@@ -709,7 +713,11 @@ class Memory:
         categories = ("goal", "preference", "experience", "person", "other")
         with self._connection() as db:
             rows = db.execute(
-                "SELECT category, COUNT(*) FROM facts GROUP BY category"
+                """SELECT category, COUNT(*) FROM facts
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM fact_revocations r
+                       WHERE r.key = facts.key AND r.restored_at IS NULL
+                   ) GROUP BY category"""
             ).fetchall()
             history_total = db.execute("SELECT COUNT(*) FROM fact_history").fetchone()[0]
         counts = {category: 0 for category in categories}
