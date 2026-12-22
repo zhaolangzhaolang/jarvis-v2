@@ -216,6 +216,28 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.search_facts("Windows", category="unknown")
 
+    def test_find_fact_duplicates_groups_case_and_whitespace_variants(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal_a", "Finish the Windows brain", category="goal")
+            memory.remember_fact("goal_b", "  FINISH   the Windows brain  ", category="goal")
+            memory.remember_fact("pref", "Prefer simple setup", category="preference")
+
+            groups = memory.find_fact_duplicates()
+
+            self.assertEqual(len(groups), 1)
+            self.assertEqual({fact["key"] for fact in groups[0]}, {"goal_a", "goal_b"})
+            self.assertEqual(memory.get_fact("goal_a")["content"], "Finish the Windows brain")
+            self.assertEqual(memory.get_fact("goal_b")["content"], "FINISH   the Windows brain")
+
+    def test_find_fact_duplicates_returns_empty_when_no_duplicate_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal", "Finish the Windows brain")
+            memory.remember_fact("preference", "Prefer simple setup")
+
+            self.assertEqual(memory.find_fact_duplicates(), [])
+
     def test_fact_stats_counts_current_categories_and_archived_versions(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
