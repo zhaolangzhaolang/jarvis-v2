@@ -6,7 +6,7 @@
 
 ## 当前目标：第一个可运行的 JARVIS
 
-- **Brain**：可插拔的大脑接口；支持 OpenAI-compatible API，也能在未配置模型时以本地演示模式启动。
+- **Brain**：可插拔的大脑接口；支持 OpenAI-compatible Chat Completions API，也能在未配置模型时以本地演示模式启动。
 - **Memory**：SQLite 持久化对话记忆。
 - **Body**：可注册、可审计的工具；首批提供时间和安全计算器。
 - **Evolution**：把改进想法转成升级提案；后续逐步增加代码生成、隔离测试、审批、部署和回滚。
@@ -29,16 +29,36 @@ jarvis
 
 未配置模型时会进入本地演示模式。接入兼容 Chat Completions 的模型时，设置：
 
-- `JARVIS_MODEL_BASE_URL`：例如供应商提供的 API base URL
+- `JARVIS_MODEL_BASE_URL`：供应商提供的 API base URL，通常包含 `/v1`，程序会在后面追加 `/chat/completions`
 - `JARVIS_MODEL_NAME`：模型名称
-- `JARVIS_MODEL_API_KEY`：密钥（只从环境变量读取，不写入仓库）
+- `JARVIS_MODEL_API_KEY`：密钥（只从环境变量读取，不写入仓库；仅在服务需要时设置）
+- `JARVIS_MODEL_TIMEOUT`：请求超时秒数，可选，默认 60，范围 1–300
 
-配置模型不会自动产生费用；只有用户配置并启动对话后才会发出请求。请自行确认供应商、价格和额度。
+例如 macOS/Linux：
+
+```bash
+export JARVIS_MODEL_BASE_URL="https://your-provider.example/v1"
+export JARVIS_MODEL_NAME="your-model"
+export JARVIS_MODEL_API_KEY="your-key"
+jarvis
+```
+
+Windows PowerShell：
+
+```powershell
+$env:JARVIS_MODEL_BASE_URL="https://your-provider.example/v1"
+$env:JARVIS_MODEL_NAME="your-model"
+$env:JARVIS_MODEL_API_KEY="your-key"
+jarvis
+```
+
+配置模型不会自动产生费用；只有用户配置并启动对话后才会发出请求。请自行确认供应商、价格和额度。JARVIS 不会自动探测或调用任何供应商。
 
 ## 首批命令
 
 - 直接输入文字：与 JARVIS 对话
 - `/help`：查看命令
+- `/status`：查看模型配置状态、记忆位置和可用工具（不发起网络请求）
 - `/time`：调用时间工具
 - `/calc 1 + 2 * 3`：调用安全计算器
 - `/upgrade <想增加的能力>`：生成升级提案，不会修改或部署代码
