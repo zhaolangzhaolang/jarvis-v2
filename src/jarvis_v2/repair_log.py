@@ -177,6 +177,10 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
                           "issue_fingerprint": active["issue_fingerprint"]})
             if event["status"] == "passed" and event.get("exit_code") == 0 and not event["failed_test_ids"]:
                 event["event"] = "issue_resolved"
+                event["verification_scope"] = "full_suite" if event["target"] == "all" else "targeted"
+                event["full_suite_verified"] = event["verification_scope"] == "full_suite"
+                event["baseline_status"] = "not_run"
+                event["regression_assessment"] = "not_assessed"
                 try:
                     active_path.unlink()
                 except FileNotFoundError:
@@ -285,7 +289,8 @@ def read_repair_recovery(limit: int = 10) -> str:
             for key in (
                 "repair_id", "repair_session_id", "path", "previous_sha256",
                 "new_sha256", "backup", "test_target", "status",
-                "test_status", "test_exit_code", "timestamp",
+                "test_status", "test_exit_code", "verification_scope",
+                "full_suite_verified", "baseline_status", "regression_assessment", "timestamp",
             )
             if key in event
         }
@@ -348,7 +353,11 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
                     "steps": repair_steps,
                     "verification": {"status": resolved_event.get("status"),
                                      "target": resolved_event.get("target"),
-                                     "exit_code": resolved_event.get("exit_code")},
+                                     "exit_code": resolved_event.get("exit_code"),
+                                     "verification_scope": resolved_event.get("verification_scope", "targeted"),
+                                     "full_suite_verified": bool(resolved_event.get("full_suite_verified", False)),
+                                     "baseline_status": resolved_event.get("baseline_status", "not_run"),
+                                     "regression_assessment": resolved_event.get("regression_assessment", "not_assessed")},
                     "note": "仅代表该历史目标在当时的复测通过；应用到当前问题前必须重新检查代码并运行当前测试。"
                 }
             matches.append(match)
