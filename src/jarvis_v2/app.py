@@ -100,6 +100,12 @@ def main() -> None:
                 print(f"修复记录读取失败：{exc}")
             continue
         if user_text.startswith("/experience "):
+            try:
+                print("JARVIS: 历史修复经验（以当前证据为准）：")
+                print(find_repair_experience(user_text[12:]))
+            except (ValueError, OSError) as exc:
+                print(f"经验检索失败：{exc}")
+            continue
             try:\n                print("JARVIS: 历史修复经验（以当前证据为准）：")\n                print(find_repair_experience(user_text[12:]))\n            except (ValueError, OSError) as exc:\n                print(f"经验检索失败：{exc}")\n            continue\n        if user_text == "/test" or user_text.startswith("/test "):
             target = user_text[6:].strip() if user_text.startswith("/test ") else "all"
             try:
