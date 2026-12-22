@@ -1,6 +1,6 @@
 """Workspace access with bounded reads and explicit, backed-up writes."""
 from __future__ import annotations
-import hashlib, os, tempfile
+import difflib, hashlib, json, os, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -47,6 +47,60 @@ def inspect_workspace_file(relative_path: str) -> str:
         raise ValueError("暂不支持读取非 UTF-8 文本或二进制文件") from None
     digest = hashlib.sha256(data).hexdigest()
     return f"文件：{relative_path}\nSHA-256：{digest}\n--- 文件内容开始 ---\n{text}\n--- 文件内容结束 ---"
+
+def preview_workspace_file_change(relative_path: str, content: str, expected_sha256: str) -> str:
+    """Preview a proposed edit against the exact current file without writing anything."""
+    if not isinstance(content, str):
+        raise ValueError("文件内容必须是文本")
+    encoded = content.encode("utf-8")
+    if len(encoded) > MAX_FILE_BYTES:
+        raise ValueError(f"新文件内容超过 {MAX_FILE_BYTES} 字节上限")
+    if not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(
+        char not in "0123456789abcdefABCDEF" for char in expected_sha256
+    ):
+        raise ValueError("expected_sha256 必须是 64 位十六进制 SHA-256")
+    root = workspace_root()
+    raw = Path(relative_path)
+    if not relative_path or raw.is_absolute() or any(part in {"", ".", ".."} for part in raw.parts):
+        raise ValueError("仅允许工作区内的规范相对路径")
+    if any(part.startswith(".") or part in IGNORED_DIRS for part in raw.parts):
+        raise ValueError("不允许预览隐藏目录或依赖/构建目录中的文件")
+    candidate = root / raw
+    if any(root.joinpath(*raw.parts[:index]).is_symlink() for index in range(1, len(raw.parts) + 1)):
+        raise ValueError("不允许通过符号链接访问文件")
+    target = candidate.resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError("不能访问工作区之外的文件") from None
+    if target.is_symlink() or not target.is_file() or target.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError("只允许预览已存在且大小合规的普通文件")
+    original = target.read_bytes()
+    try:
+        old_text = original.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("仅支持预览 UTF-8 文本文件") from None
+    current_digest = hashlib.sha256(original).hexdigest()
+    if current_digest.lower() != expected_sha256.lower():
+        raise ValueError(f"文件已变化；请重新 inspect_file。当前 SHA-256：{current_digest}")
+    diff = "".join(difflib.unified_diff(
+        old_text.splitlines(keepends=True),
+        content.splitlines(keepends=True),
+        fromfile=f"a/{raw.as_posix()}",
+        tofile=f"b/{raw.as_posix()}",
+    ))
+    result = {
+        "status": "preview_ready",
+        "path": raw.as_posix(),
+        "current_sha256": current_digest,
+        "proposed_sha256": hashlib.sha256(encoded).hexdigest(),
+        "changed": old_text != content,
+        "diff": diff[:MAX_FILE_BYTES],
+        "approval_required": True,
+        "write_performed": False,
+    }
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
 
 def write_workspace_file(relative_path: str, content: str, expected_sha256: str) -> str:
     """Replace one existing workspace text file after hash check and backup."""
