@@ -114,6 +114,8 @@ class ToolRegistry:
         return json.dumps(task, ensure_ascii=False)
 
     def update_task_step(self, task_id: str, step_index: int, status: str) -> str:
+        if status == "completed":
+            raise ValueError("模型不能自行确认步骤完成；请由主人核验执行证据后使用 /task-step 手动确认")
         task = self.task_store.update_step(task_id, step_index, status)
         return json.dumps(task, ensure_ascii=False)
 
@@ -193,7 +195,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
 
             {"type": "function", "function": {"name": "create_task", "description": "将主人要求完成的目标拆解为清晰、可执行、按顺序排列的步骤并保存到本地任务库；只创建计划，不执行步骤。适合多步骤任务，不要为简单问答创建任务。", "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}, "steps": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 50}}, "required": ["goal", "steps"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "update_task_step", "description": "更新本地任务某一步的状态；只有确实完成或遇到阻塞时才更新，不得虚报完成。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "step_index": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]}}, "required": ["task_id", "step_index", "status"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "update_task_step", "description": "更新本地任务某一步的状态；模型可以标记进行中或阻塞，但不能自行确认完成，完成状态须由主人核验证据后手动确认。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "step_index": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]}}, "required": ["task_id", "step_index", "status"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成绑定当前文件 SHA-256 和完整 diff 的待主人审批修复；只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}, "test_target": {"type": "string", "description": "批准写入后自动执行的精确测试目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["path", "content", "expected_sha256", "test_target"], "additionalProperties": False}}},
