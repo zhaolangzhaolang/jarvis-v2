@@ -69,7 +69,7 @@ class TaskStore:
             "created_at": self._now(),
             "updated_at": self._now(),
             "steps": [
-                {"index": index, "description": step.strip(), "status": "pending"}
+                {"index": index, "description": step.strip(), "status": "pending", "status_history": [{"type": "status", "from": None, "to": "pending", "at": self._now()}]}
                 for index, step in enumerate(steps, 1)
             ],
         }
@@ -106,10 +106,17 @@ class TaskStore:
             step = next((item for item in task["steps"] if item["index"] == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
-            step["status"] = status
+            previous_status = step["status"]
+            changed_at = self._now()
+            history = step.setdefault("status_history", [])
+            event = {"type": "status", "from": previous_status, "to": status, "at": changed_at}
             if status == "completed" and completion_evidence is not None:
                 step["completion_evidence"] = completion_evidence.strip()[:2000]
-                step["completion_confirmed_at"] = self._now()
+                step["completion_confirmed_at"] = changed_at
+                event["evidence"] = step["completion_evidence"]
+            history.append(event)
+            step["status_history"] = history[-100:]
+            step["status"] = status
             task["updated_at"] = self._now()
             statuses = [item["status"] for item in task["steps"]]
             if all(value == "completed" for value in statuses):
@@ -145,8 +152,12 @@ class TaskStore:
             step = next((item for item in task["steps"] if item["index"] == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            result_at = self._now()
             step["last_result"] = result
-            step["result_updated_at"] = self._now()
+            step["result_updated_at"] = result_at
+            history = step.setdefault("status_history", [])
+            history.append({"type": "execution_report", "at": result_at})
+            step["status_history"] = history[-100:]
             task["updated_at"] = self._now()
             self._write(tasks)
             return task
