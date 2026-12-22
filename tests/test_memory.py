@@ -338,7 +338,10 @@ class MemoryPersistenceTests(unittest.TestCase):
             decision = reopened.record_fact_review_decision(candidate["candidate_id"], "corrected")
 
             self.assertEqual(decision["status"], "corrected")
-            self.assertEqual(reopened.fact_review(), [])
+            self.assertEqual(reopened.fact_review_decisions()[0]["candidate_id"], candidate["candidate_id"])
+            refreshed_candidates = reopened.fact_review()
+            self.assertEqual(len(refreshed_candidates), 1)
+            self.assertNotEqual(refreshed_candidates[0]["candidate_id"], candidate["candidate_id"])
 
     def test_fact_review_corrected_requires_a_real_fact_change(self):
         with tempfile.TemporaryDirectory() as directory:
