@@ -1,0 +1,108 @@
+"""Evidence-led repair planning; this module never edits files or runs commands."""
+from __future__ import annotations
+
+import json
+from pathlib import PurePosixPath
+from typing import Any
+
+
+def _workspace_path(value: Any) -> str | None:
+    if not isinstance(value, str) or not value or "\\" in value:
+        return None
+    path = PurePosixPath(value)
+    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+        return None
+    return path.as_posix()
+
+
+def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> str:
+    """Build a reviewable investigation plan from a structured test report."""
+    if not isinstance(failure_report, str) or not failure_report.strip():
+        raise ValueError("failure_report 不能为空，必须提供 run_tests 返回的结构化 JSON 报告")
+    try:
+        report = json.loads(failure_report)
+    except json.JSONDecodeError as exc:
+        raise ValueError("failure_report 必须是有效 JSON") from exc
+    if not isinstance(report, dict) or report.get("status") not in {"failed", "timeout"}:
+        raise ValueError("只接受 failed 或 timeout 测试报告；passed 报告不需要故障修复计划")
+
+    status = report["status"]
+    target = report.get("target") if isinstance(report.get("target"), str) else ""
+    test_file = _workspace_path(report.get("test_file"))
+    source_locations = []
+    for item in report.get("source_locations", [])[:10]:
+        if not isinstance(item, dict):
+            continue
+        path = _workspace_path(item.get("path"))
+        line = item.get("line")
+        if path and isinstance(line, int) and not isinstance(line, bool) and line > 0:
+            source_locations.append({"path": path, "line": line, "function": str(item.get("function", ""))[:120]})
+    primary = report.get("primary_source_location")
+    if isinstance(primary, dict):
+        path = _workspace_path(primary.get("path"))
+        line = primary.get("line")
+        if path and isinstance(line, int) and not isinstance(line, bool) and line > 0:
+            if not any(x["path"] == path and x["line"] == line for x in source_locations):
+                source_locations.insert(0, {"path": path, "line": line, "function": str(primary.get("function", ""))[:120]})
+
+    failed_ids = [x[:300] for x in report.get("failed_test_ids", [])[:20] if isinstance(x, str)]
+    summary = str(report.get("error_summary", ""))[:500]
+    timeout = report.get("timeout_seconds")
+    evidence = [str(x)[:500] for x in report.get("evidence", [])[:10] if isinstance(x, str)]
+    hypotheses = [str(x)[:300] for x in report.get("possible_causes", [])[:5] if isinstance(x, str)]
+
+    history: list[dict[str, Any]] = []
+    if historical_knowledge.strip():
+        try:
+            parsed = json.loads(historical_knowledge)
+        except json.JSONDecodeError:
+            parsed = []
+        if isinstance(parsed, list):
+            for item in parsed[:10]:
+                if not isinstance(item, dict):
+                    continue
+                solutions = item.get("verified_solutions")
+                if isinstance(solutions, list):
+                    history.append({
+                        "pattern": str(item.get("pattern", ""))[:300],
+                        "latest_status": str(item.get("latest_status", "unknown")),
+                        "verified_solutions": solutions[:5],
+                        "lesson": str(item.get("lesson", ""))[:500],
+                    })
+
+    steps = []
+    if test_file:
+        steps.append({"action": "inspect", "path": test_file, "reason": "先读取失败测试及其断言，确认测试实际要求。"})
+    for location in source_locations[:5]:
+        steps.append({"action": "inspect", "path": location["path"], "line": location["line"],
+                      "reason": "核对失败报告指向的工作区源码位置；报告位置是线索，不等于已证实根因。"})
+    if not test_file and not source_locations:
+        steps.append({"action": "locate", "reason": "报告没有可信的工作区文件位置；先用 search_files/read_file 定位相关实现。"})
+    steps.append({"action": "compare_evidence", "reason": "将实际源码、测试断言、错误摘要和历史经验逐项对照；possible_causes 仅作为待验证假设。"})
+    steps.append({"action": "confirm_root_cause", "reason": "通过代码路径或精确复现确认根因；证据不足时不得提出确定性修复。"})
+    steps.append({"action": "propose_minimal_change", "reason": "仅针对已证实根因提出最小改动；先 inspect_file 获取当前内容和 SHA-256。"})
+    steps.append({"action": "verify", "target": target or (test_file or "all"),
+                  "reason": "修改须经主人明确授权；写入后先运行精确测试，单次最多 300 秒，timeout 不算通过。"})
+
+    plan = {
+        "plan_status": "investigation_required",
+        "test_status": status,
+        "target": target,
+        "error_summary": summary,
+        "failed_test_ids": failed_ids,
+        "source_locations": source_locations,
+        "evidence": evidence,
+        "possible_causes_are_hypotheses": hypotheses,
+        "timeout_seconds": timeout if status == "timeout" else None,
+        "historical_knowledge": history,
+        "steps": steps,
+        "write_authorized": False,
+        "execution_performed": False,
+        "guardrails": [
+            "本计划只做诊断和规划，不修改文件、不执行任意命令。",
+            "历史修复方案仅是参考；当前源码和当前测试证据优先。",
+            "只有主人明确要求修改后，才可 inspect_file、按 SHA-256 写入并备份。",
+            "任何单次测试超过 300 秒均标记 timeout，绝不算通过。",
+        ],
+    }
+    return json.dumps(plan, ensure_ascii=False, indent=2)
