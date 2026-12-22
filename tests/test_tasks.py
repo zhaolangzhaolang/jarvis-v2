@@ -144,5 +144,31 @@ class TaskStoreTests(unittest.TestCase):
         self.assertLess(len(result), 4020)
 
 
+    def test_owner_confirmation_exposes_next_step_without_starting_it(self):
+        task = self.store.create("逐步推进", ["先完成当前步", "再执行下一步"])
+
+        self.store.confirm_step(task["id"], 1, "当前步骤的执行结果已核验")
+        resumed = self.store.resume(task["id"])
+
+        self.assertEqual(resumed["next_step"]["index"], 2)
+        self.assertEqual(resumed["next_step"]["status"], "pending")
+        self.assertEqual(resumed["steps"][0]["status"], "completed")
+
+    def test_unblocked_step_is_resumable_without_repeating_completed_steps(self):
+        task = self.store.create("解除阻塞后恢复", ["已完成步骤", "等待解除阻塞", "后续步骤"])
+        self.store.confirm_step(task["id"], 1, "第一步已核验")
+        self.store.update_step(task["id"], 2, "blocked")
+
+        blocked = self.store.resume(task["id"])
+        self.assertEqual(blocked["next_step"]["index"], 2)
+        self.store.update_step(task["id"], 2, "in_progress")
+        resumed = self.store.resume(task["id"])
+
+        self.assertEqual(resumed["next_step"]["index"], 2)
+        self.assertEqual(resumed["next_step"]["status"], "in_progress")
+        self.assertEqual(resumed["steps"][0]["status"], "completed")
+        self.assertEqual(resumed["steps"][2]["status"], "pending")
+
+
 if __name__ == "__main__":
     unittest.main()
