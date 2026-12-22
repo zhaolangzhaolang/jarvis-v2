@@ -17,6 +17,11 @@ class RepairExecutionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / "sample.py").write_text("value = 1\\n", encoding="utf-8")
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "test_sample.py").write_text(
+            "import unittest\\nclass SampleTests(unittest.TestCase):\\n    def test_value(self):\\n        self.assertTrue(True)\\n",
+            encoding="utf-8",
+        )
         self.workspace = patch.dict(os.environ, {
             "JARVIS_WORKSPACE": str(self.root),
             "JARVIS_HOME": str(self.root / ".jarvis-home"),
@@ -95,6 +100,11 @@ class RepairExecutionTests(unittest.TestCase):
     def test_unknown_approval_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair("not-a-token")
+
+    def test_invalid_verification_target_is_rejected_before_staging(self) -> None:
+        digest = hashlib.sha256((self.root / "sample.py").read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "仅允许"):
+            repair_execution.prepare_repair_change("sample.py", "value = 2\\n", digest, "../bad.py")
 
     def test_noop_change_is_not_staged(self) -> None:
         digest = hashlib.sha256((self.root / "sample.py").read_bytes()).hexdigest()
