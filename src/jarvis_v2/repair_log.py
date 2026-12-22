@@ -194,7 +194,8 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
             match = {"fingerprint": fingerprint[:12], "occurrences": len(issue_indexes),
                      "status": "resolved" if resolved else "unverified/open",
                      "target": latest_issue.get("target"), "error_summary": latest_issue.get("error_summary"),
-                     "failed_test_ids": latest_issue.get("failed_test_ids", []), "observed_at": latest_issue.get("timestamp"),\n                     "resolved_at": resolved_event.get("timestamp") if resolved else None, "steps": repair_steps}
+                     "failed_test_ids": latest_issue.get("failed_test_ids", []), "observed_at": latest_issue.get("timestamp"),
+                     "resolved_at": resolved_event.get("timestamp") if resolved else None, "steps": repair_steps}
             if resolved and any(step["event"] == "file_written" for step in repair_steps):
                 match["verified_solution"] = {
                     "steps": repair_steps,
