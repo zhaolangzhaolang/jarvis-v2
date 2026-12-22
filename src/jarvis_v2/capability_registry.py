@@ -121,6 +121,38 @@ class CapabilityRegistry:
         self._write(items)
         return item
 
+    def link_proposal(self, capability_id: str, name: str, proposal_id: str) -> dict:
+        """Link a growth proposal without inventing acceptance checks or changing approval."""
+        key = self._validate_id(capability_id)
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 160:
+            raise ValueError("能力名称不能为空且不能超过 160 个字符")
+        if not isinstance(proposal_id, str) or not proposal_id.strip() or len(proposal_id.strip()) > 240:
+            raise ValueError("提案关联必须是 1 到 240 个字符")
+        items = self._read()
+        item = next((entry for entry in items if entry.get("capability_id") == key), None)
+        now = self._now()
+        if item is None:
+            item = {
+                "capability_id": key, "name": name.strip(), "status": "planned",
+                "version": "unplanned", "proposal_id": proposal_id.strip(),
+                "proposal_history": [proposal_id.strip()], "dependencies": [],
+                "acceptance_checks": [], "verification_status": "not_verified",
+                "verification": None, "verification_history": [],
+                "last_verified_at": None, "owner_approved_at": None,
+                "created_at": now, "updated_at": now,
+            }
+            items.append(item)
+        else:
+            history = item.setdefault("proposal_history", [])
+            if proposal_id.strip() not in history:
+                history.append(proposal_id.strip())
+                item["proposal_history"] = history[-50:]
+            item["proposal_id"] = proposal_id.strip()
+            # Proposal linking must not alter an existing version, contract, verification, or approval.
+            item["updated_at"] = now
+        self._write(items)
+        return item
+
     def record_verification(
         self, capability_id: str, version: str, *, target: str, status: str,
         exit_code: int | None, duration_seconds: float, summary: str = "",
