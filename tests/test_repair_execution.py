@@ -103,7 +103,7 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual(result["regression_assessment"], "not_assessed")
         journal = self.root / ".jarvis-home" / "repair-records.jsonl"
         events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([event["event"] for event in events], ["file_written", "tests_executed", "repair_execution_completed"])
+        self.assertEqual([event["event"] for event in events], ["owner_repair_approval_decision", "file_written", "tests_executed", "repair_execution_completed"])
         self.assertEqual(events[-1]["status"], "verified")
         self.assertEqual(events[-1]["test_target"], "test_sample.py::SampleTests::test_value")
         self.assertEqual(events[-1]["verification_scope"], "targeted")
