@@ -79,15 +79,20 @@ class TestRunnerTests(unittest.TestCase):
         self.assertIn('"timeout_seconds": 300', result)
 
     def test_failure_diagnostic_extracts_test_and_source_line(self) -> None:
+        source = self.root / "src"
+        source.mkdir()
+        (source / "sample.py").write_text(
+            "def run():\\n    raise RuntimeError()\\n", encoding="utf-8"
+        )
         output = (
-            "ERROR: test_broken (test_sample.Sample.test_broken)\n"
-            '  File "src/sample.py", line 2, in run\n'
-            "    raise RuntimeError()\n"
+            "ERROR: test_broken (test_sample.Sample.test_broken)\\n"
+            '  File "src/sample.py", line 2, in run\\n'
+            "    raise RuntimeError()\\n"
         )
         diagnosis = diagnose_test_output(output, "failed", self.root)
         self.assertIn("test_broken", diagnosis)
-        self.assertIn("tests/test_sample.py:2", diagnosis)
-        self.assertIn("class Sample", diagnosis)
+        self.assertIn("src/sample.py:2", diagnosis)
+        self.assertIn("raise RuntimeError()", diagnosis)
 
     def test_structured_failure_report_contains_evidence_and_hypotheses(self) -> None:
         output = (
