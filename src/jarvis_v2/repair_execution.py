@@ -6,7 +6,8 @@ import json
 import re
 import secrets
 
-from .repair_log import record_repair_tool_event
+from .repair_log import record_repair_tool_event, record_repair_execution, find_repair_patterns
+from .repair_planner import build_repair_plan
 from .test_runner import run_workspace_tests
 from .workspace import preview_workspace_file_change, write_workspace_file, workspace_root
 
@@ -131,6 +132,40 @@ def execute_approved_repair(approval_id: str) -> str:
     else:
         status = "verification_error"
 
+    try:
+        repair_record = record_repair_execution(
+            pending["path"],
+            pending["expected_sha256"],
+            write_result,
+            pending["test_target"],
+            verification,
+            status,
+        )
+        repair_record_result = {"status": "saved", "path": str(repair_record)}
+    except (OSError, ValueError) as exc:
+        repair_record_result = {"status": "save_failed", "error": f"{type(exc).__name__}: {exc}"}
+
+    follow_up_plan = None
+    if status in {"verification_failed", "verification_timeout"}:
+        query = str(
+            verification.get("error_summary")
+            or verification.get("last_visible_test")
+            or pending["test_target"]
+        )
+        try:
+            history = find_repair_patterns(query)
+            follow_up_plan = json.loads(build_repair_plan(
+                json.dumps(verification, ensure_ascii=False), history
+            ))
+        except (ValueError, OSError, TypeError, json.JSONDecodeError) as exc:
+            follow_up_plan = {
+                "plan_status": "investigation_required",
+                "plan_error": f"{type(exc).__name__}: {exc}",
+                "write_authorized": False,
+                "execution_performed": False,
+                "message": "验证失败；自动调查计划生成异常，需要人工检查原始验证报告。",
+            }
+
     return json.dumps({
         "status": status,
         "path": pending["path"],
@@ -140,6 +175,8 @@ def execute_approved_repair(approval_id: str) -> str:
         "approval_consumed": True,
         "verification_target": pending["test_target"],
         "verification": verification,
+        "repair_record": repair_record_result,
+        "follow_up_plan": follow_up_plan,
         "next_step": (
             "修改和指定测试均已通过。"
             if status == "verified"
