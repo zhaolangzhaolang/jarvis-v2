@@ -57,7 +57,7 @@ class TestRunnerTests(unittest.TestCase):
         self.assertIn("src\\sample.py:27", diagnosis)
 
     def test_timeout_diagnostic_reports_last_visible_test(self) -> None:
-        output = "test_first (test_sample.Sample.test_first) ... ok\n"
+        output = "test_first (test_sample.Sample.test_first) ...\\n"
         diagnosis = diagnose_test_output(output, "timeout")
         self.assertIn("最后可见测试进度", diagnosis)
         self.assertIn("test_first", diagnosis)
