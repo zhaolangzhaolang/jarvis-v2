@@ -44,6 +44,17 @@ class TestStartupGuidance(unittest.TestCase):
         self.assertIn("运行模式：已配置兼容模型", rendered)
         self.assertNotIn("首次使用提示", rendered)
 
+    def test_invalid_model_timeout_shows_friendly_configuration_error(self):
+        output = io.StringIO()
+        with patch.object(app, "Brain", side_effect=ValueError("JARVIS_MODEL_TIMEOUT 必须是数字")), \
+             redirect_stdout(output):
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("JARVIS 配置错误", rendered)
+        self.assertIn("JARVIS_MODEL_TIMEOUT", rendered)
+        self.assertNotIn("Traceback", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()
