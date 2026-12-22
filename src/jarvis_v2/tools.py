@@ -64,8 +64,8 @@ class ToolRegistry:
         return preview_workspace_file_change(path, content, expected_sha256)
 
     @staticmethod
-    def prepare_repair_change(path: str, content: str, expected_sha256: str) -> str:
-        return prepare_repair_change(path, content, expected_sha256)
+    def prepare_repair_change(path: str, content: str, expected_sha256: str, test_target: str = "all") -> str:
+        return prepare_repair_change(path, content, expected_sha256, test_target)
 
     @staticmethod
     def write_file(path: str, content: str, expected_sha256: str) -> str:
@@ -130,7 +130,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成绑定当前文件 SHA-256 和完整 diff 的待主人审批修复；只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成绑定当前文件 SHA-256 和完整 diff 的待主人审批修复；只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}, "test_target": {"type": "string", "description": "批准写入后自动执行的精确测试目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["path", "content", "expected_sha256", "test_target"], "additionalProperties": False}}},
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
@@ -188,9 +188,10 @@ class ToolRegistry:
             return self.call(name, {"path": path, "content": content, "expected_sha256": digest})
         if name == "prepare_repair_change":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
-            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str):
-                raise ValueError("prepare_repair_change 需要 path、content 和 expected_sha256 文本参数")
-            return self.prepare_repair_change(path, content, digest)
+            target = arguments.get("test_target", "all")
+            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not isinstance(target, str):
+                raise ValueError("prepare_repair_change 需要文本 path、content、expected_sha256 和 test_target 参数")
+            return self.prepare_repair_change(path, content, digest, target)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
