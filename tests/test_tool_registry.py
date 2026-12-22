@@ -18,6 +18,16 @@ class ToolRegistryTests(unittest.TestCase):
                 self.assertEqual(self.tools.call("inspect_file", "src/sample.py"), result)
         record.assert_called_once_with("inspect_file", {"path": "src/sample.py"}, result)
 
+    def test_preview_file_change_is_registered_and_routed(self) -> None:
+        self.assertIn("preview_file_change", self.tools.names())
+        with patch("jarvis_v2.tools.preview_workspace_file_change", return_value='{"write_performed": false}') as preview:
+            result = self.tools.call_from_model(
+                "preview_file_change",
+                {"path": "src/sample.py", "content": "new", "expected_sha256": "a" * 64},
+            )
+        self.assertIn("write_performed", result)
+        preview.assert_called_once_with("src/sample.py", "new", "a" * 64)
+
     def test_write_file_registry_call_routes_all_required_arguments(self) -> None:
         arguments = {
             "path": "src/sample.py",
