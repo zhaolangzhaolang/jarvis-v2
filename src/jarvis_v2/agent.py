@@ -85,7 +85,11 @@ class AgentOrchestrator:
                     self.experience_store.record_attempt(
                         task_id=task_id, attempt_id=attempt["id"],
                         goal=task.get("goal", ""), step=step.get("description", ""),
-                        outcome="failed", verification_status="not_run", tool_events=tool_events,
+                        outcome="failed", verification_status="not_run",
+                        tool_events=[*tool_events, {
+                            "tool_name": "agent_execution", "status": "failed",
+                            "error_type": type(exc).__name__,
+                        }],
                     )
                 except (OSError, ValueError):
                     pass
