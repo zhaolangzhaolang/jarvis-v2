@@ -1,0 +1,53 @@
+import unittest
+
+from jarvis_v2.dynamic_planner import DynamicExecutionPlanner
+
+
+class DynamicExecutionPlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.planner = DynamicExecutionPlanner()
+        self.task = {"steps": [
+            {"index": 1, "description": "当前步骤"},
+            {"index": 2, "description": "下一步骤"},
+        ]}
+        self.step = {"index": 1, "execution_attempts": [{"status": "reported", "tool_events": []}]}
+
+    def test_verified_evidence_requests_owner_review_before_next_step(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []},
+        )
+        self.assertEqual(result["decision"], "owner_review")
+        self.assertFalse(result["may_advance"])
+        self.assertEqual(result["next_step_after_owner_confirmation"]["index"], 2)
+
+    def test_missing_evidence_recommends_gathering_evidence(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "needs_review", "ready_for_owner_review": False, "issues": ["缺少测试报告"]},
+        )
+        self.assertEqual(result["decision"], "gather_evidence")
+        self.assertFalse(result["may_advance"])
+
+    def test_failed_tool_takes_priority_over_evidence_state(self):
+        step = {"index": 1, "execution_attempts": [{
+            "status": "reported", "tool_events": [{"tool_name": "run_tests", "status": "failed"}],
+        }]}
+        result = self.planner.review(
+            self.task, step,
+            {"status": "needs_review", "ready_for_owner_review": False, "issues": []},
+        )
+        self.assertEqual(result["decision"], "investigate_tool_failure")
+
+    def test_capability_gap_is_reported_without_retry(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "needs_review", "ready_for_owner_review": False, "issues": []},
+            {"capability_gaps": ["browser"]},
+        )
+        self.assertEqual(result["decision"], "capability_gap")
+        self.assertIn("browser", result["reason"])
+
+
+if __name__ == "__main__":
+    unittest.main()
