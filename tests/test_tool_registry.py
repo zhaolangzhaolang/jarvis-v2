@@ -56,6 +56,10 @@ class ToolRegistryTests(unittest.TestCase):
         names = {item["function"]["name"] for item in self.tools.model_tool_specs()}
         self.assertNotIn("write_file", names)
         self.assertIn("prepare_repair_change", names)
+        spec = next(item["function"] for item in self.tools.model_tool_specs()
+                    if item["function"]["name"] == "prepare_repair_change")
+        self.assertIn("test_target", spec["parameters"]["required"])
+        self.assertFalse(spec["parameters"]["additionalProperties"])
 
     def test_model_can_only_stage_a_repair_for_owner_approval(self) -> None:
         with patch("jarvis_v2.tools.prepare_repair_change", return_value='{"status":"awaiting_owner_approval"}') as prepare:
