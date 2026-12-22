@@ -921,7 +921,12 @@ def main() -> None:
                 confirmed_step = next(item for item in before["steps"] if item["index"] == int(identifiers[1]))
                 latest_attempt = confirmed_step.get("execution_attempts", [])[-1] if confirmed_step.get("execution_attempts") else None
                 task = task_store.confirm_step(identifiers[0], int(identifiers[1]), parts[1].strip())
-                verified_count = experience_store.confirm_attempt(latest_attempt["id"]) if latest_attempt else 0
+                verified_count = 0
+                if latest_attempt and latest_attempt.get("status") == "reported":
+                    try:
+                        verified_count = experience_store.confirm_attempt(latest_attempt["id"])
+                    except (OSError, ValueError) as experience_error:
+                        print(f"JARVIS: 任务完成确认已保存，但经验升级失败：{experience_error}")
                 if verified_count:
                     print(f"JARVIS: 已将 {verified_count} 条对应执行经验升级为主人确认的 verified。")
                 next_step = task_store.resume(task["id"])["next_step"]
