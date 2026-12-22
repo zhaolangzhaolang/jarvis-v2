@@ -182,7 +182,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
         haystack = " ".join([observed.get("target", ""), observed.get("error_summary", ""),
                              *observed.get("failed_test_ids", [])]).casefold()
         if not terms or any(term in haystack for term in terms):
-            resolved = any(x.get("event") == "issue_resolved" for x in items)
+            lifecycle = [x.get("event") for x in items if x.get("event") in {"issue_observed", "issue_resolved"}]\n            resolved = bool(lifecycle and lifecycle[-1] == "issue_resolved")
             matches.append({"fingerprint": fingerprint[:12], "occurrences": sum(x.get("event") == "issue_observed" for x in items),
                             "status": "resolved" if resolved else "unverified/open",
                             "target": observed.get("target"), "error_summary": observed.get("error_summary"),
