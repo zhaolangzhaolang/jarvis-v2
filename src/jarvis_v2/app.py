@@ -1,6 +1,7 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
 import json
+import sqlite3
 from . import __version__
 from .brain import Brain
 from .evolution import Evolution
@@ -83,7 +84,13 @@ def main() -> None:
         print(f"JARVIS 配置错误：{exc}")
         print("请检查 JARVIS_MODEL_TIMEOUT 等环境变量后重新启动。")
         return
-    memory, tools, evolution = Memory(), ToolRegistry(), Evolution()
+    try:
+        memory = Memory()
+    except (OSError, sqlite3.Error) as exc:
+        print(f\"JARVIS 记忆初始化失败：{exc}\")
+        print(\"请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。\")
+        return
+    tools, evolution = ToolRegistry(), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
     print(f"运行模式：{brain.status()}")
     if not brain.is_configured:
