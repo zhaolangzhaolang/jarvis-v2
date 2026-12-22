@@ -79,6 +79,13 @@ def create_upgrade_plan(brain: Brain, tools: ToolRegistry, evolution: Evolution,
 def main() -> None:
     brain, memory, tools, evolution = Brain(), Memory(), ToolRegistry(), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
+    print(f"运行模式：{brain.status()}")
+    if not brain.is_configured:
+        print("首次使用提示：当前无需 API Key 即可进入本地演示模式；配置模型后可启用真实对话。")
+        print("PowerShell 配置示例：")
+        print('  $env:JARVIS_MODEL_BASE_URL="https://your-provider.example/v1"')
+        print('  $env:JARVIS_MODEL_NAME="your-model"')
+        print('  $env:JARVIS_MODEL_API_KEY="your-key"')
     while True:
         try:
             user_text = input("\n主人> ").strip()
