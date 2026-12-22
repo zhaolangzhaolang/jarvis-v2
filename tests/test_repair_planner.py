@@ -179,6 +179,22 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertEqual(plan["source_locations"], [])
         self.assertFalse(any(step.get("path") == "C:/outside.py" for step in plan["steps"]))
 
+    def test_rejects_windows_reserved_and_stream_paths(self) -> None:
+        for unsafe_path in (
+            "src/file.py:stream",
+            "src/CON.txt",
+            "src/LPT1",
+            "src/trailing./file.py",
+            "src/trailing /file.py",
+        ):
+            with self.subTest(path=unsafe_path):
+                report = {
+                    "status": "failed",
+                    "source_locations": [{"path": unsafe_path, "line": 4}],
+                }
+                plan = json.loads(build_repair_plan(json.dumps(report)))
+                self.assertEqual(plan["source_locations"], [])
+
     def test_rejects_repeated_separator_in_workspace_path(self) -> None:
         report = {
             "status": "failed",
