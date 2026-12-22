@@ -15,7 +15,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.planner = CapabilityPlanner(self.registry)
 
     def test_routes_only_tools_that_are_registered(self):
-        result = self.planner.plan("请检查代码并运行测试")
+        result = self.planner.plan("请检查文件并运行测试")
         names = {tool["name"] for route in result["routes"] for tool in route["tools"]}
         self.assertEqual(result["status"], "routed")
         self.assertIn("run_tests", names)
