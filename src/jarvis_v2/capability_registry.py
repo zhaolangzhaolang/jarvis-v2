@@ -156,6 +156,27 @@ class CapabilityRegistry:
         self._write(items)
         return item
 
+    def link_development_task(self, capability_id: str, task_id: str) -> dict:
+        """Associate a persisted development task without changing capability approval."""
+        key = self._validate_id(capability_id)
+        if not isinstance(task_id, str) or not task_id.strip() or len(task_id.strip()) > 80:
+            raise ValueError("开发任务 ID 无效")
+        items = self._read()
+        item = next((entry for entry in items if entry.get("capability_id") == key), None)
+        if item is None:
+            raise ValueError("没有找到该能力")
+        previous = item.get("development_task_id")
+        history = item.setdefault("development_task_history", [])
+        if previous and previous not in history:
+            history.append(previous)
+        if task_id.strip() not in history:
+            history.append(task_id.strip())
+        item["development_task_id"] = task_id.strip()
+        item["development_task_history"] = history[-50:]
+        item["updated_at"] = self._now()
+        self._write(items)
+        return item
+
     def record_verification(
         self, capability_id: str, version: str, *, target: str, status: str,
         exit_code: int | None, duration_seconds: float, summary: str = "",
