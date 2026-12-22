@@ -126,6 +126,31 @@ class TestRunnerTests(unittest.TestCase):
         self.assertEqual(report["test_method"], "test_broken")
         self.assertEqual(report["primary_source_location"]["path"], "src/service.py")
 
+    def test_report_resolves_package_qualified_unittest_id(self) -> None:
+        report = build_test_failure_report(
+            "ERROR: test_broken (subpackage.test_sample.Sample.test_broken)\\n",
+            "failed", "all", 0.2, 1, self.root,
+        )
+        self.assertEqual(report["test_file"], "tests/subpackage/test_sample.py")
+        self.assertEqual(report["test_class"], "Sample")
+        self.assertEqual(report["test_method"], "test_broken")
+
+    def test_report_resolves_tests_prefixed_unittest_id(self) -> None:
+        report = build_test_failure_report(
+            "ERROR: test_broken (tests.subpackage.test_sample.Sample.test_broken)\\n",
+            "failed", "all", 0.2, 1, self.root,
+        )
+        self.assertEqual(report["test_file"], "tests/subpackage/test_sample.py")
+
+    def test_report_rejects_malformed_unittest_id_for_file_mapping(self) -> None:
+        report = build_test_failure_report(
+            "ERROR: test_broken (not-a-module.Sample.test_broken)\\n",
+            "failed", "all", 0.2, 1, self.root,
+        )
+        self.assertIsNone(report["test_file"])
+        self.assertIsNone(report["test_class"])
+        self.assertIsNone(report["test_method"])
+
     def test_exception_summary_recognizes_exception_class(self) -> None:
         report = build_test_failure_report("RuntimeError: sample failure\n", "failed", "test_sample.py", 0.1, 1, self.root)
         self.assertEqual(report["error_summary"], "RuntimeError: sample failure")
