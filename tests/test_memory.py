@@ -42,6 +42,30 @@ class MemoryPersistenceTests(unittest.TestCase):
                 ],
             )
 
+    def test_durable_facts_survive_restart_and_update_by_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("project_goal", "Build a private evolving assistant")
+            memory.remember_fact("project_goal", "Finish the Windows brain first")
+
+            reopened = Memory(database)
+            facts = reopened.search_facts("Windows")
+
+            self.assertEqual(len(facts), 1)
+            self.assertEqual(facts[0]["key"], "project_goal")
+            self.assertEqual(facts[0]["content"], "Finish the Windows brain first")
+
+    def test_durable_fact_validation_rejects_empty_and_oversized_values(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            for key, content in (("", "value"), ("x" * 81, "value"), ("valid", ""), ("valid", "x" * 1001)):
+                with self.subTest(key=key, content_length=len(content)):
+                    with self.assertRaises(ValueError):
+                        memory.remember_fact(key, content)
+            with self.assertRaises(ValueError):
+                memory.search_facts("   ")
+
     def test_recent_returns_only_the_newest_twenty_messages_in_order(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
