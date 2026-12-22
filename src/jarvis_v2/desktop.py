@@ -236,6 +236,8 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     if not tasks:
         return "JARVIS / TASK SCHEDULER\\n暂无持久化任务。"
 
+    priority_rank = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+    tasks = sorted(tasks, key=lambda task: priority_rank.get(task.get("priority", "normal"), 2))
     lines = ["JARVIS / TASK SCHEDULER", "MODE  READ-ONLY / OWNER-DIRECTED"]
     for task in tasks:
         task_id = str(task.get("id", "unknown"))
