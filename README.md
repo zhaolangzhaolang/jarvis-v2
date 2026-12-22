@@ -9,7 +9,7 @@
 - **Brain**：可插拔 OpenAI-compatible Chat Completions 模型接口。
 - **Memory**：SQLite 持久化对话记忆。
 - **Body**：模型可按需调用时间、计算器，以及项目文件只读查看、搜索和 Python 项目结构分析工具。
-- **Evolution**：生成升级提案，逐步发展为自主研究、编码和升级。
+- **Evolution**：根据项目静态分析生成升级计划和待审阅提案；不自动修改或部署代码。
 - **Core**：负责把模型请求交给本地已注册工具，再把结果交回模型。
 
 ## Windows 快速启动
@@ -56,6 +56,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
 - `/analyze`：静态分析项目模块、类/函数、导入关系、语法问题和待办标记
+- `/plan 增加网页搜索能力`：先分析当前项目，再生成具体升级计划；配置模型时由模型结合报告制定，无模型时生成规则模板
 - `/workspace`：查看项目工作区目录
 - `/read src/jarvis_v2/app.py`：只读查看项目文件
 - `/search Brain`：搜索项目文本
