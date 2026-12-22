@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -137,6 +137,27 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text.startswith("/fact-compare "):
+            keys = user_text[len("/fact-compare "):].split()
+            if len(keys) != 2:
+                print("用法：/fact-compare <key1> <key2>")
+                continue
+            try:
+                comparison = memory.compare_facts(keys[0], keys[1])
+                if comparison["missing"]:
+                    print("JARVIS: 以下 key 不存在：" + ", ".join(comparison["missing"]))
+                else:
+                    first, second = comparison["first"], comparison["second"]
+                    print("JARVIS: 两条长期事实对照（只读）：")
+                    print(f"  [{first['category']}] {first['key']}: {first['content']}")
+                    print(f"  [{second['category']}] {second['key']}: {second['content']}")
+                    if comparison["potential_conflict"]:
+                        print("  结果：同一分类下内容不同，属于潜在冲突候选；需要主人确认是否描述同一主题。")
+                    else:
+                        print("  结果：未发现同分类内容冲突，或两条内容等价。")
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"长期事实对照失败：{exc}")
             continue
         if user_text == "/fact-duplicates":
             try:
