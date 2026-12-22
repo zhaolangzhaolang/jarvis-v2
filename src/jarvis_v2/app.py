@@ -81,19 +81,19 @@ def create_upgrade_plan(
                     f"- [{fact['category']}] {fact['key']}: {fact['content']}"
                     for fact in list(related.values())[:10]
                 ]
-                memory_context = "\\n".join(lines)
+                memory_context = "\n".join(lines)
         except (ValueError, OSError):
             memory_context = ""
     if memory_context:
-        analysis += "\\n\\n与升级目标相关的长期记忆（仅作参考，需结合当前代码验证）：\\n" + memory_context
+        analysis += "\n\n与升级目标相关的长期记忆（仅作参考，需结合当前代码验证）：\n" + memory_context
     plan_text = ""
     if brain.is_configured:
         prompt = (
             "请根据升级目标、当前项目静态分析和相关长期记忆，生成具体、分阶段、可执行的开发计划。"
             "区分已确认事实与历史经验，不要把记忆中的旧方案当作当前代码现状。"
             "列出优先级、任务拆分、可能涉及的模块、验收标准和风险。"
-            "不要声称测试已运行，不要要求自动部署。使用简洁 Markdown。\\n\\n"
-            f"升级目标：{goal}\\n\\n项目静态分析及相关记忆：\\n{analysis}"
+            "不要声称测试已运行，不要要求自动部署。使用简洁 Markdown。\n\n"
+            f"升级目标：{goal}\n\n项目静态分析及相关记忆：\n{analysis}"
         )
         plan_text = brain.reply([
             {"role": "system", "content": "你是谨慎的资深软件架构师，输出务实的最小可交付计划。"},
