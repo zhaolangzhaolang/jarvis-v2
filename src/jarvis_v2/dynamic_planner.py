@@ -1,4 +1,4 @@
-"""Evidence-aware next-action planning without auto-completing task steps."""
+""""Evidence-aware next-action planning without auto-completing task steps."""
 from __future__ import annotations
 
 from typing import Any
@@ -64,12 +64,17 @@ class DynamicExecutionPlanner:
         if knowledge_analysis is not None:
             fact_conflicts = knowledge_analysis.get("fact_conflicts", [])
             experience_conflicts = knowledge_analysis.get("experience_conflicts", [])
-            if fact_conflicts or experience_conflicts:
+            experiences = knowledge_analysis.get("experiences", [])
+            stale_count = sum(1 for item in experiences if item.get("status") == "stale")
+            unverified_count = sum(1 for item in experiences if item.get("status") == "unverified")
+            if fact_conflicts or experience_conflicts or stale_count or unverified_count:
                 knowledge_advisory = {
                     "status": "review_signal",
                     "fact_conflict_count": len(fact_conflicts),
                     "experience_conflict_count": len(experience_conflicts),
-                    "message": "知识来源存在潜在冲突；执行前应核对原始记录、时间和当前环境。该提示不改变任务状态或执行决策。",
+                    "stale_experience_count": stale_count,
+                    "unverified_experience_count": unverified_count,
+                    "message": "知识来源包含潜在冲突、过期或未经主人确认的经验；执行前应核对原始记录、时间和当前环境。该提示仅供审阅，不改变任务状态、证据核验结果或执行决策。",
                 }
 
         return {
@@ -83,3 +88,4 @@ class DynamicExecutionPlanner:
                 if next_step else None
             ),
         }
+"
