@@ -254,6 +254,31 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertTrue(result["same_category"])
             self.assertFalse(result["potential_conflict"])
 
+    def test_fact_review_groups_duplicates_and_same_topic_candidates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Finish Windows brain", category="goal")
+            memory.remember_fact("project_goal_copy", " finish   windows BRAIN ", category="goal")
+            memory.remember_fact("project_goal_next", "Build Windows launcher", category="goal")
+            memory.remember_fact("food_choice", "Prefer noodles", category="goal")
+
+            review = memory.fact_review()
+
+            self.assertEqual(review[0]["kind"], "duplicate")
+            conflict_pairs = [
+                {fact["key"] for fact in item["facts"]}
+                for item in review if item["kind"] == "potential_conflict"
+            ]
+            self.assertIn({"project_goal", "project_goal_next"}, conflict_pairs)
+            self.assertFalse(any("food_choice" in pair for pair in conflict_pairs))
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Finish Windows brain")
+
+    def test_fact_review_validates_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            with self.assertRaises(ValueError):
+                memory.fact_review(0)
+
     def test_find_fact_duplicates_groups_case_and_whitespace_variants(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
