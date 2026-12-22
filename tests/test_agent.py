@@ -100,6 +100,25 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["execution_review"]["decision"], "owner_review")
         self.assertFalse(result["execution_review"]["may_advance"])
 
+    def test_capability_gap_generates_reviewable_growth_proposal(self):
+        planner = Mock()
+        planner.plan.return_value = {"status": "routed", "capability_gaps": ["browser"]}
+        planner.prompt_context.return_value = "当前缺少浏览器能力"
+        growth = Mock()
+        growth.propose_for_gap.return_value = {
+            "status": "proposal_created", "deployment_authorized": False,
+            "installation_performed": False, "path": "proposal.md",
+        }
+        agent = AgentOrchestrator(self.store, planner=planner, growth_engine=growth)
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+        result = agent.run_one_step(
+            "task123", prepare_step=Mock(return_value=prepared),
+            build_prompt=Mock(return_value="prompt"), execute=Mock(return_value="done"),
+            verify_evidence=Mock(return_value={"status": "needs_review", "issues": []}),
+        )
+        growth.propose_for_gap.assert_called_once()
+        self.assertEqual(result["growth_proposal"]["status"], "proposal_created")
+
     def test_execution_failure_is_persisted_and_not_retried(self):
         prepare = Mock(return_value={"status": "ready", "task": self.task, "step": self.step})
         execute = Mock(side_effect=RuntimeError("model unavailable"))
