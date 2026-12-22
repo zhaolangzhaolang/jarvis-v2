@@ -16,16 +16,28 @@ class TaskStore:
     """Store lightweight task plans in the user's JARVIS_HOME directory."""
 
     def __init__(self, home: str | Path | None = None) -> None:
-        root = Path(home or os.getenv("JARVIS_HOME", Path.home() / ".jarvis-v2")).expanduser()
+        configured_home = home if home is not None else os.getenv("JARVIS_HOME")
+        root = Path(configured_home or Path.home() / ".jarvis-v2").expanduser()
         self.path = root / "tasks.json"
+        # Read legacy default data when the new location is absent. The old
+        # file is left untouched; the next normal write persists its contents
+        # to the new location through the existing atomic-write path.
+        self.legacy_path = (
+            Path.home() / ".jarvis" / "tasks.json"
+            if home is None and not os.getenv("JARVIS_HOME")
+            else None
+        )
 
     @staticmethod
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat()
 
     def _read(self) -> list[dict]:
+        source = self.path
+        if not source.exists() and self.legacy_path is not None:
+            source = self.legacy_path
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(source.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return []
         except (OSError, json.JSONDecodeError) as exc:
