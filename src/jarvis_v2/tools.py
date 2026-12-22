@@ -8,6 +8,7 @@ from .project_analysis import analyze_project
 from .test_runner import run_workspace_tests
 from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
 from .repair_planner import build_repair_plan
+from .repair_execution import prepare_repair_change
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -28,7 +29,7 @@ def _calculate_node(node):
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change}
+        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -125,7 +126,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成绑定当前文件 SHA-256 和完整 diff 的待主人审批修复；只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
