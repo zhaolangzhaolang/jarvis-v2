@@ -85,6 +85,43 @@ def ask_jarvis(
     memory.add("assistant", answer)
     return answer
 
+def format_tool_call_assessment(attempt: dict) -> str:
+    """Describe tool-call outcomes without treating returned values as task proof."""
+    assessment = attempt.get("tool_call_assessment")
+    if not isinstance(assessment, dict):
+        events = attempt.get("tool_events", [])
+        successful = sum(item.get("status") == "success" for item in events)
+        failed = sum(item.get("status") == "failed" for item in events)
+        seen_failure = False
+        later_success = False
+        for event in events:
+            if event.get("status") == "failed":
+                seen_failure = True
+            elif event.get("status") == "success" and seen_failure:
+                later_success = True
+        assessment = {
+            "call_count": len(events),
+            "successful_returns": successful,
+            "failed_calls": failed,
+            "later_success_after_failure": later_success,
+        }
+    count = assessment.get("call_count", 0)
+    successful = assessment.get("successful_returns", 0)
+    failed = assessment.get("failed_calls", 0)
+    if not count:
+        return "本次执行没有记录到工具调用；模型回答本身不能证明实际操作已发生。"
+    if failed and assessment.get("later_success_after_failure"):
+        state = "发生过工具失败，之后有其他工具调用成功返回"
+    elif failed:
+        state = "存在工具调用失败"
+    else:
+        state = "所有已记录工具调用均成功返回"
+    return (
+        f"工具调用评估：{state}（共 {count} 次，成功返回 {successful}，失败 {failed}）。"
+        "这只描述工具函数返回情况，不代表任务目标已完成或结果已核验。"
+    )
+
+
 def format_task_step_context(step: dict) -> list[str]:
     """Return concise recovery details shared by task-resume and task-work."""
     details = []
@@ -102,17 +139,14 @@ def format_task_step_context(step: dict) -> list[str]:
                 f"此前执行尝试 {attempt.get('id')} [{attempt.get('status')}]："
                 f"{attempt['summary']}"
             )
+        if attempt.get("status") != "running":
+            details.append(format_tool_call_assessment(attempt))
         events = attempt.get("tool_events", [])
         if events:
-            successful = sum(item.get("status") == "success" for item in events)
-            failed = sum(item.get("status") == "failed" for item in events)
             names = ", ".join(dict.fromkeys(
                 str(item.get("tool_name", "unknown")) for item in events
             ))
-            details.append(
-                f"工具调用记录：{len(events)} 次（成功返回 {successful}，失败 {failed}）；工具：{names}。"
-                "成功返回仅表示工具函数返回，不代表任务目标已完成。"
-            )
+            details.append(f"涉及工具：{names}。")
     if step.get("last_result"):
         timestamp = step.get("result_updated_at")
         suffix = f"（记录于 {timestamp}）" if timestamp else ""
@@ -543,6 +577,14 @@ def main() -> None:
                         )
                         if attempt.get("summary"):
                             print(f"        摘要：{attempt['summary']}")
+                        if attempt.get("status") != "running":
+                            print(f"        {format_tool_call_assessment(attempt)}")
+                        for tool_event in attempt.get("tool_events", []):
+                            label = "成功返回" if tool_event.get("status") == "success" else "调用失败"
+                            print(
+                                f"        工具：{tool_event.get('tool_name')} [{label}]"
+                                + (f"；异常类型：{tool_event['error_type']}" if tool_event.get("error_type") else "")
+                            )
                     for event in step.get("status_history", []):
                         if event.get("type") == "status":
                             transition = f"{event.get('from')} → {event.get('to')}"
