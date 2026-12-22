@@ -114,6 +114,20 @@ class TaskStoreTests(unittest.TestCase):
         self.assertTrue(step["completion_confirmed_at"])
         self.assertEqual(confirmed["status"], "completed")
 
+    def test_reopening_completed_step_clears_stale_completion_evidence(self):
+        task = self.store.create("重新打开已完成步骤", ["执行步骤"])
+        completed = self.store.confirm_step(task["id"], 1, "首次执行已核验")
+        self.assertIn("completion_evidence", completed["steps"][0])
+
+        reopened = self.store.update_step(task["id"], 1, "pending")
+
+        step = reopened["steps"][0]
+        self.assertEqual(step["status"], "pending")
+        self.assertNotIn("completion_evidence", step)
+        self.assertNotIn("completion_confirmed_at", step)
+        self.assertEqual(step["status_history"][-1]["from"], "completed")
+        self.assertEqual(step["status_history"][-1]["to"], "pending")
+
     def test_model_can_record_task_step_block_reason(self):
         task = self.store.create("记录模型阻塞原因", ["等待主人提供文件"])
         registry = ToolRegistry(task_store=self.store)
