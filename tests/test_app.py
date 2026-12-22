@@ -106,6 +106,34 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_command_displays_one_persisted_fact(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact project_goal", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.get_fact.return_value = {
+                "key": "project_goal",
+                "content": "Finish Windows brain",
+                "category": "goal",
+                "updated_at": "2026-12-22 00:00:00",
+            }
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("长期事实详情", rendered)
+        self.assertIn("project_goal", rendered)
+        self.assertIn("Finish Windows brain", rendered)
+        memory_cls.return_value.get_fact.assert_called_once_with("project_goal")
+
+
     def test_facts_command_lists_persisted_long_term_facts(self):
         output = io.StringIO()
         with (
