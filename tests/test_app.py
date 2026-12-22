@@ -320,19 +320,22 @@ class TestStartupGuidance(unittest.TestCase):
             brain = brain_cls.return_value
             brain.status.return_value = "本地演示模式"
             brain.is_configured = False
-            memory_cls.return_value.get_fact.return_value = {
-                "key": "project_goal",
-                "content": "Complete Windows brain first",
-                "category": "goal",
-                "updated_at": "2026-12-22 01:00:00",
-            }
-            memory_cls.return_value.fact_history.return_value = [{
-                "key": "project_goal",
-                "content": "Start with mobile",
-                "category": "goal",
-                "updated_at": "2026-12-21 00:00:00",
-                "archived_at": "2026-12-22 01:00:00",
-            }]
+            memory_cls.return_value.fact_timeline.return_value = [
+                {
+                    "event": "current_fact",
+                    "occurred_at": "2026-12-22 01:00:00",
+                    "content": "Complete Windows brain first",
+                    "category": "goal",
+                    "note": "当前有效版本",
+                },
+                {
+                    "event": "archived_version",
+                    "occurred_at": "2026-12-22 01:00:00",
+                    "content": "Start with mobile",
+                    "category": "goal",
+                    "note": "原更新时间=2026-12-21 00:00:00",
+                },
+            ]
             app.main()
 
         rendered = output.getvalue()
@@ -343,8 +346,7 @@ class TestStartupGuidance(unittest.TestCase):
             rendered.index("Complete Windows brain first"),
             rendered.index("Start with mobile"),
         )
-        memory_cls.return_value.get_fact.assert_called_once_with("project_goal")
-        memory_cls.return_value.fact_history.assert_called_once_with("project_goal")
+        memory_cls.return_value.fact_timeline.assert_called_once_with("project_goal")
 
 
     def test_fact_history_command_displays_archived_versions(self):
