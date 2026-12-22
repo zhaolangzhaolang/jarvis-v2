@@ -554,5 +554,32 @@ class TaskStoreTests(unittest.TestCase):
                 }],
             )
 
+
+    def test_step_evidence_requirements_are_persisted_and_audited(self):
+        task = self.store.create("逐项核验", ["修改文件并运行测试"])
+        updated = self.store.set_step_requirements(
+            task["id"], 1, ["file_write", "test_report"],
+        )
+        step = updated["steps"][0]
+        self.assertEqual(step["required_evidence"], ["file_write", "test_report"])
+        self.assertEqual(
+            step["status_history"][-1]["type"],
+            "verification_requirements_updated",
+        )
+        reopened = TaskStore(self.temp_dir).get(task["id"])
+        self.assertEqual(
+            reopened["steps"][0]["required_evidence"],
+            ["file_write", "test_report"],
+        )
+
+    def test_step_evidence_requirements_reject_invalid_values(self):
+        task = self.store.create("拒绝无效要求", ["执行步骤"])
+        for requirements in ([], ["unknown"], ["test_report", "test_report"], "test_report"):
+            with self.subTest(requirements=requirements):
+                with self.assertRaises(ValueError):
+                    self.store.set_step_requirements(task["id"], 1, requirements)
+        with self.assertRaises(ValueError):
+            self.store.set_step_requirements(task["id"], 2, ["test_report"])
+
 if __name__ == "__main__":
     unittest.main()
