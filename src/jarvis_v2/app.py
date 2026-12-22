@@ -90,7 +90,10 @@ def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
         return {"status": "completed", "task": task, "step": None}
     if step["status"] == "blocked":
         return {"status": "blocked", "task": task, "step": step}
-    if any(item.get("status") == "running" for item in step.get("execution_attempts", [])):
+    attempts = step.get("execution_attempts", [])
+    if any(item.get("status") == "running" for item in attempts):
+        return {"status": "needs_review", "task": task, "step": step}
+    if step["status"] == "in_progress" and attempts and attempts[-1].get("status") in {"reported", "failed"}:
         return {"status": "needs_review", "task": task, "step": step}
     if step["status"] == "pending":
         task_store.update_step(task_id, step["index"], "in_progress")
@@ -506,7 +509,7 @@ def main() -> None:
                     for detail in format_task_step_context(step):
                         print(f"JARVIS: {detail}")
                 elif prepared["status"] == "needs_review":
-                    print("JARVIS: 检测到上次遗留的 running 执行尝试，已停止自动执行，避免重复产生副作用。")
+                    print("JARVIS: 上次执行尚未得到主人核验，已停止自动重试，避免重复产生副作用。")
                     for detail in format_task_step_context(step):
                         print(f"JARVIS: {detail}")
                     print("JARVIS: 核对外部状态后，使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
