@@ -551,3 +551,33 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("优先支持 Windows", prompt)
         self.assertIn("jarvis_goal", prompt)
         memory.search_facts.assert_called_once_with("完成 Windows 大脑", limit=5)
+
+
+class TestTaskModelFailureClassification(unittest.TestCase):
+    def test_task_mode_propagates_model_runtime_error(self):
+        brain = Mock()
+        brain.complete.side_effect = RuntimeError("模型服务暂时不可用")
+        memory = Mock()
+        memory.recent.return_value = []
+        tools = Mock()
+
+        with self.assertRaisesRegex(RuntimeError, "模型服务暂时不可用"):
+            app.ask_jarvis(
+                brain, memory, tools, "继续任务",
+                raise_model_errors=True,
+            )
+
+        memory.add.assert_any_call("user", "继续任务")
+        memory.add.assert_not_called_with("assistant", "模型服务暂时不可用")
+
+    def test_interactive_mode_keeps_friendly_model_error_text(self):
+        brain = Mock()
+        brain.complete.side_effect = RuntimeError("模型服务暂时不可用")
+        memory = Mock()
+        memory.recent.return_value = []
+        tools = Mock()
+
+        answer = app.ask_jarvis(brain, memory, tools, "你好")
+
+        self.assertEqual(answer, "模型服务暂时不可用")
+        memory.add.assert_any_call("assistant", "模型服务暂时不可用")
