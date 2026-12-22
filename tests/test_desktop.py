@@ -60,7 +60,8 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
             "goal": "完成 Windows HUD", "status": "in_progress",
             "steps": [
                 {"status": "completed"},
-                {"status": "blocked", "block_reason": "等待主人提供配置"},
+                {"status": "blocked", "description": "接入 Windows HUD", "block_reason": "等待主人提供配置",
+                 "last_result": "已完成只读接口检查\n后续等待配置"},
             ],
         }]
         capabilities = Mock()
@@ -82,6 +83,8 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("完成 Windows HUD", rendered["tasks"])
         self.assertIn("STEPS 1/2", rendered["tasks"])
         self.assertIn("等待主人提供配置", rendered["tasks"])
+        self.assertIn("NEXT: 接入 Windows HUD", rendered["tasks"])
+        self.assertIn("REPORT: 已完成只读接口检查", rendered["tasks"])
         self.assertIn("REGISTERED 2", rendered["capabilities"])
         self.assertIn("记忆检索", rendered["capabilities"])
         self.assertIn("LONG-TERM FACTS  12", rendered["memory"])
