@@ -479,7 +479,12 @@ def main() -> None:
                 continue
             try:
                 task = task_store.confirm_step(identifiers[0], int(identifiers[1]), parts[1].strip())
+                next_step = task_store.resume(task["id"])["next_step"]
                 print(f"JARVIS: 已记录第 {identifiers[1]} 步的完成证据，任务当前状态：{task['status']}。")
+                if next_step is None:
+                    print("JARVIS: 所有步骤均已由主人确认完成。")
+                else:
+                    print(f"JARVIS: 下一步为第 {next_step['index']} 步：{next_step['description']}（状态：{next_step['status']}）。输入 /task-work {task['id']} 可继续执行。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务完成确认失败：{exc}")
             continue
