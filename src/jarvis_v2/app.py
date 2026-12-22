@@ -87,8 +87,8 @@ def main() -> None:
     try:
         memory = Memory()
     except (OSError, sqlite3.Error) as exc:
-        print(f\"JARVIS 记忆初始化失败：{exc}\")
-        print(\"请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。\")
+        print(f"JARVIS 记忆初始化失败：{exc}")
+        print("请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。")
         return
     tools, evolution = ToolRegistry(), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
