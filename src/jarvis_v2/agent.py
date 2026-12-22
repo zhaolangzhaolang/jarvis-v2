@@ -23,6 +23,7 @@ class AgentOrchestrator:
         prepare_step: Callable[[Any, str], dict],
         build_prompt: Callable[[dict, dict], str],
         execute: Callable[[str, list[dict]], str],
+        verify_evidence: Callable[[dict], dict],
     ) -> dict:
         """Run one eligible step and return a structured observation.
 
@@ -65,10 +66,21 @@ class AgentOrchestrator:
             item for item in updated_task["steps"]
             if item["index"] == step["index"]
         )
+        try:
+            verification = verify_evidence(updated_step)
+        except (ValueError, TypeError, KeyError) as exc:
+            verification = {
+                "status": "needs_review",
+                "verified_checks": [],
+                "issues": [f"执行证据核验器暂不可用：{type(exc).__name__}"],
+                "ready_for_owner_review": False,
+                "goal_completed": False,
+            }
         return {
             "status": "reported",
             "task": updated_task,
             "step": updated_step,
             "attempt": updated_step["execution_attempts"][-1],
+            "verification": verification,
             "result": result,
         }
