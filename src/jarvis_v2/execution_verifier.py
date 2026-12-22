@@ -1,0 +1,129 @@
+"""Conservative verification of persisted tool-result evidence."""
+from __future__ import annotations
+
+import math
+import re
+
+
+_HASH = re.compile(r"^[0-9a-f]{64}$")
+_MAX_TEST_SECONDS = 300.0
+
+
+def verify_execution_evidence(step: dict) -> dict:
+    """Verify evidence consistency; never infer that the task goal is complete.
+
+    A file write is independently corroborated only when a later inspection of
+    the same path reports the exact post-write SHA-256. A test report is accepted
+    only when its status and exit code agree and its duration is within policy.
+    """
+    if not isinstance(step, dict):
+        raise ValueError("步骤数据必须是对象")
+    attempts = step.get("execution_attempts", [])
+    if not isinstance(attempts, list):
+        raise ValueError("执行尝试必须是列表")
+    if not attempts:
+        return {
+            "status": "needs_review",
+            "verified_checks": [],
+            "issues": ["没有可核验的执行尝试记录。"],
+            "ready_for_owner_review": False,
+            "goal_completed": False,
+        }
+
+    attempt = attempts[-1]
+    if not isinstance(attempt, dict):
+        raise ValueError("最近执行尝试必须是对象")
+    if attempt.get("status") != "reported":
+        return {
+            "status": "needs_review",
+            "verified_checks": [],
+            "issues": [f"最近执行尝试状态为 {attempt.get('status', 'unknown')}，不是正常报告。"],
+            "ready_for_owner_review": False,
+            "goal_completed": False,
+        }
+
+    events = attempt.get("tool_events", [])
+    if not isinstance(events, list):
+        raise ValueError("工具事件必须是列表")
+    checks = []
+    issues = []
+    writes = []
+
+    for index, event in enumerate(events):
+        if not isinstance(event, dict) or event.get("status") != "success":
+            continue
+        evidence = event.get("result_evidence")
+        if not isinstance(evidence, dict):
+            continue
+        kind = evidence.get("kind")
+
+        if kind == "test_report":
+            status = evidence.get("result_status")
+            exit_code = evidence.get("exit_code")
+            duration = evidence.get("duration_seconds")
+            valid_duration = (
+                isinstance(duration, (int, float))
+                and not isinstance(duration, bool)
+                and math.isfinite(duration)
+                and 0 <= duration <= _MAX_TEST_SECONDS
+            )
+            if status == "passed" and exit_code == 0 and valid_duration:
+                checks.append({
+                    "type": "test_report",
+                    "target": str(evidence.get("target", ""))[:120],
+                    "exit_code": 0,
+                    "duration_seconds": float(duration),
+                    "message": "测试报告状态为 passed，退出码为 0，耗时符合 5 分钟上限。",
+                })
+            elif status == "timeout" or (
+                isinstance(duration, (int, float)) and not isinstance(duration, bool)
+                and math.isfinite(duration) and duration > _MAX_TEST_SECONDS
+            ):
+                issues.append("测试运行超过 5 分钟或报告为 timeout，不能作为通过证据。")
+            elif status == "failed" or (exit_code is not None and exit_code != 0):
+                issues.append("测试报告显示失败或退出码非 0。")
+            else:
+                issues.append("测试报告缺少一致的 passed 状态、退出码 0 或有效耗时。")
+
+        elif kind == "file_write":
+            path = evidence.get("path")
+            before = evidence.get("before_sha256")
+            after = evidence.get("after_sha256")
+            if (
+                isinstance(path, str) and path
+                and isinstance(before, str) and _HASH.fullmatch(before)
+                and isinstance(after, str) and _HASH.fullmatch(after)
+                and before != after
+            ):
+                writes.append((index, path, after))
+            else:
+                issues.append("文件写入记录缺少有效路径、前后哈希，或哈希没有变化。")
+
+        elif kind == "file_inspection":
+            path = evidence.get("path")
+            digest = evidence.get("sha256")
+            if not isinstance(path, str) or not isinstance(digest, str) or not _HASH.fullmatch(digest):
+                issues.append("文件检查记录缺少有效路径或 SHA-256。")
+                continue
+            matching = [
+                write for write in writes
+                if write[0] < index and write[1] == path and write[2] == digest
+            ]
+            if matching:
+                checks.append({
+                    "type": "file_write",
+                    "path": path[:240],
+                    "sha256": digest,
+                    "message": "写入后再次读取同一路径，当前哈希与写入结果一致。",
+                })
+
+    if not checks and not issues:
+        issues.append("没有发现足以独立核验的测试通过报告或写入后文件哈希复核。")
+
+    return {
+        "status": "evidence_verified" if checks else "needs_review",
+        "verified_checks": checks,
+        "issues": issues,
+        "ready_for_owner_review": bool(checks),
+        "goal_completed": False,
+    }
