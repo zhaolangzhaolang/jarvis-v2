@@ -758,10 +758,10 @@ def main() -> None:
                 if not events:
                     print(f"JARVIS: key 为 {key!r} 的长期事实没有可用时间线记录。")
                 else:
-                    print(f"JARVIS: {key!r} 的完整记忆时间线（只读，按时间倒序）：")
+                    print(f"JARVIS: {key!r} 的事实时间线（只读，按时间倒序）：")
                     labels = {
-                        "current_fact": "当前版本",
-                        "archived_version": "归档版本",
+                        "current_fact": "当前",
+                        "archived_version": "历史",
                         "owner_approval": "主人审批",
                         "fact_revoked": "撤销",
                         "fact_restored": "恢复",
