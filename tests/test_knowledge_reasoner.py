@@ -130,6 +130,26 @@ class KnowledgeReasonerTests(unittest.TestCase):
         self.assertEqual(result["experience_conflicts"], [])
         self.assertNotIn(revoked, self.reasoner.prompt_context("Windows"))
 
+    def test_owner_freshness_review_refreshes_reasoning_age_without_editing_fact(self):
+        self.memory.remember_fact("windows_policy", "Use Windows first", "preference")
+        with self.memory._connection() as db:
+            db.execute(
+                "UPDATE facts SET updated_at = '2020-01-01 00:00:00' WHERE key = ?",
+                ("windows_policy",),
+            )
+        old = self.reasoner.analyze("Windows")
+        old_fact = next(item for item in old["facts"] if item["key"] == "windows_policy")
+        self.assertEqual(old_fact["freshness"], "stale")
+
+        self.memory.review_fact_freshness(
+            "windows_policy", "verified_current", "Owner rechecked the current policy"
+        )
+        current = self.reasoner.analyze("Windows")
+        current_fact = next(item for item in current["facts"] if item["key"] == "windows_policy")
+        self.assertNotEqual(current_fact["freshness"], "stale")
+        self.assertEqual(current_fact["content"], "Use Windows first")
+        self.assertIn("主人复核=", self.reasoner.prompt_context("Windows"))
+
     def test_stale_experience_is_labeled_as_historical_not_current_evidence(self):
         identity = self.experiences.record_attempt(
             task_id="task-1", attempt_id="attempt-old", goal="Windows deployment",
