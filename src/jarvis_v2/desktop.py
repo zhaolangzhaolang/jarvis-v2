@@ -426,6 +426,37 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
     return recommendations
 
 
+def task_scheduler_status_counts(tasks: list[dict]) -> dict[str, int]:
+    """Count task lifecycle states in the currently loaded command-center window."""
+    counts = {status: 0 for status in ("pending", "in_progress", "blocked", "completed", "other")}
+    for task in tasks:
+        status = str(task.get("status", "unknown"))
+        counts[status if status in counts else "other"] += 1
+    counts["total"] = len(tasks)
+    return counts
+
+
+def filter_task_items(tasks: list[dict], status_filter: str = "all", query: str = "") -> list[dict]:
+    """Filter loaded task records by lifecycle state and searchable task context."""
+    allowed = {"all", "pending", "in_progress", "blocked", "completed"}
+    if status_filter not in allowed:
+        raise ValueError("不支持的任务状态筛选")
+    needle = " ".join(str(query).split()).casefold()
+    result = []
+    for task in tasks:
+        if status_filter != "all" and task.get("status") != status_filter:
+            continue
+        searchable = " ".join([
+            str(task.get("id", "")), str(task.get("goal", "")),
+            *(str(step.get(key, "")) for step in task.get("steps", [])
+              for key in ("description", "block_reason", "last_result")),
+        ]).casefold()
+        if needle and needle not in searchable:
+            continue
+        result.append(task)
+    return result
+
+
 def task_scheduler_task_label(task: dict) -> str:
     """Create a compact, stable task-list label for the Windows command center."""
     goal = " ".join(str(task.get("goal", "未命名任务")).split())[:42]
@@ -1094,7 +1125,21 @@ class JarvisDesktop:
         ttk.Label(shell, text="TASK COMMAND CENTER  /  OWNER-DIRECTED",
                   style="Jarvis.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
         ttk.Label(shell, text="选择任务查看真实详情；全局推荐只提供决策提示，不会自动启动任务。",
-                  style="Jarvis.TLabel").pack(anchor="w", pady=(4, 10))
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(4, 8))
+        filters = ttk.Frame(shell, style="Jarvis.TFrame")
+        filters.pack(fill="x", pady=(0, 8))
+        search_var = self._tk.StringVar()
+        status_var = self._tk.StringVar(value="all")
+        summary = ttk.Label(filters, text="TASKS  0", style="Jarvis.TLabel")
+        summary.pack(side="left", padx=(0, 12))
+        search_entry = ttk.Entry(filters, textvariable=search_var, width=34)
+        search_entry.pack(side="left", padx=(0, 8))
+        search_entry.insert(0, "")
+        status_picker = ttk.Combobox(
+            filters, textvariable=status_var, width=14, state="readonly",
+            values=("all", "pending", "in_progress", "blocked", "completed"),
+        )
+        status_picker.pack(side="left")
         body = ttk.Frame(shell, style="Jarvis.TFrame")
         body.pack(fill="both", expand=True)
         listing = self._tk.Listbox(body, width=42, bg="#081827", fg="#d8f3ff",
@@ -1106,7 +1151,7 @@ class JarvisDesktop:
                                padx=12, pady=12, font=("Consolas", 9))
         detail.pack(side="left", fill="both", expand=True)
         detail.configure(state="disabled")
-        state: dict[str, Any] = {"tasks": []}
+        state: dict[str, Any] = {"tasks": [], "visible_tasks": []}
 
         def show_content(content: str) -> None:
             detail.configure(state="normal")
@@ -1118,7 +1163,26 @@ class JarvisDesktop:
             selection = listing.curselection()
             if not selection:
                 return None
-            return state["tasks"][selection[0]]
+            return state["visible_tasks"][selection[0]]
+
+        def apply_filters(*_args: Any) -> None:
+            state["visible_tasks"] = filter_task_items(
+                state["tasks"], status_var.get(), search_var.get()
+            )
+            listing.delete(0, "end")
+            for task in state["visible_tasks"]:
+                listing.insert("end", task_scheduler_task_label(task))
+            counts = task_scheduler_status_counts(state["tasks"])
+            summary.configure(text=(
+                f"TASKS {counts['total']}  PENDING {counts['pending']}  "
+                f"ACTIVE {counts['in_progress']}  BLOCKED {counts['blocked']}  "
+                f"DONE {counts['completed']}"
+            ))
+            if state["visible_tasks"]:
+                listing.selection_set(0)
+                show_selected()
+            else:
+                show_content("没有符合当前搜索条件和状态筛选的任务。")
 
         def show_selected(_event: Any = None) -> None:
             task = selected_task()
@@ -1133,20 +1197,19 @@ class JarvisDesktop:
         def refresh() -> None:
             try:
                 state["tasks"] = self.tools.task_store.list_tasks(limit=50)
-                listing.delete(0, "end")
-                for task in state["tasks"]:
-                    listing.insert("end", task_scheduler_task_label(task))
-                if state["tasks"]:
-                    listing.selection_set(0)
-                    show_selected()
-                else:
+                apply_filters()
+                if not state["tasks"]:
                     show_content(task_scheduler_snapshot(self.tools.task_store))
             except Exception as exc:
                 state["tasks"] = []
+                state["visible_tasks"] = []
                 listing.delete(0, "end")
+                summary.configure(text="TASKS UNAVAILABLE")
                 show_content(f"任务列表暂不可读：{type(exc).__name__}")
 
         listing.bind("<<ListboxSelect>>", show_selected)
+        search_var.trace_add("write", apply_filters)
+        status_picker.bind("<<ComboboxSelected>>", apply_filters)
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(10, 0))
         def open_recommendations() -> None:

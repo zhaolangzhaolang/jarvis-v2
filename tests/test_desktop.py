@@ -478,6 +478,38 @@ class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
             desktop.task_scheduler_recommendations(task_store, limit=0)
 
 
+class TestDesktopTaskCommandCenterFilters(unittest.TestCase):
+    def test_status_counts_cover_known_and_unknown_lifecycle_states(self):
+        counts = desktop.task_scheduler_status_counts([
+            {"status": "pending"}, {"status": "in_progress"},
+            {"status": "blocked"}, {"status": "completed"},
+            {"status": "custom"},
+        ])
+        self.assertEqual(counts, {
+            "pending": 1, "in_progress": 1, "blocked": 1,
+            "completed": 1, "other": 1, "total": 5,
+        })
+
+    def test_filter_matches_status_and_searchable_task_context(self):
+        tasks = [
+            {"id": "task-1", "goal": "Windows HUD", "status": "in_progress",
+             "steps": [{"description": "添加搜索", "last_result": "界面已完成"}]},
+            {"id": "task-2", "goal": "移动端", "status": "pending",
+             "steps": [{"description": "等待输入", "block_reason": "需要设备"}]},
+        ]
+        self.assertEqual(
+            [item["id"] for item in desktop.filter_task_items(tasks, "in_progress", "搜索")],
+            ["task-1"],
+        )
+        self.assertEqual(
+            [item["id"] for item in desktop.filter_task_items(tasks, "all", "需要设备")],
+            ["task-2"],
+        )
+        self.assertEqual(desktop.filter_task_items(tasks, "blocked", ""), [])
+        with self.assertRaises(ValueError):
+            desktop.filter_task_items(tasks, "unknown", "")
+
+
 class TestDesktopTaskSchedulerLabels(unittest.TestCase):
     def test_scheduler_label_shows_priority_status_and_next_step(self):
         rendered = desktop.task_scheduler_task_label({
