@@ -56,6 +56,19 @@ class TaskStoreTests(unittest.TestCase):
         names = {item["function"]["name"] for item in registry.model_tool_specs()}
         self.assertTrue({"create_task", "update_task_step", "list_tasks"}.issubset(names))
 
+    def test_owner_confirmation_requires_and_persists_completion_evidence(self):
+        task = self.store.create("核验后完成", ["执行并检查"])
+
+        with self.assertRaisesRegex(ValueError, "完成确认必须提供非空的执行证据"):
+            self.store.confirm_step(task["id"], 1, "  ")
+
+        confirmed = self.store.confirm_step(task["id"], 1, "已检查目标文件存在且内容符合要求")
+        step = confirmed["steps"][0]
+        self.assertEqual(step["status"], "completed")
+        self.assertEqual(step["completion_evidence"], "已检查目标文件存在且内容符合要求")
+        self.assertTrue(step["completion_confirmed_at"])
+        self.assertEqual(confirmed["status"], "completed")
+
     def test_model_cannot_mark_task_step_completed_without_owner_review(self):
         task = self.store.create("主人核验完成", ["执行并检查"])
         registry = ToolRegistry(task_store=self.store)
