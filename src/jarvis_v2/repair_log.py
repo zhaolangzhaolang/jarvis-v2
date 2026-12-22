@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -85,6 +86,55 @@ def build_repair_event(name: str, arguments: dict[str, Any], result: str) -> dic
         if report is not None:
             return {"event": "tests_executed", **report}
     return None
+
+
+def record_repair_execution(
+    path: str,
+    previous_sha256: str,
+    write_result: str,
+    test_target: str,
+    verification: dict[str, Any],
+    execution_status: str,
+) -> Path:
+    """Persist one linked, privacy-bounded summary for an approved repair attempt."""
+    new_digest = re.search(r"新文件 SHA-256：([0-9a-f]{64})", write_result)
+    backup = re.search(r"备份：([^\\n]+)", write_result)
+    if not new_digest:
+        raise ValueError("写入结果缺少新文件 SHA-256，不能生成完整修复摘要")
+    if execution_status not in {
+        "verified", "verification_failed", "verification_timeout", "verification_error"
+    }:
+        raise ValueError("未知修复执行状态")
+    event = {
+        "event": "repair_execution_completed",
+        "repair_id": uuid.uuid4().hex,
+        "path": _bounded(path),
+        "previous_sha256": _bounded(previous_sha256, 64),
+        "new_sha256": new_digest.group(1),
+        "backup": _bounded(backup.group(1)) if backup else None,
+        "test_target": _bounded(test_target),
+        "status": execution_status,
+        "test_status": _bounded(verification.get("status", "unknown"), 40),
+        "test_exit_code": verification.get("exit_code"),
+        "duration_seconds": verification.get("duration_seconds"),
+        "timeout_seconds": verification.get("timeout_seconds"),
+        "failed_test_ids": [
+            _bounded(item, 300)
+            for item in (verification.get("failed_test_ids") or [])[:20]
+            if isinstance(item, str)
+        ],
+        "error_summary": _bounded(verification.get("error_summary", "")),
+        "source_locations": [
+            {
+                "path": _bounded(item.get("path", ""), 300),
+                "line": item.get("line"),
+                "function": _bounded(item.get("function", ""), 120),
+            }
+            for item in (verification.get("source_locations") or [])[:10]
+            if isinstance(item, dict)
+        ],
+    }
+    return _append(event)
 
 
 def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) -> Path | None:
