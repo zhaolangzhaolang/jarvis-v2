@@ -178,7 +178,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
             grouped.setdefault(fingerprint, []).append(event)
     matches = []
     for fingerprint, items in grouped.items():
-        observed = next((x for x in items if x.get("event") == "issue_observed"), {})
+        observed = next((x for x in reversed(items) if x.get("event") == "issue_observed"), {})
         haystack = " ".join([observed.get("target", ""), observed.get("error_summary", ""),
                              *observed.get("failed_test_ids", [])]).casefold()
         if not terms or any(term in haystack for term in terms):
@@ -194,7 +194,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
             match = {"fingerprint": fingerprint[:12], "occurrences": len(issue_indexes),
                      "status": "resolved" if resolved else "unverified/open",
                      "target": latest_issue.get("target"), "error_summary": latest_issue.get("error_summary"),
-                     "failed_test_ids": latest_issue.get("failed_test_ids", []), "steps": repair_steps}
+                     "failed_test_ids": latest_issue.get("failed_test_ids", []), "observed_at": latest_issue.get("timestamp"),\n                     "resolved_at": resolved_event.get("timestamp") if resolved else None, "steps": repair_steps}
             if resolved and any(step["event"] == "file_written" for step in repair_steps):
                 match["verified_solution"] = {
                     "steps": repair_steps,
@@ -222,16 +222,29 @@ def find_repair_patterns(query: str, limit: int = 10) -> str:
         pattern = patterns.setdefault(key, {
             "pattern": error or "相似测试目标故障",
             "occurrences": 0,
+            "resolved_occurrences": 0,
+            "open_occurrences": 0,
             "latest_status": item.get("status", "unverified/open"),
+            "latest_observed_at": item.get("observed_at"),
+            "latest_resolved_at": item.get("resolved_at"),
             "affected_targets": [],
             "verified_solutions": [],
             "lesson": "",
         })
-        pattern["occurrences"] += int(item.get("occurrences", 0))
+        count = int(item.get("occurrences", 0))
+        pattern["occurrences"] += count
+        if item.get("status") == "resolved":
+            pattern["resolved_occurrences"] += count
+        else:
+            pattern["open_occurrences"] += count
+        observed_at = item.get("observed_at") or ""
+        if observed_at >= (pattern.get("latest_observed_at") or ""):
+            pattern["latest_status"] = item.get("status", "unverified/open")
+            pattern["latest_observed_at"] = item.get("observed_at")
+        if item.get("resolved_at") and item["resolved_at"] >= (pattern.get("latest_resolved_at") or ""):
+            pattern["latest_resolved_at"] = item["resolved_at"]
         if target and target not in pattern["affected_targets"]:
             pattern["affected_targets"].append(target)
-        if item.get("status") == "unverified/open":
-            pattern["latest_status"] = "unverified/open"
         if item.get("verified_solution"):
             pattern["verified_solutions"].append({
                 "fingerprint": item.get("fingerprint"),
