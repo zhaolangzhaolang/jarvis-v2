@@ -668,6 +668,36 @@ class Memory:
             "potential_conflict": potential_conflict,
         }
 
+    def fact_conflict_decision(self, first_key: str, second_key: str) -> dict[str, str] | None:
+        """Return an owner's decision only when it matches the exact current fact snapshots."""
+        comparison = self.compare_facts(first_key, second_key)
+        if not comparison.get("potential_conflict"):
+            return None
+        facts = [comparison["first"], comparison["second"]]
+        identity = {
+            "kind": "potential_conflict",
+            "facts": sorted(
+                (fact["key"], fact["content"], fact["category"]) for fact in facts
+            ),
+        }
+        candidate_id = hashlib.sha256(
+            json.dumps(identity, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()[:12]
+        with self._connection() as db:
+            row = db.execute(
+                """SELECT status, note, reviewed_at FROM fact_review_decisions
+                   WHERE candidate_id = ?""",
+                (candidate_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "candidate_id": candidate_id,
+            "status": row[0],
+            "note": row[1],
+            "reviewed_at": row[2],
+        }
+
     def fact_review(self, limit: int = 50) -> list[dict[str, object]]:
         """Return unreviewed duplicate and same-topic fact candidates."""
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
