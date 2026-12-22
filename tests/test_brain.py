@@ -74,10 +74,6 @@ class BrainTests(unittest.TestCase):
                 Brain()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BrainConnectionProbeTests(unittest.TestCase):
     def test_connection_probe_uses_explicit_minimal_request(self) -> None:
         brain = BrainTests().make_brain()
@@ -102,3 +98,7 @@ class BrainConnectionProbeTests(unittest.TestCase):
         with patch.object(brain, "complete", return_value={"content": ""}):
             with self.assertRaisesRegex(RuntimeError, "没有可读文本"):
                 brain.test_connection()
+
+
+if __name__ == "__main__":
+    unittest.main()
