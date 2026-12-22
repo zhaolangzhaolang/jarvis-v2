@@ -1,0 +1,171 @@
+"""Owner-controlled capability catalog with version-bound verification records."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATUSES = {"planned", "available", "degraded", "retired"}
+
+
+class CapabilityRegistry:
+    """Persist capability metadata; only explicit owner approval activates a capability."""
+
+    def __init__(self, home: str | Path | None = None) -> None:
+        configured = home if home is not None else os.getenv("JARVIS_HOME")
+        root = Path(configured or Path.home() / ".jarvis-v2").expanduser()
+        self.path = root / "capabilities.json"
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def _read(self) -> list[dict]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"无法读取能力清单：{exc}") from exc
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            raise RuntimeError("能力清单格式无效；未覆盖原文件")
+        return data
+
+    def _write(self, items: list[dict]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix="capabilities-", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(items, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+        except OSError:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+
+    @staticmethod
+    def _validate_id(value: str) -> str:
+        if not isinstance(value, str) or not value.strip() or len(value.strip()) > 80:
+            raise ValueError("能力 ID 必须为 1 到 80 个字符")
+        return value.strip()
+
+    def list_capabilities(self, limit: int = 100) -> list[dict]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("能力清单条数必须在 1 到 200 之间")
+        return sorted(self._read(), key=lambda item: item.get("updated_at", ""), reverse=True)[:limit]
+
+    def get(self, capability_id: str) -> dict:
+        key = self._validate_id(capability_id)
+        item = next((entry for entry in self._read() if entry.get("capability_id") == key), None)
+        if item is None:
+            raise ValueError("没有找到该能力")
+        return item
+
+    def register(
+        self, capability_id: str, name: str, version: str, acceptance_checks: list[str],
+        *, proposal_id: str = "", dependencies: list[str] | None = None,
+    ) -> dict:
+        key = self._validate_id(capability_id)
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 160:
+            raise ValueError("能力名称不能为空且不能超过 160 个字符")
+        if not isinstance(version, str) or not version.strip() or len(version.strip()) > 40:
+            raise ValueError("能力版本不能为空且不能超过 40 个字符")
+        if (not isinstance(acceptance_checks, list) or not acceptance_checks
+                or len(acceptance_checks) > 20
+                or any(not isinstance(x, str) or not x.strip() or len(x.strip()) > 240 for x in acceptance_checks)):
+            raise ValueError("验收测试目标必须是 1 到 20 条非空文本")
+        if dependencies is None:
+            dependencies = []
+        if (not isinstance(dependencies, list) or len(dependencies) > 30
+                or any(not isinstance(x, str) or not x.strip() for x in dependencies)
+                or key in dependencies or len(set(dependencies)) != len(dependencies)):
+            raise ValueError("依赖必须是去重后的能力 ID 列表，且不能依赖自身")
+        if not isinstance(proposal_id, str) or len(proposal_id) > 240:
+            raise ValueError("提案关联必须是文本且不能超过 240 个字符")
+        items = self._read()
+        now = self._now()
+        item = next((entry for entry in items if entry.get("capability_id") == key), None)
+        if item is None:
+            item = {
+                "capability_id": key, "created_at": now, "status": "planned",
+                "verification_status": "not_verified", "verification_history": [],
+            }
+            items.append(item)
+        elif item.get("version") != version.strip():
+            item["status"] = "planned"
+            item["verification_status"] = "not_verified"
+            item["last_verified_at"] = None
+            item["owner_approved_at"] = None
+            item["verification"] = None
+        item.update({
+            "name": name.strip(), "version": version.strip(),
+            "proposal_id": proposal_id.strip() or None,
+            "dependencies": list(dict.fromkeys(x.strip() for x in dependencies)),
+            "acceptance_checks": [x.strip() for x in acceptance_checks],
+            "updated_at": now,
+        })
+        self._write(items)
+        return item
+
+    def record_verification(
+        self, capability_id: str, version: str, *, target: str, status: str,
+        exit_code: int | None, duration_seconds: float, summary: str = "",
+    ) -> dict:
+        item = self.get(capability_id)
+        if version != item.get("version"):
+            raise ValueError("验证版本与当前能力版本不一致；拒绝记录旧版本结果")
+        if target not in item.get("acceptance_checks", []):
+            raise ValueError("测试目标不在该能力登记的验收清单中")
+        if status not in {"passed", "failed", "timeout"}:
+            raise ValueError("测试状态仅允许 passed、failed、timeout")
+        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float)) or duration_seconds < 0:
+            raise ValueError("测试耗时无效")
+        if duration_seconds > 300:
+            status = "timeout"
+        if status == "passed" and (exit_code != 0 or duration_seconds > 300):
+            status = "failed" if duration_seconds <= 300 else "timeout"
+        items = self._read()
+        stored = next(entry for entry in items if entry["capability_id"] == capability_id)
+        now = self._now()
+        report = {
+            "version": version, "target": target, "status": status,
+            "exit_code": exit_code, "duration_seconds": float(duration_seconds),
+            "summary": str(summary)[:1000], "verified_at": now,
+        }
+        stored.setdefault("verification_history", []).append(report)
+        stored["verification_history"] = stored["verification_history"][-50:]
+        stored["verification"] = report
+        stored["verification_status"] = "passed" if status == "passed" and exit_code == 0 else status
+        stored["last_verified_at"] = now
+        stored["updated_at"] = now
+        # A fresh verification never grants availability by itself.
+        if stored.get("status") == "available" and stored["verification_status"] != "passed":
+            stored["status"] = "degraded"
+            stored["owner_approved_at"] = None
+        self._write(items)
+        return stored
+
+    def approve(self, capability_id: str, version: str) -> dict:
+        key = self._validate_id(capability_id)
+        items = self._read()
+        item = next((entry for entry in items if entry.get("capability_id") == key), None)
+        if item is None:
+            raise ValueError("没有找到该能力")
+        if item.get("version") != version:
+            raise ValueError("批准版本与当前能力版本不一致")
+        report = item.get("verification") or {}
+        if item.get("verification_status") != "passed" or report.get("status") != "passed" or report.get("exit_code") != 0 or report.get("duration_seconds", 301) > 300:
+            raise ValueError("当前版本尚无有效的通过验证；不能批准为 available")
+        item["status"] = "available"
+        item["owner_approved_at"] = self._now()
+        item["updated_at"] = self._now()
+        self._write(items)
+        return item
