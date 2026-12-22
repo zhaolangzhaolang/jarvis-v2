@@ -482,3 +482,36 @@ class Memory:
                 "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [{"role": role, "content": content} for role, content in reversed(rows)]
+
+    def recent_context(self, max_messages: int = 20, max_chars: int = 12000) -> list[dict[str, str]]:
+        """Return a bounded, chronological suffix of conversation history.
+
+        The character budget is a predictable cross-provider approximation,
+        not a tokenizer-level token guarantee. The newest message is retained
+        even when it alone exceeds the budget; in that case its tail is kept.
+        """
+        if isinstance(max_messages, bool) or not isinstance(max_messages, int) or not 1 <= max_messages <= 100:
+            raise ValueError("max_messages must be an integer between 1 and 100")
+        if isinstance(max_chars, bool) or not isinstance(max_chars, int) or not 100 <= max_chars <= 100000:
+            raise ValueError("max_chars must be an integer between 100 and 100000")
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?",
+                (max_messages,),
+            ).fetchall()
+        newest_first = [{"role": role, "content": content} for role, content in rows]
+        selected = []
+        used = 0
+        for item in newest_first:
+            cost = len(item["content"]) + len(item["role"]) + 4
+            if not selected and cost > max_chars:
+                marker = "[较早内容已省略]
+"
+                keep = max(0, max_chars - len(marker) - len(item["role"]) - 4)
+                selected.append({"role": item["role"], "content": marker + item["content"][-keep:] if keep else marker})
+                break
+            if used + cost > max_chars:
+                break
+            selected.append(item)
+            used += cost
+        return list(reversed(selected))
