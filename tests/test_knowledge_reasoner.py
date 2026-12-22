@@ -44,6 +44,39 @@ class KnowledgeReasonerTests(unittest.TestCase):
         self.assertEqual(self.memory.get_fact("windows_project_goal"), before)
         self.assertIn("可能", result["fact_conflicts"][0]["reason"])
 
+    def test_owner_adjudicated_fact_conflict_is_not_repeated_and_snapshot_change_reopens_it(self):
+        self.memory.remember_fact(
+            "windows_project_goal", "Build the Windows Jarvis brain", "goal"
+        )
+        self.memory.remember_fact(
+            "windows_project_goal_old", "Build the Ubuntu Jarvis brain", "goal"
+        )
+        candidates = self.memory.fact_review()
+        candidate = next(
+            item for item in candidates
+            if item["kind"] == "potential_conflict"
+            and {fact["key"] for fact in item["facts"]} == {
+                "windows_project_goal", "windows_project_goal_old"
+            }
+        )
+        self.memory.record_fact_review_decision(
+            candidate["candidate_id"], "keep", "Both describe different development phases"
+        )
+
+        reviewed = self.reasoner.analyze("Windows")
+        self.assertFalse(reviewed["fact_conflicts"])
+        self.assertEqual(len(reviewed["fact_conflict_decisions"]), 1)
+        context = self.reasoner.prompt_context("Windows")
+        self.assertIn("主人已裁决记忆候选", context)
+        self.assertNotIn("潜在记忆冲突 windows_project_goal", context)
+
+        self.memory.remember_fact(
+            "windows_project_goal_old", "Build a cross-platform Jarvis brain", "goal"
+        )
+        changed = self.reasoner.analyze("Windows")
+        self.assertTrue(changed["fact_conflicts"])
+        self.assertFalse(changed["fact_conflict_decisions"])
+
     def test_detects_divergent_experience_outcomes_for_same_step(self):
         common = {
             "task_id": "task-1", "goal": "Windows deployment",
