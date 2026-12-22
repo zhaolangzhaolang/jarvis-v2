@@ -98,6 +98,21 @@ class Memory:
             for key, content, updated_at in rows
         ]
 
+    def list_facts(self, limit: int = 20) -> list[dict[str, str]]:
+        """List the most recently updated durable facts."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT key, content, updated_at FROM facts
+                   ORDER BY updated_at DESC, key LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {"key": key, "content": content, "updated_at": updated_at}
+            for key, content, updated_at in rows
+        ]
+
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise ValueError("limit must be an integer between 0 and 100")
