@@ -126,7 +126,7 @@ def _parse_unittest_test_id(test_id: str) -> dict[str, str] | None:
     if not module_parts or not module_parts[-1].startswith("test_"):
         return None
     return {
-        "test_file": "tests/" + "/".join(module_parts) + ".py",
+        "test_file": "/".join(module_parts) + ".py",
         "test_class": test_class,
         "test_method": test_method,
     }
