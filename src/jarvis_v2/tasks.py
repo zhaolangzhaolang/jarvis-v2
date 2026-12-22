@@ -172,6 +172,81 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def start_step_attempt(self, task_id: str, step_index: int) -> dict:
+        """Persist an execution attempt before handing work to the model."""
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task["steps"] if item["index"] == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            if step["status"] != "in_progress":
+                raise ValueError("只有 in_progress 步骤才能开始执行尝试")
+            attempts = step.setdefault("execution_attempts", [])
+            if any(item.get("status") == "running" for item in attempts):
+                raise ValueError("该步骤已有未结束的执行尝试")
+            attempt = {
+                "id": uuid.uuid4().hex[:12],
+                "started_at": self._now(),
+                "status": "running",
+            }
+            attempts.append(attempt)
+            step["execution_attempts"] = attempts[-50:]
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "attempt_started", "attempt_id": attempt["id"],
+                "at": attempt["started_at"],
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = self._now()
+            self._write(tasks)
+            return attempt
+        raise ValueError("没有找到该任务")
+
+    def finish_step_attempt(
+        self, task_id: str, step_index: int, attempt_id: str,
+        outcome: str, summary: str,
+    ) -> dict:
+        """Close a persisted attempt without implying that its step is complete."""
+        allowed = {"reported", "blocked", "failed", "interrupted"}
+        if outcome not in allowed:
+            raise ValueError("执行尝试结果仅允许 reported、blocked、failed、interrupted")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ValueError("执行尝试摘要不能为空")
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task["steps"] if item["index"] == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            attempt = next(
+                (item for item in step.get("execution_attempts", []) if item.get("id") == attempt_id),
+                None,
+            )
+            if attempt is None:
+                raise ValueError("执行尝试不存在")
+            if attempt.get("status") != "running":
+                raise ValueError("执行尝试已经结束")
+            ended_at = self._now()
+            attempt.update({
+                "ended_at": ended_at,
+                "status": outcome,
+                "summary": summary.strip()[:1000],
+            })
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "attempt_finished", "attempt_id": attempt_id,
+                "outcome": outcome, "summary": summary.strip()[:1000],
+                "at": ended_at,
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = ended_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def resume(self, task_id: str) -> dict:
         task = self.get(task_id)
         task["next_step"] = next(
