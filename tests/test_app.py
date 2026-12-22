@@ -508,3 +508,46 @@ class TestUpgradePlanMemoryContext(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTaskRecoveryPrompt(unittest.TestCase):
+    def test_prompt_includes_previous_execution_report_and_attempt_summary(self):
+        task = {"goal": "完成 Windows 大脑", "id": "task123"}
+        step = {
+            "index": 2,
+            "description": "完善任务恢复",
+            "status": "in_progress",
+            "last_result": "上次已完成代码检查，尚未执行写入",
+            "result_updated_at": "2026-12-22T10:00:00+00:00",
+            "execution_attempts": [{
+                "id": "attempt123", "status": "reported",
+                "summary": "检查了相关模块，没有修改文件",
+            }],
+        }
+
+        prompt = app.build_task_step_prompt(task, step)
+
+        self.assertIn("上次已完成代码检查，尚未执行写入", prompt)
+        self.assertIn("没有修改文件", prompt)
+        self.assertIn("不能视为当前完成证据", prompt)
+        self.assertIn("只处理第 2 步", prompt)
+
+    def test_prompt_includes_relevant_durable_facts(self):
+        task = {"goal": "完成 Windows 大脑", "id": "task123"}
+        step = {"index": 1, "description": "恢复任务上下文", "status": "pending"}
+        memory = unittest.mock.Mock()
+        memory.search_facts.return_value = [{
+            "key": "windows_first", "content": "优先支持 Windows",
+            "category": "preference",
+        }]
+        memory.related_facts.return_value = [{
+            "key": "jarvis_goal", "content": "打造长期成长的私人智能体",
+            "category": "goal",
+        }]
+
+        prompt = app.build_task_step_prompt(task, step, memory)
+
+        self.assertIn("windows_first", prompt)
+        self.assertIn("优先支持 Windows", prompt)
+        self.assertIn("jarvis_goal", prompt)
+        memory.search_facts.assert_called_once_with("完成 Windows 大脑", limit=5)
