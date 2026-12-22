@@ -150,6 +150,16 @@ class KnowledgeReasonerTests(unittest.TestCase):
         self.assertEqual(current_fact["content"], "Use Windows first")
         self.assertIn("主人复核=", self.reasoner.prompt_context("Windows"))
 
+    def test_owner_flagged_fact_is_marked_for_update_in_reasoning(self):
+        self.memory.remember_fact("windows_policy", "Old deployment policy", "preference")
+        self.memory.review_fact_freshness(
+            "windows_policy", "needs_update", "Owner says this must be corrected"
+        )
+        result = self.reasoner.analyze("Windows")
+        fact = next(item for item in result["facts"] if item["key"] == "windows_policy")
+        self.assertEqual(fact["freshness"], "needs_owner_update")
+        self.assertIn("新鲜度=needs_owner_update", self.reasoner.prompt_context("Windows"))
+
     def test_stale_experience_is_labeled_as_historical_not_current_evidence(self):
         identity = self.experiences.record_attempt(
             task_id="task-1", attempt_id="attempt-old", goal="Windows deployment",
