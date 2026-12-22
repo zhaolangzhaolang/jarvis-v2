@@ -66,6 +66,18 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
         self.assertEqual(result["knowledge_advisory"]["stale_experience_count"], 1)
         self.assertEqual(result["knowledge_advisory"]["unverified_experience_count"], 1)
 
+    def test_aged_memory_raises_advisory_without_changing_execution_decision(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "needs_review", "ready_for_owner_review": False, "issues": ["缺少证据"]},
+            None,
+            {"fact_conflicts": [], "experience_conflicts": [], "experiences": [],
+             "facts": [{"freshness": "aged_over_180_days"}]},
+        )
+        self.assertEqual(result["decision"], "gather_evidence")
+        self.assertFalse(result["may_advance"])
+        self.assertEqual(result["knowledge_advisory"]["aged_fact_count"], 1)
+
     def test_capability_gap_is_reported_without_retry(self):
         result = self.planner.review(
             self.task, self.step,
