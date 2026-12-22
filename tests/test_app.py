@@ -817,6 +817,26 @@ class TestAskJarvisToolRouting(unittest.TestCase):
             ["inspect_file", "run_tests"],
         )
 
+    def test_task_allowlist_blocks_unoffered_tool_calls(self):
+        brain = Mock()
+        brain.complete.side_effect = [
+            {"tool_calls": [{
+                "id": "call-1",
+                "function": {"name": "write_file", "arguments": "{}"},
+            }]},
+            {"content": "未执行未开放工具"},
+        ]
+        memory = Mock()
+        memory.recent_context.return_value = []
+        tools = Mock()
+        tools.model_tool_specs.return_value = [
+            {"type": "function", "function": {"name": "inspect_file"}},
+            {"type": "function", "function": {"name": "write_file"}},
+        ]
+        result = app.ask_jarvis(brain, memory, tools, "只检查文件", tool_names=["inspect_file"])
+        self.assertEqual(result, "未执行未开放工具")
+        tools.call_from_model.assert_not_called()
+        self.assertIn("当前任务路由未开放工具：write_file", brain.complete.call_args_list[1].args[0][-1]["content"])
     def test_interactive_chat_keeps_all_registered_tools(self):
         brain = Mock()
         brain.complete.return_value = {"content": "你好"}
