@@ -63,6 +63,18 @@ def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str
     memory.add("assistant", answer)
     return answer
 
+def format_task_step_context(step: dict) -> list[str]:
+    """Return concise recovery details shared by task-resume and task-work."""
+    details = []
+    if step.get("block_reason"):
+        details.append(f"当前阻塞原因：{step['block_reason']}")
+    if step.get("last_result"):
+        timestamp = step.get("result_updated_at")
+        suffix = f"（记录于 {timestamp}）" if timestamp else ""
+        details.append(f"最近执行报告{suffix}：{step['last_result']}")
+    return details
+
+
 def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
     """Select one resumable task step without claiming it has been completed."""
     task = task_store.resume(task_id)
@@ -450,8 +462,8 @@ def main() -> None:
                     print(f"JARVIS: 任务 {task['id']} 已全部完成。")
                 else:
                     print(f"JARVIS: 任务 {task['id']} 可从第 {step['index']} 步继续：{step['description']}（当前状态：{step['status']}）。")
-                    if step.get("last_result"):
-                        print(f"JARVIS: 上次执行报告：{step['last_result']}")
+                    for detail in format_task_step_context(step):
+                        print(f"JARVIS: {detail}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务恢复失败：{exc}")
             continue
@@ -464,6 +476,8 @@ def main() -> None:
                     print(f"JARVIS: 任务 {task_id} 已全部完成。")
                 elif prepared["status"] == "blocked":
                     print(f"JARVIS: 任务当前被阻塞，不能自动越过第 {step['index']} 步：{step['description']}")
+                    for detail in format_task_step_context(step):
+                        print(f"JARVIS: {detail}")
                 else:
                     prompt = (
                         f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
