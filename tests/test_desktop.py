@@ -438,6 +438,38 @@ class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
         self.assertIn("禁止自动重跑", result[0]["reason"])
         self.assertIn("attempt-interrupt", result[0]["suggested_action"])
 
+    def test_recommendations_expose_dependency_and_attempt_metadata(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "dependent", "goal": "等待前置步骤", "status": "in_progress",
+            "priority": "normal", "steps": [
+                {"index": 1, "description": "准备输入", "status": "pending"},
+                {"index": 2, "description": "执行主步骤", "status": "in_progress",
+                 "depends_on": [1], "execution_attempts": [{"status": "failed"}]},
+            ],
+        }]
+        result = desktop.task_scheduler_recommendations(task_store)
+        item = result[0]
+        self.assertEqual(item["task_status"], "in_progress")
+        self.assertEqual(item["step_status"], "pending")
+        self.assertEqual(item["depends_on"], [])
+        self.assertEqual(item["unfinished_dependencies"], [])
+        self.assertIsNone(item["latest_attempt_status"])
+
+    def test_recommendations_include_blocked_dependency_indices(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "dependency", "goal": "前置未完成", "status": "in_progress",
+            "steps": [
+                {"index": 1, "description": "前置", "status": "pending"},
+                {"index": 2, "description": "后续", "status": "in_progress", "depends_on": [1]},
+            ],
+        }]
+        item = desktop.task_scheduler_recommendations(task_store)[0]
+        self.assertEqual(item["decision"], "WAITING")
+        self.assertEqual(item["depends_on"], [1])
+        self.assertEqual(item["unfinished_dependencies"], [1])
+
     def test_recommendations_validate_limit_and_keep_completed_tasks_visible(self):
         task_store = Mock()
         task_store.list_tasks.return_value = [{"id": "done", "goal": "已完成", "status": "completed",

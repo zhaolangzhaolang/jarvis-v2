@@ -346,14 +346,25 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
         steps = task.get("steps", [])[:50]
         step_by_index = {item.get("index"): item for item in steps}
         decision, reason, step_index, step_description, command = "DONE", "所有步骤均已完成；无需调度。", None, "", ""
+        step_status = None
+        depends_on = []
+        unfinished_dependencies = []
+        latest_attempt_status = None
         for step in steps:
             if step.get("status") == "completed":
                 continue
             step_index = step.get("index")
             step_description = str(step.get("description", "未命名步骤"))[:120]
             status = step.get("status")
+            step_status = status
+            depends_on = list(step.get("depends_on", []))
+            unfinished_dependencies = [
+                dep for dep in depends_on
+                if dep not in step_by_index or step_by_index[dep].get("status") != "completed"
+            ]
             attempts = step.get("execution_attempts", [])
             latest = attempts[-1] if attempts else None
+            latest_attempt_status = latest.get("status") if latest else None
             if any(item.get("status") == "running" for item in attempts if isinstance(item, dict)):
                 decision = "OWNER ACTION"
                 reason = f"步骤 {step_index}「{step_description}」存在未结束执行尝试；先核对外部副作用，再由主人决定是否中断。禁止自动重跑。"
@@ -383,10 +394,9 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
                 reason = f"计划「{goal}」尚未开始，建议主人先在 Windows HUD 的「审阅 / 修改计划」中检查目标、优先级和步骤{dep_text}；审阅不会自动执行。"
                 command = "打开 Windows HUD 的「审阅 / 修改计划」"
             else:
-                unfinished = [dep for dep in step.get("depends_on", []) if dep not in step_by_index or step_by_index[dep].get("status") != "completed"]
-                if unfinished:
+                if unfinished_dependencies:
                     decision = "WAITING"
-                    reason = f"步骤 {step_index}「{step_description}」依赖步骤 {'、'.join(str(dep) for dep in unfinished)}；依赖尚未由主人确认完成，当前不可执行。"
+                    reason = f"步骤 {step_index}「{step_description}」依赖步骤 {'、'.join(str(dep) for dep in unfinished_dependencies)}；依赖尚未由主人确认完成，当前不可执行。"
                 elif status == "in_progress":
                     decision = "READY TO RUN"
                     reason = f"步骤 {step_index}「{step_description}」依赖已满足且处于 in_progress；主人可发起 /task-work。"
@@ -401,9 +411,15 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
                     command = f"/task-show {task_id}"
             break
         rank = {"OWNER ACTION": 0, "READY TO RUN": 1, "WAITING": 2, "PLAN REVIEW": 2, "DONE": 3}.get(decision, 4)
-        recommendations.append({"task_id": task_id, "goal": goal, "priority": priority, "decision": decision,
-            "step_index": step_index, "step_description": step_description, "reason": reason,
-            "suggested_action": command, "_rank": (rank, priority_rank[priority], str(task.get("created_at", "")), goal, task_id)})
+        recommendations.append({
+            "task_id": task_id, "goal": goal, "task_status": task.get("status", "unknown"),
+            "priority": priority, "decision": decision, "step_index": step_index,
+            "step_description": step_description, "step_status": step_status,
+            "depends_on": depends_on, "unfinished_dependencies": unfinished_dependencies,
+            "latest_attempt_status": latest_attempt_status, "reason": reason,
+            "suggested_action": command,
+            "_rank": (rank, priority_rank[priority], str(task.get("created_at", "")), goal, task_id),
+        })
     recommendations.sort(key=lambda item: item["_rank"])
     for item in recommendations:
         item.pop("_rank", None)
@@ -1166,9 +1182,15 @@ class JarvisDesktop:
                 item = recommendations[selected[0]]
                 content = "\n".join([
                     f"TASK  {item['goal']}", f"TASK ID  {item['task_id']}",
+                    f"TASK STATUS  {str(item['task_status']).upper()}",
                     f"PRIORITY  {item['priority'].upper()}", f"DECISION  {item['decision']}",
                     f"STEP  {item['step_index'] if item['step_index'] is not None else 'NONE'}",
-                    f"DESCRIPTION  {item['step_description'] or '全部完成'}", "", "WHY / NEXT",
+                    f"STEP STATUS  {str(item['step_status'] or 'none').upper()}",
+                    f"DESCRIPTION  {item['step_description'] or '全部完成'}",
+                    f"DEPENDS ON  {', '.join(str(value) for value in item['depends_on']) or 'NONE'}",
+                    f"UNFINISHED DEPENDENCIES  {', '.join(str(value) for value in item['unfinished_dependencies']) or 'NONE'}",
+                    f"LATEST ATTEMPT  {str(item['latest_attempt_status'] or 'NONE').upper()}",
+                    "", "WHY / NEXT",
                     item["reason"], "", "SUGGESTED ACTION (NOT EXECUTED)",
                     item["suggested_action"] or "无需操作"])
                 explanation.configure(state="normal")
@@ -1192,6 +1214,25 @@ class JarvisDesktop:
             choices.bind("<<ListboxSelect>>", show_recommendation)
             controls = ttk.Frame(panel, style="Jarvis.TFrame")
             controls.pack(fill="x", pady=(10, 0))
+            action_feedback = ttk.Label(controls, text="建议操作不会自动执行。",
+                                        style="Jarvis.TLabel")
+            action_feedback.pack(side="left")
+            def copy_suggested_action() -> None:
+                selected = choices.curselection()
+                if not selected:
+                    return
+                action = recommendations[selected[0]]["suggested_action"]
+                if not action:
+                    action_feedback.configure(text="当前事项无需复制操作命令。")
+                    return
+                try:
+                    popup.clipboard_clear()
+                    popup.clipboard_append(action)
+                    action_feedback.configure(text="建议操作已复制；尚未执行。")
+                except self._tk.TclError:
+                    action_feedback.configure(text="无法访问系统剪贴板。")
+            ttk.Button(controls, text="复制建议操作",
+                       command=copy_suggested_action).pack(side="right", padx=(0, 8))
             ttk.Button(controls, text="打开关联任务", style="Jarvis.TButton",
                        command=open_task).pack(side="right")
             if recommendations:
