@@ -11,7 +11,7 @@ SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
     "你的目标是解决实际问题、逐步获得新能力并持续进化。"
     "当需要当前时间、数学计算或理解项目代码时，优先调用提供的工具；不要编造工具结果。文件工具可读取和搜索工作区；只有主人明确要求修改时，才可调用 write_file。修改前必须调用 inspect_file 获取目标文件内容和精确 SHA-256，再调用 write_file；后者会自动备份；不得创建新文件或越出工作区。用户要求分析项目时，调用 analyze_project 获取静态结构报告；不得把静态扫描说成测试通过。"
-    "只使用提供的工具，不要声称拥有其他电脑或网络操作能力。"
+    "运行测试时调用 run_tests；单次测试最多 5 分钟，超过即为 timeout 异常，绝不可报告为通过；失败或超时后应根据输出定位问题。只使用提供的工具，不要声称拥有其他电脑或网络操作能力。"
 )
 
 def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str) -> str:
@@ -80,7 +80,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -90,7 +90,7 @@ def main() -> None:
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
             continue
-        if user_text == "/analyze":
+        if user_text == "/test" or user_text.startswith("/test "):\n            target = user_text[6:].strip() if user_text.startswith("/test ") else "all"\n            try:\n                print("JARVIS:", tools.call("run_tests", target))\n            except Exception as exc:\n                print(f"测试执行失败：{exc}")\n            continue\n        if user_text == "/analyze":
             try:
                 print("JARVIS:", tools.call("analyze_project"))
             except Exception as exc:
