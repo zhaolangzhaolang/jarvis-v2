@@ -187,6 +187,36 @@ class RepairLogTests(unittest.TestCase):
                 self.assertEqual(patterns[0]["verified_solutions"], [])
                 self.assertIn("不得猜测", patterns[0]["lesson"])
 
+    def test_pattern_status_tracks_latest_of_distinct_matching_issues(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                first = {"status": "failed", "target": "test_a.py::A::test_a",
+                         "failed_test_ids": ["test_a.A.test_a"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(first))
+                record_repair_tool_event("inspect_file", {"path": "src/a.py"}, f"SHA-256：{'a' * 64}")
+                record_repair_tool_event("write_file", {"path": "src/a.py", "expected_sha256": "a" * 64},
+                                         f"备份：backup.py\\n新文件 SHA-256：{'b' * 64}")
+                passed = {"status": "passed", "target": first["target"], "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+
+                second = {"status": "failed", "target": "test_b.py::B::test_b",
+                          "failed_test_ids": ["test_b.B.test_b"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(second))
+                pattern = json.loads(find_repair_patterns("AssertionError"))[0]
+                self.assertEqual(pattern["occurrences"], 2)
+                self.assertEqual(pattern["resolved_occurrences"], 1)
+                self.assertEqual(pattern["open_occurrences"], 1)
+                self.assertEqual(pattern["latest_status"], "unverified/open")
+                self.assertEqual(len(pattern["verified_solutions"]), 1)
+
+                passed_again = {"status": "passed", "target": second["target"],
+                                "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed_again))
+                pattern = json.loads(find_repair_patterns("AssertionError"))[0]
+                self.assertEqual(pattern["latest_status"], "resolved")
+                self.assertEqual(pattern["resolved_occurrences"], 2)
+                self.assertEqual(pattern["open_occurrences"], 0)
+
     def test_nonzero_exit_cannot_resolve_issue_even_if_status_says_passed(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             with patch.dict(os.environ, {"JARVIS_HOME": temp}):
