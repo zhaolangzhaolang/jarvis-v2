@@ -79,6 +79,7 @@ def verify_execution_evidence(step: dict) -> dict:
     issues = []
     writes = []
     inspections = []
+    latest_test_issues = {}
 
     for index, event in enumerate(events):
         if not isinstance(event, dict) or event.get("status") != "success":
@@ -93,6 +94,7 @@ def verify_execution_evidence(step: dict) -> dict:
             target_key = evidence.get("target")
             # A newer report for the same target supersedes an earlier pass.
             # Never let an old successful run hide a later failed/timeout run.
+            report_key = target_key if isinstance(target_key, str) else f"<invalid-target-{index}>"
             if isinstance(target_key, str):
                 checks = [
                     item for item in checks
@@ -119,15 +121,16 @@ def verify_execution_evidence(step: dict) -> dict:
                     "duration_seconds": float(duration),
                     "message": "测试报告状态为 passed，退出码为 0，耗时符合 5 分钟上限。",
                 })
+                latest_test_issues[report_key] = None
             elif status == "timeout" or (
                 isinstance(duration, (int, float)) and not isinstance(duration, bool)
                 and _duration_exceeds_limit(duration)
             ):
-                issues.append("测试运行超过 5 分钟或报告为 timeout，不能作为通过证据。")
+                latest_test_issues[report_key] = "测试运行超过 5 分钟或报告为 timeout，不能作为通过证据。"
             elif status == "failed" or (exit_code is not None and exit_code != 0):
-                issues.append("测试报告显示失败或退出码非 0。")
+                latest_test_issues[report_key] = "测试报告显示失败或退出码非 0。"
             else:
-                issues.append("测试报告缺少一致的 passed 状态、退出码 0 或有效耗时。")
+                latest_test_issues[report_key] = "测试报告缺少一致的 passed 状态、退出码 0 或有效耗时。"
 
         elif kind == "file_write" and tool_name == "write_file":
             path = evidence.get("path")
@@ -172,6 +175,8 @@ def verify_execution_evidence(step: dict) -> dict:
             })
         else:
             issues.append(f"文件 {path[:240]} 的最近一次写入尚未通过后续哈希检查。")
+
+    issues.extend(message for message in latest_test_issues.values() if message)
 
     verified_types = {item.get("type") for item in checks}
     missing = [item for item in required if item not in verified_types]
