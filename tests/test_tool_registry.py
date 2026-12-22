@@ -62,11 +62,12 @@ class ToolRegistryTests(unittest.TestCase):
             self.assertIsNone(memory.get_fact("jarvis_platform"))
             approval_id = proposal_text.split("/fact-approve ", 1)[1].split()[0]
             approved = memory.approve_fact_update(approval_id)
+            found_after_approval = tools.call_from_model(
+                "search_facts", {"query": "primary development"}
+            )
 
         self.assertEqual(approved["status"], "created")
-        self.assertIn("Windows is the primary development platform", tools.call_from_model(
-            "search_facts", {"query": "primary development"}
-        ))
+        self.assertIn("Windows is the primary development platform", found_after_approval)
         specs = {item["function"]["name"] for item in tools.model_tool_specs()}
         self.assertIn("remember_fact", specs)
         self.assertIn("search_facts", specs)
@@ -187,14 +188,17 @@ class ToolRegistryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
             tools = ToolRegistry(memory=memory)
-            tools.call_from_model(
+            goal_proposal = tools.call_from_model(
                 "remember_fact",
                 {"key": "goal", "content": "Finish Windows brain", "category": "goal"},
             )
-            tools.call_from_model(
+            preference_proposal = tools.call_from_model(
                 "remember_fact",
                 {"key": "preference", "content": "Prefer simple Windows setup", "category": "preference"},
             )
+            for proposal_text in (goal_proposal, preference_proposal):
+                approval_id = proposal_text.split("/fact-approve ", 1)[1].split()[0]
+                self.assertEqual(memory.approve_fact_update(approval_id)["status"], "created")
             result = tools.call_from_model(
                 "search_facts", {"query": "Windows", "category": "goal"}
             )
