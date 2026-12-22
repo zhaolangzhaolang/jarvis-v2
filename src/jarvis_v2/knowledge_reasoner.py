@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 
 def _normalized(value: str) -> str:
-    return " ".join(re.findall(r"[^\\W_]+", value.casefold()))
+    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
 
 
 def _age_label(timestamp: str) -> str:
@@ -97,7 +97,7 @@ class KnowledgeReasoner:
                 else _age_label(item.get("created_at") or item.get("timestamp", ""))
             )
             item["confidence_basis"] = (
-                "主人曾确认该次任务的reported结果；仅证明当次记录，不保证当前环境或未来执行仍适用。"
+                "主人曾确认当次任务的reported结果；该确认只证明当次记录，不保证当前环境或未来执行仍适用。"
                 if item.get("status") == "verified"
                 else "未获得主人对该次结果的确认；只能作为待核对的历史线索。"
             )
@@ -188,4 +188,4 @@ class KnowledgeReasoner:
         if result["engineering_knowledge"]:
             lines.append("工程知识参考（来源于历史修复记录，验证状态需回到原始证据核对）：")
             lines.append(result["engineering_knowledge"])
-        return "\\n".join(lines)
+        return "\n".join(lines)
