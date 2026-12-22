@@ -12,6 +12,7 @@ from .repair_log import read_repair_history, read_repair_recovery, find_repair_e
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair
 from .tasks import TaskStore
+from .execution_verifier import verify_execution_evidence
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -712,6 +713,39 @@ def main() -> None:
                             print(f"      历史：{event.get('at')} {event.get('type')} {event.get('attempt_id')}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
+            continue
+        if user_text.startswith("/task-verify "):
+            try:
+                parts = user_text[len("/task-verify "):].split()
+                if len(parts) not in {1, 2}:
+                    print("用法：/task-verify <任务ID> [步骤编号]")
+                    continue
+                task = task_store.get(parts[0])
+                selected = task["steps"]
+                if len(parts) == 2:
+                    step_index = int(parts[1])
+                    selected = [item for item in selected if item["index"] == step_index]
+                    if not selected:
+                        raise ValueError("步骤编号不存在")
+                for step in selected:
+                    report = verify_execution_evidence(step)
+                    print(
+                        f"JARVIS: 第 {step['index']} 步证据核验："
+                        f"{'发现可核验的执行证据' if report['ready_for_owner_review'] else '证据不足，需要复核'}。"
+                    )
+                    for check in report["verified_checks"]:
+                        print(f"  已核验：{check['message']}")
+                        if check.get("target"):
+                            print(f"  测试目标：{check['target']}")
+                        if check.get("path"):
+                            print(f"  文件：{check['path']}")
+                        if check.get("sha256"):
+                            print(f"  SHA-256：{check['sha256']}")
+                    for issue in report["issues"]:
+                        print(f"  待处理：{issue}")
+                    print("  任务目标是否完成：未由自动核验器判定；仍需主人检查并使用 /task-confirm 确认。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"执行证据核验失败：{exc}")
             continue
         if user_text.startswith("/task-resume "):
             try:
