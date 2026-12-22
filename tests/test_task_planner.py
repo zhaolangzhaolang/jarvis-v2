@@ -14,6 +14,7 @@ class TaskPlannerTests(unittest.TestCase):
             '{"description":"设计方案","depends_on":[1]}]}'
         )
         store = Mock()
+        store.list_tasks.return_value = []
         store.create.return_value = {"id": "task-1"}
         result = create_task_plan(brain, store, "完成 Windows 任务规划")
         self.assertEqual(result["id"], "task-1")
@@ -37,6 +38,7 @@ class TaskPlannerTests(unittest.TestCase):
         brain = Mock(is_configured=True)
         brain.reply.return_value = '{"steps":[{"description":"重新检查"}]}'
         store = Mock()
+        store.list_tasks.return_value = []
         store.list_tasks.return_value = [{"id": "completed-task", "goal": "目标", "status": "completed"}]
         store.create.return_value = {"id": "new-task"}
         result = create_task_plan(brain, store, "目标")
@@ -46,6 +48,7 @@ class TaskPlannerTests(unittest.TestCase):
         brain = Mock(is_configured=True)
         brain.reply.return_value = "这不是 JSON"
         store = Mock()
+        store.list_tasks.return_value = []
         with self.assertRaisesRegex(ValueError, "有效 JSON"):
             create_task_plan(brain, store, "目标")
         store.create.assert_not_called()
@@ -58,6 +61,7 @@ class TaskPlannerTests(unittest.TestCase):
             '{"description":"步骤二","depends_on":[1]}]}'
         )
         store = Mock()
+        store.list_tasks.return_value = []
         store.create.side_effect = ValueError("步骤依赖不能形成循环")
         with self.assertRaisesRegex(ValueError, "循环"):
             create_task_plan(brain, store, "目标")
@@ -66,6 +70,7 @@ class TaskPlannerTests(unittest.TestCase):
     def test_unconfigured_model_does_not_create_task(self):
         brain = Mock(is_configured=False)
         store = Mock()
+        store.list_tasks.return_value = []
         with self.assertRaisesRegex(RuntimeError, "配置模型"):
             create_task_plan(brain, store, "目标")
         brain.reply.assert_not_called()
@@ -77,6 +82,7 @@ class TaskPlannerTests(unittest.TestCase):
                 brain = Mock(is_configured=True)
                 brain.reply.return_value = response
                 store = Mock()
+        store.list_tasks.return_value = []
                 with self.assertRaises(ValueError):
                     create_task_plan(brain, store, "目标")
                 store.create.assert_not_called()
