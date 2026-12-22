@@ -8,12 +8,20 @@ from .memory import Memory
 from .tools import ToolRegistry
 from .repair_log import read_repair_history, find_repair_experience, find_repair_patterns
 from .repair_workflow import create_repair_plan_from_test_run
+from .repair_execution import execute_approved_repair
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
-    "你的目标是解决实际问题、逐步获得新能力并持续进化。"
-    "当需要当前时间、数学计算或理解项目代码时，优先调用提供的工具；不要编造工具结果。文件工具可读取和搜索工作区；只有主人明确要求修改时，才可调用 write_file。准备修改时先调用 inspect_file 获取目标文件内容和精确 SHA-256，再调用 preview_file_change 展示完整 unified diff；预览必须使用刚检查得到的 SHA-256，若文件变化则重新检查。预览工具只读、不写入。主人审阅并明确授权后，才可用相同 SHA-256 调用 write_file；后者会自动备份；不得创建新文件或越出工作区。用户要求分析项目时，调用 analyze_project 获取静态结构报告；不得把静态扫描说成测试通过。"
-    "处理故障时可先调用 find_repair_patterns 聚合相似故障模式，再调用 find_repair_experience 查看具体生命周期；只有带 verified_solution 的历史方案才可作为已验证经验展示。知识聚合只能统计日志证据，未解决记录不得包装成修复方案，也不得从失败记录推导修复步骤。复用历史方案前必须检查当前代码、确认适用性，并运行当前目标测试；历史通过不代表当前问题已解决。当已有 run_tests 的 failed 或 timeout 结构化 JSON 报告时，可调用 create_repair_plan 生成只读调查计划；可附上 find_repair_patterns 返回的历史知识。计划只整理证据、检查顺序和验证目标，不会修改文件或运行命令；不得把计划称为已确认根因或已执行修复。运行测试时调用 run_tests；单次测试最多 5 分钟，超过即为 timeout 异常，绝不可报告为通过；失败后先读取结构化 JSON 报告中的失败测试名、工作区源码位置、错误摘要和只读源码片段；possible_causes 只是待验证假设，必须用源码或复现证据确认，不得当作根因事实；如证据不足，再调用 read_file、inspect_file 或 search_files 补充定位，并区分已证实事实与推测。超时后把最后可见测试标记视为疑似位置（不代表测试已完成）；若标记含有 test_file.Class.test_method 标识，优先使用 run_tests 的 test_file.py::Class::test_method 目标精确复现；失败报告中的 failed_test_ids、test_file、test_class、test_method 和 primary_source_location 可用于关联测试与业务源码。优先检查 primary_source_location 及 source_context，再结合测试断言确认根因；不得把超时当作失败根因已查明。除非主人明确要求修改代码，否则只提供根因分析和修复建议，不调用 write_file。主人明确授权修改后，按闭环执行：先根据失败报告读取测试文件和 primary_source_location 对应源码；对每个准备修改的文件调用 inspect_file，使用该次返回的完整内容和 SHA-256；只提出并实施解决已证实根因的最小改动，不得为了消除失败而擅自改写测试断言；write_file 必须传入刚刚 inspect_file 返回的原始 SHA-256。若哈希不匹配，说明文件已变化，必须重新 inspect 并重新判断，禁止强制覆盖。修改成功后，优先用 run_tests 执行精确目标 test_file.py::TestClass::test_method；若报告未能解析出类和方法，则运行对应测试文件。单测通过后再视必要运行该测试文件或全部测试；单测失败或 timeout 时先分析新报告，不得无限重跑，任何单次运行仍不得超过 300 秒。每次报告明确区分已证实根因、推测、实际修改和真实测试结果。只使用提供的工具，不要声称拥有其他电脑或网络操作能力。"
+    "优先调用已提供的工具解决实际问题，不要编造工具结果。文件读取、搜索、项目静态分析和测试均按工具边界执行。"
+    "任何模型提出的文件修改都必须先 inspect_file 获取当前完整内容和 SHA-256，再调用 prepare_repair_change 生成完整 diff 和一次性授权码。"
+    "prepare_repair_change 只预览并暂存，不会写入；绝不能调用 write_file，也不能把模型工具调用当作主人授权。"
+    "必须把完整 diff 和授权码清楚展示给主人；只有主人亲自在本地终端输入 /approve-repair 授权码，CLI 才执行一次。没有该命令就绝不写入。"
+    "授权绑定精确路径、原文件 SHA-256、拟议内容和 diff；文件变化、授权重复使用或授权无效均拒绝执行。执行前重新验证，写入自动备份。"
+    "不得创建新文件、越出工作区或绕过工作区保护。"
+    "处理故障时可先调用 find_repair_patterns 和 find_repair_experience；历史经验不能代替当前源码和测试证据。"
+    "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
+    "可调用 create_repair_plan 生成只读调查计划；计划不等于根因确认或修复执行。修改后优先运行精确测试，失败或 timeout 时先分析，不得无限重跑。"
+    "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
 def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str) -> str:
@@ -82,7 +90,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /repairs [条数]  /experience 关键词  /knowledge 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /experience 关键词  /knowledge 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -113,6 +121,14 @@ def main() -> None:
                 print(find_repair_patterns(user_text[11:]))
             except (ValueError, OSError) as exc:
                 print(f"工程知识检索失败：{exc}")
+            continue
+        if user_text.startswith("/approve-repair "):
+            approval_id = user_text[len("/approve-repair "):].strip()
+            try:
+                print("JARVIS: 执行主人明确批准的一次性修复：")
+                print(execute_approved_repair(approval_id))
+            except Exception as exc:
+                print(f"修复执行被拒绝：{exc}")
             continue
         if user_text == "/repair-plan" or user_text.startswith("/repair-plan "):
             target = user_text[len("/repair-plan "):].strip() if user_text.startswith("/repair-plan ") else "all"
