@@ -128,7 +128,7 @@ class KnowledgeReasonerTests(unittest.TestCase):
         recorded["created_at"] = "2020-01-01T00:00:00+00:00"
         with self.experiences.path.open("w", encoding="utf-8") as handle:
             import json
-            handle.write(json.dumps(recorded) + "\\n")
+            handle.write(json.dumps(recorded) + "\n")
         result = self.reasoner.analyze("Windows")
         item = next(item for item in result["experiences"] if item["experience_id"] == identity)
         self.assertEqual(item["status"], "stale")
