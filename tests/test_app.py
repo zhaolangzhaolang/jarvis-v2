@@ -739,6 +739,18 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         self.assertEqual(summary["exit_code"], 1)
         self.assertNotIn("private test output", str(summary))
 
+    def test_tool_result_summary_normalizes_extreme_or_non_finite_durations(self):
+        for duration in (10 ** 1000, float("inf"), float("-inf"), -1.0):
+            with self.subTest(duration=str(duration)[:30]):
+                raw = "结构化测试故障报告：\\n" + __import__("json").dumps({
+                    "status": "passed",
+                    "target": "all",
+                    "exit_code": 0,
+                    "duration_seconds": duration,
+                })
+                summary = app.summarize_tool_result("run_tests", raw)
+                self.assertEqual(summary["duration_seconds"], 86400.0)
+
     def test_tool_result_summary_extracts_file_hashes_only(self):
         digest_before = "a" * 64
         digest_after = "b" * 64
