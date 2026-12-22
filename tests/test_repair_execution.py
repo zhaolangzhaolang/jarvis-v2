@@ -68,8 +68,13 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual(result["verification"]["status"], "passed")
         journal = self.root / ".jarvis-home" / "repair-records.jsonl"
         events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([event["event"] for event in events], ["file_written", "tests_executed"])
-        self.assertEqual(events[-1]["status"], "passed")
+        self.assertEqual([event["event"] for event in events], ["file_written", "tests_executed", "repair_execution_completed"])
+        self.assertEqual(events[-1]["status"], "verified")
+        self.assertEqual(events[-1]["test_target"], "test_sample.py::SampleTests::test_value")
+        self.assertEqual(events[-1]["previous_sha256"], hashlib.sha256(b"value = 1\\n").hexdigest())
+        self.assertEqual(events[-1]["new_sha256"], hashlib.sha256(b"value = 2\\n").hexdigest())
+        self.assertEqual(result["repair_record"]["status"], "saved")
+        self.assertIsNone(result["follow_up_plan"])
         run_tests.assert_called_once_with("test_sample.py::SampleTests::test_value")
         self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 2\n")
         backups = list((self.root / ".jarvis-home" / "backups").rglob("sample.py"))
@@ -93,6 +98,9 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual(result["status"], "verification_failed")
         self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 2\n")
         self.assertIn("保留现场", result["next_step"])
+        self.assertEqual(result["follow_up_plan"]["plan_status"], "investigation_required")
+        self.assertFalse(result["follow_up_plan"]["write_authorized"])
+        self.assertFalse(result["follow_up_plan"]["execution_performed"])
 
     def test_timeout_verification_is_not_success(self) -> None:
         approval_id, _ = self._prepare()
@@ -100,6 +108,8 @@ class RepairExecutionTests(unittest.TestCase):
             result = json.loads(repair_execution.execute_approved_repair(approval_id))
         self.assertEqual(result["status"], "verification_timeout")
         self.assertNotEqual(result["status"], "verified")
+        self.assertEqual(result["follow_up_plan"]["test_status"], "timeout")
+        self.assertFalse(result["follow_up_plan"]["write_authorized"])
 
     def test_changed_file_invalidates_approval_and_consumes_token(self) -> None:
         approval_id, _ = self._prepare()
