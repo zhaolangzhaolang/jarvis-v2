@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback
 
 
 class RepairLogTests(unittest.TestCase):
@@ -304,3 +304,33 @@ class RepairLogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_experience_feedback_uses_recorded_current_test_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_current.py::Current::test_case",
+                          "failed_test_ids": ["test_current.Current.test_case"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                fingerprint = json.loads(find_repair_experience("AssertionError"))[0]["fingerprint"]
+                passed = {"status": "passed", "target": failed["target"],
+                          "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+                record_experience_feedback(fingerprint, failed["target"], "applied", "当前源码已重新核对")
+                events = [json.loads(line) for line in (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
+                feedback = events[-1]
+                self.assertEqual(feedback["event"], "repair_experience_feedback")
+                self.assertEqual(feedback["decision"], "applied")
+                self.assertEqual(feedback["current_test_status"], "passed")
+                self.assertTrue(feedback["current_application_verified"])
+
+    def test_experience_feedback_rejects_missing_test_evidence_and_ambiguous_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_current.py::Current::test_case",
+                          "failed_test_ids": ["test_current.Current.test_case"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                fingerprint = json.loads(find_repair_experience("AssertionError"))[0]["fingerprint"]
+                with self.assertRaises(ValueError):
+                    record_experience_feedback(fingerprint, "test_other.py::Other::test_case", "applied")
+                with self.assertRaises(ValueError):
+                    record_experience_feedback("bad", failed["target"], "applied")
