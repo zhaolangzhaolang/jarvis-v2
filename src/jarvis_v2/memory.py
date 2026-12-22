@@ -505,7 +505,7 @@ class Memory:
         for item in newest_first:
             cost = len(item["content"]) + len(item["role"]) + 4
             if not selected and cost > max_chars:
-                marker = "[较早内容已省略]\\n"
+                marker = "[较早内容已省略]\n"
                 keep = max(0, max_chars - len(marker) - len(item["role"]) - 4)
                 selected.append({"role": item["role"], "content": marker + item["content"][-keep:] if keep else marker})
                 break
