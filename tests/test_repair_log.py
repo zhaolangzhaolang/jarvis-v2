@@ -183,7 +183,25 @@ class RepairLogTests(unittest.TestCase):
                 experience = json.loads(find_repair_experience("AssertionError"))[0]
                 self.assertEqual(experience["status"], "resolved")
                 self.assertEqual(experience["verified_solution"]["verification"]["status"], "passed")
+                self.assertEqual(experience["verified_solution"]["verification"]["verification_scope"], "targeted")
+                self.assertFalse(experience["verified_solution"]["verification"]["full_suite_verified"])
+                self.assertEqual(experience["verified_solution"]["verification"]["regression_assessment"], "not_assessed")
                 self.assertEqual(experience["verified_solution"]["steps"][-1]["event"], "file_written")
+
+    def test_full_suite_resolution_preserves_scope_in_reusable_experience(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "all",
+                          "failed_test_ids": ["test_demo.Demo.test_case"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                passed = {"status": "passed", "target": "all", "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+                experience = json.loads(find_repair_experience("AssertionError"))[0]
+                verification = experience["verified_solution"]["verification"]
+                self.assertEqual(verification["verification_scope"], "full_suite")
+                self.assertTrue(verification["full_suite_verified"])
+                self.assertEqual(verification["baseline_status"], "not_run")
+                self.assertEqual(verification["regression_assessment"], "not_assessed")
 
     def test_open_issue_never_returns_verified_solution(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
