@@ -32,12 +32,23 @@ def _calculate_node(node):
 class ToolRegistry:
     def __init__(self, memory: Memory | None = None) -> None:
         self.memory = memory
-        self._tools = {"search_memory": self.search_memory,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
             return "持久化记忆当前不可用"
         return json.dumps(self.memory.search(query, limit=limit), ensure_ascii=False)
+
+    def remember_fact(self, key: str, content: str) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        self.memory.remember_fact(key, content)
+        return f"已保存长期记忆：{key}"
+
+    def search_facts(self, query: str, limit: int = 10) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        return json.dumps(self.memory.search_facts(query, limit=limit), ensure_ascii=False)
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -127,6 +138,9 @@ class ToolRegistry:
     def model_tool_specs(self) -> list[dict]:
         return [
             {"type": "function", "function": {"name": "search_memory", "description": "搜索较早的持久化对话记忆，查找当前20条上下文之外的历史信息；可指定返回条数", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "要查找的关键词或短语，1到200个字符"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "最多返回多少条匹配记录，默认5条"}}, "required": ["query"], "additionalProperties": False}}},
+
+            {"type": "function", "function": {"name": "remember_fact", "description": "将主人明确表达的长期目标、稳定偏好或重要事实保存为可更新的长期记忆；使用简洁稳定的 key，避免保存临时信息或敏感信息", "parameters": {"type": "object", "properties": {"key": {"type": "string", "description": "稳定记忆标识，例如 project_goal"}, "content": {"type": "string", "description": "需要长期保留的事实，最多1000字符"}}, "required": ["key", "content"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "search_facts", "description": "搜索已保存的结构化长期事实记忆；与原始对话记录搜索 search_memory 不同", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "time", "description": "获取当前本地时间", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "calc", "description": "计算简单数学表达式", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "analyze_project", "description": "扫描当前项目 Python 结构和静态问题，不执行代码", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
@@ -151,6 +165,19 @@ class ToolRegistry:
             if isinstance(limit, bool) or not isinstance(limit, int):
                 raise ValueError("search_memory 参数 limit 必须是1到20之间的整数")
             return self.search_memory(query, limit=limit)
+
+        if name == "remember_fact":
+            key, content = arguments.get("key"), arguments.get("content")
+            if not isinstance(key, str) or not isinstance(content, str):
+                raise ValueError("remember_fact 参数 key 和 content 必须是文本")
+            return self.remember_fact(key, content)
+        if name == "search_facts":
+            query, limit = arguments.get("query"), arguments.get("limit", 10)
+            if not isinstance(query, str):
+                raise ValueError("search_facts 参数 query 必须是文本")
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise ValueError("search_facts 参数 limit 必须是1到20之间的整数")
+            return self.search_facts(query, limit=limit)
         if name == "time":
             return self.call("time")
         if name == "calc":
