@@ -45,6 +45,12 @@ class Memory:
                 proposal_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_freshness_reviews (
+                key TEXT PRIMARY KEY,
+                status TEXT NOT NULL CHECK(status IN ('verified_current', 'needs_update')),
+                note TEXT NOT NULL DEFAULT '',
+                reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS fact_revocations (
                 key TEXT PRIMARY KEY,
                 reason TEXT NOT NULL,
@@ -367,6 +373,64 @@ class Memory:
             for fact_key, content, category, updated_at, archived_at in rows
         ]
 
+    def review_fact_freshness(
+        self, key: str, status: str, note: str = ""
+    ) -> dict[str, str]:
+        """Record an owner's explicit freshness review without changing fact content."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if status not in {"verified_current", "needs_update"}:
+            raise ValueError("status must be verified_current or needs_update")
+        if not isinstance(note, str) or len(note) > 500:
+            raise ValueError("note must be a string of at most 500 characters")
+        normalized_key = key.strip()
+        with self._connection() as db:
+            exists = db.execute(
+                """SELECT 1 FROM facts WHERE key = ? AND NOT EXISTS (
+                       SELECT 1 FROM fact_revocations r
+                       WHERE r.key = facts.key AND r.restored_at IS NULL
+                   )""",
+                (normalized_key,),
+            ).fetchone()
+            if exists is None:
+                raise ValueError("active fact does not exist")
+            db.execute(
+                """INSERT INTO fact_freshness_reviews(key, status, note, reviewed_at)
+                   VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(key) DO UPDATE SET status=excluded.status,
+                   note=excluded.note, reviewed_at=CURRENT_TIMESTAMP""",
+                (normalized_key, status, note.strip()),
+            )
+        return {"key": normalized_key, "status": status, "note": note.strip()}
+
+    def stale_facts(self, days: int = 180, limit: int = 50) -> list[dict[str, str]]:
+        """List active facts not updated or owner-reviewed within the given age."""
+        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 3650:
+            raise ValueError("days must be an integer between 1 and 3650")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT f.key, f.content, f.category, f.updated_at,
+                          COALESCE(r.reviewed_at, f.updated_at) AS freshness_at,
+                          r.status, r.note
+                   FROM facts f
+                   LEFT JOIN fact_freshness_reviews r ON r.key = f.key
+                   WHERE NOT EXISTS (
+                       SELECT 1 FROM fact_revocations x
+                       WHERE x.key = f.key AND x.restored_at IS NULL
+                   )
+                   AND datetime(COALESCE(r.reviewed_at, f.updated_at)) <= datetime('now', ?)
+                   ORDER BY freshness_at ASC, f.key LIMIT ?""",
+                (f"-{days} days", limit),
+            ).fetchall()
+        return [
+            {"key": row[0], "content": row[1], "category": row[2],
+             "updated_at": row[3], "freshness_at": row[4],
+             "review_status": row[5] or "unreviewed", "review_note": row[6] or ""}
+            for row in rows
+        ]
+
     def revoke_fact(self, key: str, reason: str) -> dict[str, str]:
         """Hide a durable fact from normal knowledge retrieval without deleting it."""
         if not isinstance(key, str) or not key.strip() or len(key) > 80:
@@ -460,8 +524,10 @@ class Memory:
             raise ValueError("key must contain 1 to 80 characters")
         with self._connection() as db:
             row = db.execute(
-                """SELECT key, content, category, updated_at FROM facts
-                   WHERE key = ? AND NOT EXISTS (
+                """SELECT facts.key, facts.content, facts.category, facts.updated_at,
+                          freshness.reviewed_at, freshness.status
+                   FROM facts LEFT JOIN fact_freshness_reviews freshness ON freshness.key = facts.key
+                   WHERE facts.key = ? AND NOT EXISTS (
                        SELECT 1 FROM fact_revocations r
                        WHERE r.key = facts.key AND r.restored_at IS NULL
                    )""",
@@ -475,6 +541,8 @@ class Memory:
             "content": content,
             "category": category,
             "updated_at": updated_at,
+            "reviewed_at": row[4] or "",
+            "review_status": row[5] or "unreviewed",
         }
 
     def search_facts(
@@ -489,9 +557,11 @@ class Memory:
             raise ValueError("unsupported fact category")
         with self._connection() as db:
             rows = db.execute(
-                """SELECT key, content, category, updated_at FROM facts
-                   WHERE (instr(lower(key), lower(?)) > 0
-                      OR instr(lower(content), lower(?)) > 0)
+                """SELECT facts.key, facts.content, facts.category, facts.updated_at,
+                          freshness.reviewed_at, freshness.status
+                   FROM facts LEFT JOIN fact_freshness_reviews freshness ON freshness.key = facts.key
+                   WHERE (instr(lower(facts.key), lower(?)) > 0
+                      OR instr(lower(facts.content), lower(?)) > 0)
                       AND (? IS NULL OR category = ?)
                       AND NOT EXISTS (
                           SELECT 1 FROM fact_revocations r
@@ -501,8 +571,9 @@ class Memory:
                 (query.strip(), query.strip(), category, category, limit),
             ).fetchall()
         return [
-            {"key": key, "content": content, "category": category, "updated_at": updated_at}
-            for key, content, category, updated_at in rows
+            {"key": row[0], "content": row[1], "category": row[2], "updated_at": row[3],
+             "reviewed_at": row[4] or "", "review_status": row[5] or "unreviewed"}
+            for row in rows
         ]
 
     def list_facts(
@@ -515,8 +586,10 @@ class Memory:
             raise ValueError("unsupported fact category")
         with self._connection() as db:
             rows = db.execute(
-                """SELECT key, content, category, updated_at FROM facts
-                   WHERE (? IS NULL OR category = ?)
+                """SELECT facts.key, facts.content, facts.category, facts.updated_at,
+                          freshness.reviewed_at, freshness.status
+                   FROM facts LEFT JOIN fact_freshness_reviews freshness ON freshness.key = facts.key
+                   WHERE (? IS NULL OR facts.category = ?)
                    AND NOT EXISTS (
                        SELECT 1 FROM fact_revocations r
                        WHERE r.key = facts.key AND r.restored_at IS NULL
@@ -525,8 +598,9 @@ class Memory:
                 (category, category, limit),
             ).fetchall()
         return [
-            {"key": key, "content": content, "category": category, "updated_at": updated_at}
-            for key, content, category, updated_at in rows
+            {"key": row[0], "content": row[1], "category": row[2], "updated_at": row[3],
+             "reviewed_at": row[4] or "", "review_status": row[5] or "unreviewed"}
+            for row in rows
         ]
 
     def related_facts(self, key: str, limit: int = 5) -> list[dict[str, object]]:
