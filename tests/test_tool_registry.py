@@ -27,6 +27,23 @@ class ToolRegistryTests(unittest.TestCase):
         specs = {item["function"]["name"] for item in tools.model_tool_specs()}
         self.assertIn("search_memory", specs)
 
+    def test_model_can_request_a_bounded_memory_search_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            for index in range(8):
+                memory.add("user", f"JARVIS milestone {index}")
+            tools = ToolRegistry(memory=memory)
+
+            result = tools.call_from_model(
+                "search_memory", {"query": "JARVIS milestone", "limit": 3}
+            )
+
+        import json
+        self.assertEqual(len(json.loads(result)), 3)
+        spec = next(item["function"] for item in tools.model_tool_specs()
+                    if item["function"]["name"] == "search_memory")
+        self.assertEqual(spec["parameters"]["properties"]["limit"]["maximum"], 20)
+
     def test_memory_search_tool_rejects_non_text_query(self) -> None:
         tools = ToolRegistry()
         with self.assertRaisesRegex(ValueError, "必须是文本"):
