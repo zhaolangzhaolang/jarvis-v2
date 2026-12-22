@@ -74,7 +74,14 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - `/upgrade 希望增加网页搜索能力`：生成升级提案
 - `/exit`：退出
 
-数据默认保存在 Windows 用户目录下的 `.jarvis-v2` 文件夹中。修复证据追加写入 `repair-records.jsonl`：记录文件检查/修改前后的 SHA-256、备份位置、测试摘要和单次修复闭环摘要（含修复 ID 与验证状态），不保存被检查文件的源代码全文或完整测试输出。可通过 `/repairs` 查看最近记录；`/recovery` 会从 JSONL 日志和活动会话文件重建未完成问题及最近修复结果，程序重启后仍可恢复调查上下文，但不会自动继续写入或执行。
+数据默认保存在 Windows 用户目录下的 `.jarvis-v2` 文件夹中。需要自定义位置时，可在启动前设置 `JARVIS_HOME`：
+
+```powershell
+$env:JARVIS_HOME="$env:USERPROFILE\\.jarvis-v2"
+py -3.11 -m jarvis_v2
+```
+
+该目录保存 SQLite 对话记忆及修复记录；请定期备份整个目录。更改 `JARVIS_HOME` 会切换到另一个数据目录，不会自动搬迁旧数据。修复证据追加写入 `repair-records.jsonl`：记录文件检查/修改前后的 SHA-256、备份位置、测试摘要和单次修复闭环摘要（含修复 ID 与验证状态），不保存被检查文件的源代码全文或完整测试输出。可通过 `/repairs` 查看最近记录；`/recovery` 会从 JSONL 日志和活动会话文件重建未完成问题及最近修复结果，程序重启后仍可恢复调查上下文，但不会自动继续写入或执行。
 
 ## 当前阶段说明
 
