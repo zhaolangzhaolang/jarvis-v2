@@ -248,6 +248,9 @@ def run_workspace_tests(target: str = "all") -> str:
             stderr = stderr.decode("utf-8", errors="replace")
         output = str(stdout) + str(stderr)
 
+    if method_pattern and re.search(r"Ran 0 tests?", output):
+        status = "failed"
+        output += " 精确测试目标未匹配到任何测试方法；请核对文件、类名和方法名。"
     output = output[-MAX_OUTPUT_CHARS:] if output else "（测试进程没有输出）"
     exit_text = "无（超时终止）" if exit_code is None else str(exit_code)
     report = build_test_failure_report(output, status, target, elapsed, exit_code, root)
