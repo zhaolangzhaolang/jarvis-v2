@@ -1,0 +1,79 @@
+"""Deterministic capability planning over the existing JARVIS tool registry."""
+from __future__ import annotations
+import re
+from typing import Any
+
+_RULES = {
+    "memory": (("记忆", "回忆", "之前", "历史对话", "长期事实", "remember", "memory"), ("search_memory", "search_facts", "related_facts")),
+    "file_read": (("读取文件", "查看文件", "读文件", "文件内容", "read file", "inspect file"), ("read_file", "inspect_file")),
+    "file_search": (("搜索文件", "查找文件", "文件中", "代码中", "search files"), ("search_files",)),
+    "project_analysis": (("分析项目", "项目结构", "代码结构", "静态分析", "analyze project"), ("analyze_project", "workspace")),
+    "testing": (("测试", "运行测试", "单元测试", "test", "pytest", "unittest"), ("run_tests",)),
+    "repair": (("修复", "修改代码", "改代码", "修复代码", "bug", "故障"), ("inspect_file", "find_repair_experience", "find_repair_patterns", "create_repair_plan", "prepare_repair_change")),
+    "task_management": (("任务", "步骤", "继续执行", "task", "step"), ("create_task", "list_tasks", "update_task_step")),
+    "calculation": (("计算", "算一下", "求和", "乘以", "除以", "calculate"), ("calc",)),
+    "time": (("现在几点", "当前时间", "今天日期", "时间", "time"), ("time",)),
+}
+_UNAVAILABLE = {
+    "browser": ("浏览器", "网页", "上网", "网站", "browser", "web search"),
+    "email": ("邮件", "邮箱", "发邮件", "email", "gmail"),
+    "calendar": ("日历", "会议", "日程", "calendar", "meeting"),
+    "mobile": ("手机端", "安卓", "android", "ios", "iphone", "mobile app"),
+}
+
+class CapabilityPlanner:
+    """Rank only registered tools; report known capability gaps explicitly."""
+    def __init__(self, tool_registry: Any) -> None:
+        self.tool_registry = tool_registry
+
+    def plan(self, goal: str) -> dict:
+        if not isinstance(goal, str) or not goal.strip():
+            raise ValueError("能力规划目标不能为空")
+        specs = self.tool_registry.model_tool_specs()
+        available = {
+            item["function"]["name"]: item["function"]
+            for item in specs
+            if isinstance(item, dict) and isinstance(item.get("function"), dict)
+            and isinstance(item["function"].get("name"), str)
+        }
+        normalized = re.sub(r"\s+", " ", goal.casefold())
+        ranked = []
+        matched_categories = []
+        for category, (keywords, tool_names) in _RULES.items():
+            hits = [word for word in keywords if word.casefold() in normalized]
+            if not hits:
+                continue
+            candidates = [
+                {"name": name, "description": str(available[name].get("description", ""))[:240]}
+                for name in tool_names if name in available
+            ]
+            if candidates:
+                matched_categories.append(category)
+                ranked.append({"category": category, "score": len(hits),
+                               "matched_keywords": hits[:5], "tools": candidates})
+        ranked.sort(key=lambda item: (-item["score"], item["category"]))
+        gaps = [capability for capability, words in _UNAVAILABLE.items()
+                if any(word.casefold() in normalized for word in words)]
+        return {
+            "status": "routed" if ranked else "no_match",
+            "goal": goal.strip(),
+            "available_tool_names": sorted(available),
+            "routes": ranked,
+            "capability_gaps": gaps,
+            "matched_categories": matched_categories,
+            "note": "候选路由只提供给模型参考；实际调用仍须通过现有工具注册表和参数校验。未匹配的能力不得编造工具或伪称已执行。",
+        }
+
+    @staticmethod
+    def prompt_context(plan: dict) -> str:
+        lines = ["能力路由建议（由本地规则根据已注册工具生成，不是执行结果）："]
+        if plan["routes"]:
+            for route in plan["routes"]:
+                names = ", ".join(item["name"] for item in route["tools"])
+                lines.append(f"- {route['category']}：优先考虑 {names}（命中：{'、'.join(route['matched_keywords'])}）")
+        else:
+            lines.append("- 未识别到明确的本地工具路线；先判断是否属于普通问答或需要新增能力。")
+        if plan["capability_gaps"]:
+            lines.append("- 当前能力缺口：" + "、".join(plan["capability_gaps"]) + "；必须向主人说明，不能假装工具存在。")
+        lines.append(plan["note"])
+        return "\n".join(lines)
