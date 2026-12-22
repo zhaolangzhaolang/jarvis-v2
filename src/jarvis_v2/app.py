@@ -82,6 +82,39 @@ def format_task_step_context(step: dict) -> list[str]:
     return details
 
 
+def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None) -> str:
+    """Build a one-step execution prompt with persisted recovery context."""
+    prompt = (
+        f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
+        f"{step['description']}。先检查现有工具能否安全完成；只执行当前这一步，"
+        "不要擅自扩展到后续步骤。若需要主人批准、外部服务或当前工具不支持，"
+        "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
+        "不得把分析、计划或准备动作报告为完成。"
+    )
+    recovery = format_task_step_context(step)
+    if recovery:
+        prompt += "\n\n此前执行记录（仅作恢复线索，不能视为当前完成证据）：\n"
+        prompt += "\n".join(f"- {item}" for item in recovery)
+    if memory is not None:
+        try:
+            facts = memory.search_facts(task["goal"], limit=5)
+            related: dict[str, dict] = {item["key"]: item for item in facts}
+            for fact in facts:
+                for item in memory.related_facts(fact["key"], limit=2):
+                    related.setdefault(item["key"], item)
+            if related:
+                prompt += (
+                    "\n\n与任务目标相关的长期记忆（可能已过时，须核对当前事实）：\n"
+                    + "\n".join(
+                        f"- [{item['category']}] {item['key']}: {item['content']}"
+                        for item in list(related.values())[:8]
+                    )
+                )
+        except (OSError, ValueError):
+            prompt += "\n\n长期记忆检索暂不可用；不要据此推断不存在相关记忆。"
+    return prompt
+
+
 def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
     """Select one resumable task step without claiming it has been completed."""
     task = task_store.resume(task_id)
@@ -515,13 +548,7 @@ def main() -> None:
                     print("JARVIS: 若上次尝试已结束但尚未核验，先检查实际结果；确认允许重试后，可用 /task-step <任务ID> <步骤编号> pending 显式重置，再运行 /task-work。")
                     print("JARVIS: 若仍有 running 尝试，核对外部状态后使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
-                    prompt = (
-                        f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
-                        f"{step['description']}。先检查现有工具能否安全完成；只执行当前这一步，"
-                        "不要擅自扩展到后续步骤。若需要主人批准、外部服务或当前工具不支持，"
-                        "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
-                        "不得把分析、计划或准备动作报告为完成。"
-                    )
+                    prompt = build_task_step_prompt(task, step, memory)
                     attempt = task_store.start_step_attempt(task_id, step["index"])
                     try:
                         result = ask_jarvis(brain, memory, tools, prompt)
