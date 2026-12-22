@@ -48,11 +48,16 @@ class AgentOrchestrator:
         if self.planner is not None:
             capability_plan = self.planner.plan(f"{task.get('goal', '')} {step.get('description', '')}")
             prompt_step["capability_plan_context"] = self.planner.prompt_context(capability_plan)
+        related_experience_ids: list[str] = []
         if self.experience_store is not None:
             try:
-                context = self.experience_store.prompt_context(
-                    f"{task.get('goal', '')} {step.get('description', '')}"
-                )
+                experience_query = f"{task.get('goal', '')} {step.get('description', '')}"
+                related_experience_ids = [
+                    item["experience_id"]
+                    for item in self.experience_store.search(experience_query, 5)
+                    if item["status"] != "revoked"
+                ]
+                context = self.experience_store.prompt_context(experience_query)
                 if context:
                     prompt_step["experience_context"] = context
             except (OSError, ValueError):
@@ -117,6 +122,7 @@ class AgentOrchestrator:
                     goal=task.get("goal", ""), step=step.get("description", ""),
                     outcome="reported", verification_status=verification.get("status", "unknown"),
                     tool_events=tool_events,
+                    related_experience_ids=related_experience_ids,
                 )
             except (OSError, ValueError):
                 experience_id = None
@@ -137,5 +143,6 @@ class AgentOrchestrator:
             "execution_review": execution_review,
             "growth_proposal": growth_proposal,
             "experience_id": experience_id,
+            "related_experience_ids": related_experience_ids,
             "result": result,
         }
