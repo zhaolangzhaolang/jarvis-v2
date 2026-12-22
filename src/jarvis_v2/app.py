@@ -315,6 +315,9 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
     experience_context = step.get("experience_context")
     if experience_context:
         prompt += "\n\n" + experience_context
+    knowledge_context = step.get("knowledge_context")
+    if knowledge_context:
+        prompt += "\n\n" + knowledge_context
     recovery = format_task_step_context(step)
     if recovery:
         prompt += "\n\n此前执行记录（仅作恢复线索，不能视为当前完成证据）：\n"
