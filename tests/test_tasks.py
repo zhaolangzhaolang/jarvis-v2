@@ -113,6 +113,52 @@ class TaskStoreTests(unittest.TestCase):
 
         self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
 
+    def test_execution_attempt_records_start_and_finish_without_completing_step(self):
+        task = self.store.create("记录执行尝试", ["执行当前步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        self.assertEqual(attempt["status"], "running")
+        self.assertTrue(attempt["started_at"])
+
+        updated = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "模型已返回执行报告，等待主人核验"
+        )
+        step = updated["steps"][0]
+        saved_attempt = step["execution_attempts"][-1]
+        self.assertEqual(saved_attempt["status"], "reported")
+        self.assertTrue(saved_attempt["ended_at"])
+        self.assertEqual(saved_attempt["summary"], "模型已返回执行报告，等待主人核验")
+        self.assertEqual(step["status"], "in_progress")
+        self.assertEqual(step["status_history"][-1]["type"], "attempt_finished")
+
+    def test_unfinished_execution_attempt_remains_visible_after_reopen(self):
+        task = self.store.create("中断恢复", ["执行步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        saved = reopened["steps"][0]["execution_attempts"][-1]
+        self.assertEqual(saved["id"], attempt["id"])
+        self.assertEqual(saved["status"], "running")
+        self.assertNotIn("ended_at", saved)
+
+    def test_execution_attempt_rejects_duplicate_running_attempt(self):
+        task = self.store.create("避免重复并发尝试", ["执行步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.start_step_attempt(task["id"], 1)
+
+        with self.assertRaisesRegex(ValueError, "已有未结束的执行尝试"):
+            self.store.start_step_attempt(task["id"], 1)
+
+    def test_execution_attempt_rejects_invalid_outcome(self):
+        task = self.store.create("拒绝非法结果", ["执行步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+
+        with self.assertRaisesRegex(ValueError, "执行尝试结果"):
+            self.store.finish_step_attempt(task["id"], 1, attempt["id"], "completed", "不允许")
+
     def test_task_recovery_context_includes_block_reason_and_recent_report(self):
         details = format_task_step_context({
             "block_reason": "等待主人提供配置文件",
