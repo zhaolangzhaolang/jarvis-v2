@@ -143,9 +143,7 @@ def main() -> None:
             try:
                 categories = {"goal", "preference", "experience", "person", "other"}
                 if argument in categories:
-                    facts = [
-                        fact for fact in memory.list_facts(100) if fact["category"] == argument
-                    ]
+                    facts = memory.list_facts(100, category=argument)
                     print(f"JARVIS: 已保存的长期事实（分类：{argument}，只读）：")
                 else:
                     limit = int(argument) if argument else 20
