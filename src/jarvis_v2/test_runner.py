@@ -155,6 +155,18 @@ def build_test_failure_report(output: str, status: str, target: str,
     if status == "timeout":
         evidence.append({"type": "timeout_threshold_seconds", "value": TEST_TIMEOUT_SECONDS})
 
+    failed_test_ids = []
+    for failure in failures:
+        match = re.search(r"\\(([^()]+)\\)$", failure)
+        if match:
+            failed_test_ids.append(match.group(1))
+    parsed_test = failed_test_ids[0] if failed_test_ids else None
+    test_parts = parsed_test.split(".") if parsed_test else []
+    primary_location = next(
+        (location for location in reversed(source_locations) if not location["path"].startswith("tests/")),
+        source_locations[-1] if source_locations else None,
+    )
+
     last_marker = markers[-1] if markers else None
     last_visible_test = last_marker[0] if last_marker else None
     last_visible_test_state = (
@@ -175,6 +187,11 @@ def build_test_failure_report(output: str, status: str, target: str,
         "duration_seconds": round(duration_seconds, 2),
         "timeout_seconds": TEST_TIMEOUT_SECONDS, "exit_code": exit_code,
         "failed_tests": failures, "source_locations": source_locations,
+        "failed_test_ids": failed_test_ids,
+        "test_file": test_parts[0].replace(".", "/") + ".py" if test_parts else None,
+        "test_class": test_parts[-2] if len(test_parts) >= 3 else None,
+        "test_method": test_parts[-1] if len(test_parts) >= 3 else None,
+        "primary_source_location": primary_location,
         "last_progress": progress[-1] if progress else None,
         "last_visible_test": last_visible_test,
         "last_visible_test_state": last_visible_test_state,
