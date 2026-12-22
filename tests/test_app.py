@@ -917,3 +917,89 @@ class TestTaskContextDisplay(unittest.TestCase):
 
     def test_unrelated_task_context_is_not_rendered(self):
         self.assertEqual(app.format_task_context({"context": {"type": "other"}}), [])
+
+
+
+class TestOwnerReviewArtifactCapture(unittest.TestCase):
+    def test_task_execution_surfaces_complete_repair_preview_to_owner(self):
+        import json
+
+        preview = {
+            "status": "awaiting_owner_approval",
+            "approval_id": "approval-123",
+            "path": "src/example.py",
+            "current_sha256": "a" * 64,
+            "proposed_sha256": "b" * 64,
+            "test_target": "tests/test_example.py::TestExample::test_change",
+            "diff": "--- a/src/example.py\n+++ b/src/example.py\n@@ -1 +1 @@\n-old\n+new",
+            "write_performed": False,
+            "approval_instruction": "主人审阅后输入 /approve-repair approval-123",
+            "untrusted_extra": "must not be surfaced",
+        }
+        brain = Mock()
+        brain.complete.side_effect = [
+            {"tool_calls": [{
+                "id": "call-1",
+                "function": {
+                    "name": "prepare_repair_change",
+                    "arguments": json.dumps({
+                        "path": "src/example.py",
+                        "content": "new\n",
+                        "expected_sha256": "a" * 64,
+                        "test_target": "tests/test_example.py::TestExample::test_change",
+                    }),
+                },
+            }]},
+            {"content": "已准备变更预览，等待主人审阅。"},
+        ]
+        memory = Mock()
+        memory.recent_context.return_value = []
+        tools = Mock()
+        tools.model_tool_specs.return_value = [{
+            "type": "function",
+            "function": {"name": "prepare_repair_change"},
+        }]
+        tools.call_from_model.return_value = json.dumps(preview, ensure_ascii=False)
+        artifacts = []
+
+        answer = app.ask_jarvis(
+            brain, memory, tools, "准备代码变更预览",
+            tool_names=["prepare_repair_change"],
+            owner_review_artifacts=artifacts,
+        )
+
+        self.assertIn("等待主人审阅", answer)
+        self.assertEqual(len(artifacts), 1)
+        self.assertEqual(artifacts[0]["approval_id"], "approval-123")
+        self.assertEqual(artifacts[0]["diff"], preview["diff"])
+        self.assertFalse(artifacts[0]["write_performed"])
+        self.assertNotIn("untrusted_extra", artifacts[0])
+
+    def test_invalid_or_write_performed_preview_is_not_exposed(self):
+        artifacts = []
+        for value in (
+            "not json",
+            '{"status":"awaiting_owner_approval","write_performed":true}',
+            '{"status":"failed","write_performed":false}',
+        ):
+            brain = Mock()
+            brain.complete.side_effect = [
+                {"tool_calls": [{
+                    "id": "call-1",
+                    "function": {"name": "prepare_repair_change", "arguments": "{}"},
+                }]},
+                {"content": "结束"},
+            ]
+            memory = Mock()
+            memory.recent_context.return_value = []
+            tools = Mock()
+            tools.model_tool_specs.return_value = [{
+                "type": "function", "function": {"name": "prepare_repair_change"},
+            }]
+            tools.call_from_model.return_value = value
+            app.ask_jarvis(
+                brain, memory, tools, "准备预览",
+                tool_names=["prepare_repair_change"],
+                owner_review_artifacts=artifacts,
+            )
+        self.assertEqual(artifacts, [])

@@ -125,6 +125,7 @@ def ask_jarvis(
     brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str,
     *, raise_model_errors: bool = False, tool_events: list[dict] | None = None,
     tool_names: list[str] | None = None,
+    owner_review_artifacts: list[dict] | None = None,
 ) -> str:
     """Run a short model -> tool -> model loop; tools stay in the local registry.
 
@@ -163,6 +164,30 @@ def ask_jarvis(
                     if not isinstance(arguments, dict):
                         raise ValueError("工具参数必须是 JSON 对象")
                     result = tools.call_from_model(name, arguments)
+                    if name == "prepare_repair_change" and owner_review_artifacts is not None:
+                        try:
+                            preview = json.loads(result) if isinstance(result, str) else result
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            preview = None
+                        if (
+                            isinstance(preview, dict)
+                            and preview.get("status") == "awaiting_owner_approval"
+                            and preview.get("write_performed") is False
+                            and isinstance(preview.get("approval_id"), str)
+                            and isinstance(preview.get("path"), str)
+                            and isinstance(preview.get("test_target"), str)
+                            and isinstance(preview.get("diff"), str)
+                            and len(owner_review_artifacts) < 5
+                        ):
+                            owner_review_artifacts.append({
+                                key: preview[key]
+                                for key in (
+                                    "status", "approval_id", "path", "current_sha256",
+                                    "proposed_sha256", "test_target", "diff",
+                                    "write_performed", "approval_instruction",
+                                )
+                                if key in preview
+                            })
                     if tool_events is not None and len(tool_events) < 20:
                         tool_events.append({
                             "tool_name": str(name)[:80] or "unknown",
@@ -1166,6 +1191,7 @@ def main() -> None:
                     print("JARVIS: 若上次尝试已结束但尚未核验，先检查实际结果；确认允许重试后，可用 /task-step <任务ID> <步骤编号> pending 显式重置，再运行 /task-work。")
                     print("JARVIS: 若仍有 running 尝试，核对外部状态后使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
+                    owner_review_artifacts = []
                     outcome = agent.run_one_step(
                         task_id,
                         prepare_step=prepare_task_step,
@@ -1174,12 +1200,16 @@ def main() -> None:
                             brain, memory, tools, prompt, raise_model_errors=True,
                             tool_events=events,
                             tool_names=CapabilityPlanner.selected_tool_names(plan) if plan else None,
+                            owner_review_artifacts=owner_review_artifacts,
                         ),
                         verify_evidence=verify_execution_evidence,
                     )
                     result = outcome["result"]
                     finished_attempt = outcome["attempt"]
                     print("JARVIS:", result)
+                    for artifact in owner_review_artifacts:
+                        print("JARVIS: 以下为待主人审阅的完整代码变更预览（尚未写入）：")
+                        print(json.dumps(artifact, ensure_ascii=False, indent=2))
                     print("JARVIS:", format_tool_call_assessment(finished_attempt))
                     verification = outcome["verification"]
                     print(f"JARVIS: 执行证据核验：{verification['status']}。")
