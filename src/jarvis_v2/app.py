@@ -559,7 +559,7 @@ def main() -> None:
                         capability_id, item["version"], target=target,
                         status=report["status"] if report["status"] in {"passed", "failed", "timeout"} else "failed",
                         exit_code=report.get("exit_code"),
-                        duration_seconds=report.get("duration_seconds", 0),
+                        duration_seconds=report.get("duration_seconds", 301),
                         summary=report.get("summary", report.get("error", "")),
                     )
                     print(f"JARVIS: {target} -> {recorded['verification_status']}（耗时 {recorded['verification']['duration_seconds']} 秒）")
