@@ -47,6 +47,45 @@ class CapabilityGrowthEngine:
         gaps = [item for item in gaps if isinstance(item, str) and item.strip()]
         if not gaps:
             return None
+
+        # Reuse an existing owner-reviewable proposal for the same still-planned gaps.
+        # This prevents repeated task runs from creating duplicate growth proposals.
+        if self.capability_registry is not None:
+            existing_items = []
+            for gap in dict.fromkeys(gaps):
+                capability_id, _ = self._capability_identity(gap)
+                try:
+                    existing_items.append(self.capability_registry.get(capability_id))
+                except (ValueError, OSError, RuntimeError):
+                    existing_items = []
+                    break
+            proposal_ids = {
+                item.get("proposal_id") for item in existing_items
+                if item.get("status") == "planned" and isinstance(item.get("proposal_id"), str)
+                and item.get("proposal_id").strip()
+            }
+            if (len(existing_items) == len(set(gaps)) and len(proposal_ids) == 1
+                    and all(item.get("status") == "planned" for item in existing_items)):
+                existing_id = next(iter(proposal_ids))
+                proposal_root = getattr(self.evolution, "proposals", None)
+                if proposal_root is not None and Path(existing_id).name == existing_id:
+                    existing_path = Path(proposal_root) / f"{existing_id}.md"
+                    if existing_path.is_file():
+                        return {
+                            "status": "proposal_reused",
+                            "path": str(existing_path),
+                            "proposal_id": existing_id,
+                            "capability_gaps": list(dict.fromkeys(gaps)),
+                            "linked_capabilities": [{
+                                "capability_id": item["capability_id"],
+                                "status": item["status"],
+                                "proposal_id": item.get("proposal_id"),
+                            } for item in existing_items],
+                            "link_errors": [],
+                            "deployment_authorized": False,
+                            "installation_performed": False,
+                        }
+
         query = " ".join([task_goal, *gaps])
         try:
             experience = self.experience_lookup(query, 3)

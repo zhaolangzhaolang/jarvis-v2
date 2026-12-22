@@ -54,6 +54,34 @@ class CapabilityGrowthEngineTests(unittest.TestCase):
             registry.link_proposal("browser", "浏览器能力", result["proposal_id"])
             self.assertEqual(registry.get("browser")["proposal_history"], [result["proposal_id"]])
 
+    def test_repeated_gap_reuses_existing_owner_review_proposal(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"JARVIS_HOME": directory}):
+            registry = CapabilityRegistry(directory)
+            evolution = Evolution()
+            propose = evolution.propose
+            calls = []
+            def tracked_propose(goal, context=""):
+                calls.append((goal, context))
+                return propose(goal, context)
+            evolution.propose = tracked_propose
+            engine = CapabilityGrowthEngine(
+                evolution, experience_lookup=Mock(return_value="经验参考"),
+                capability_registry=registry,
+            )
+            plan = {"capability_gaps": ["browser"]}
+            review = {"decision": "capability_gap", "reason": "缺少浏览器工具"}
+            first = engine.propose_for_gap("整理网页资料", plan, review)
+            second = engine.propose_for_gap("继续整理网页资料", plan, review)
+            self.assertEqual(first["status"], "proposal_created")
+            self.assertEqual(second["status"], "proposal_reused")
+            self.assertEqual(second["proposal_id"], first["proposal_id"])
+            self.assertEqual(second["path"], first["path"])
+            self.assertEqual(len(calls), 1)
+            item = registry.get("browser")
+            self.assertEqual(item["status"], "planned")
+            self.assertIsNone(item["owner_approved_at"])
+            self.assertEqual(item["proposal_history"], [first["proposal_id"]])
+
     def test_no_gap_does_not_create_a_proposal(self):
         evolution = Mock()
         engine = CapabilityGrowthEngine(evolution, experience_lookup=Mock())
