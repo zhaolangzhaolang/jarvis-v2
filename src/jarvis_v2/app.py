@@ -75,6 +75,11 @@ def format_task_step_context(step: dict) -> list[str]:
                 "上次进程可能意外中断；先核对文件、网络请求等外部副作用，"
                 "确认后再用 /task-attempt-interrupt 显式结案，禁止直接重复执行。"
             )
+        elif attempt.get("summary"):
+            details.append(
+                f"此前执行尝试 {attempt.get('id')} [{attempt.get('status')}]："
+                f"{attempt['summary']}"
+            )
     if step.get("last_result"):
         timestamp = step.get("result_updated_at")
         suffix = f"（记录于 {timestamp}）" if timestamp else ""
