@@ -55,6 +55,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
+- `/model-test`：由主人主动发起一次最小模型请求，验证连接和响应；未配置模型时不会发送网络请求，启动时也不会自动探测
 - `/tasks`、`/task-show <任务ID>`、`/task-resume <任务ID>`：查看和恢复本地持久化任务
 - `/task-work <任务ID>`：仅执行当前一个未完成步骤；执行报告不会自动标记完成，需主人核验
 - 若上次步骤已有 `reported` 或 `failed` 尝试但尚未核验，JARVIS 会停止自动重试。确认允许重试后，主人可用 `/task-step <任务ID> <步骤编号> pending` 显式重置，再运行 `/task-work`；若遗留尝试仍为 `running`，必须先核对副作用并使用 `/task-attempt-interrupt` 结案
