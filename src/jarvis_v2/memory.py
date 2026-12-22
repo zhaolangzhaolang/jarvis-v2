@@ -45,6 +45,16 @@ class Memory:
                 proposal_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_approval_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                approval_id TEXT NOT NULL UNIQUE,
+                operation TEXT NOT NULL CHECK(operation IN ('create', 'update')),
+                key TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL,
+                outcome TEXT NOT NULL CHECK(outcome IN ('created', 'updated', 'stale')),
+                reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS fact_review_decisions (
                 candidate_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL CHECK(status IN ('keep', 'corrected', 'ignore')),
@@ -237,35 +247,32 @@ class Memory:
         }
 
     def approve_fact_update(self, approval_id: str) -> dict[str, object]:
-        """Apply one staged update once, only if the original fact is unchanged."""
+        """Apply one staged change and atomically record its approval outcome."""
         if not isinstance(approval_id, str) or not approval_id.strip():
             raise ValueError("approval id is required")
         normalized_id = approval_id.strip()
         pending = self._pending_fact_updates.pop(normalized_id, None)
         if pending is None:
             return {"status": "invalid_or_used"}
-        with self._connection() as db:
-            db.execute("DELETE FROM pending_fact_approvals WHERE approval_id = ?", (normalized_id,))
+        operation = "create" if pending.get("operation") == "create" else "update"
+        result_status = "stale"
         with self._connection() as db:
             row = db.execute(
                 "SELECT content, category, updated_at FROM facts WHERE key = ?",
                 (pending["key"],),
             ).fetchone()
-            if pending.get("operation") == "create":
-                if row is not None:
-                    return {"status": "stale", "key": pending["key"]}
-                db.execute(
-                    "INSERT INTO facts(key, content, category) VALUES (?, ?, ?)",
-                    (pending["key"], pending["content"], pending["category"]),
-                )
-                result_status = "created"
-            else:
-                if row is None or row != (
-                    pending["expected_content"],
-                    pending["expected_category"],
-                    pending["expected_updated_at"],
-                ):
-                    return {"status": "stale", "key": pending["key"]}
+            if operation == "create":
+                if row is None:
+                    db.execute(
+                        "INSERT INTO facts(key, content, category) VALUES (?, ?, ?)",
+                        (pending["key"], pending["content"], pending["category"]),
+                    )
+                    result_status = "created"
+            elif row is not None and row == (
+                pending["expected_content"],
+                pending["expected_category"],
+                pending["expected_updated_at"],
+            ):
                 db.execute(
                     """INSERT INTO fact_history(key, content, category, updated_at)
                        VALUES (?, ?, ?, ?)""",
@@ -277,12 +284,52 @@ class Memory:
                     (pending["content"], pending["category"], pending["key"]),
                 )
                 result_status = "updated"
+            db.execute(
+                "DELETE FROM pending_fact_approvals WHERE approval_id = ?",
+                (normalized_id,),
+            )
+            db.execute(
+                """INSERT INTO fact_approval_history(
+                       approval_id, operation, key, content, category, outcome
+                   ) VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    normalized_id,
+                    operation,
+                    pending["key"],
+                    pending["content"],
+                    pending["category"],
+                    result_status,
+                ),
+            )
         return {
             "status": result_status,
             "key": pending["key"],
             "content": pending["content"],
             "category": pending["category"],
         }
+
+    def fact_approval_history(self, limit: int = 50) -> list[dict[str, str]]:
+        """List durable outcomes of owner-approved memory proposals."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT approval_id, operation, key, content, category, outcome, reviewed_at
+                   FROM fact_approval_history ORDER BY id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "approval_id": row[0],
+                "operation": row[1],
+                "key": row[2],
+                "content": row[3],
+                "category": row[4],
+                "outcome": row[5],
+                "reviewed_at": row[6],
+            }
+            for row in rows
+        ]
 
     def fact_history(self, key: str, limit: int = 20) -> list[dict[str, str]]:
         """Return prior versions of one fact, newest archived version first."""
