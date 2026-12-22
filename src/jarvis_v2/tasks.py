@@ -258,6 +258,21 @@ class TaskStore:
             if error_type:
                 safe_event["error_type"] = error_type[:80]
             safe_events.append(safe_event)
+        successful_returns = sum(item["status"] == "success" for item in safe_events)
+        failed_calls = sum(item["status"] == "failed" for item in safe_events)
+        seen_failure = False
+        later_success_after_failure = False
+        for event in safe_events:
+            if event["status"] == "failed":
+                seen_failure = True
+            elif event["status"] == "success" and seen_failure:
+                later_success_after_failure = True
+        tool_call_assessment = {
+            "call_count": len(safe_events),
+            "successful_returns": successful_returns,
+            "failed_calls": failed_calls,
+            "later_success_after_failure": later_success_after_failure,
+        }
         tasks = self._read()
         for task in tasks:
             if task["id"] != task_id:
@@ -279,6 +294,7 @@ class TaskStore:
                 "status": outcome,
                 "summary": summary.strip()[:1000],
                 "tool_events": safe_events,
+                "tool_call_assessment": tool_call_assessment,
             })
             history = step.setdefault("status_history", [])
             history.append({
