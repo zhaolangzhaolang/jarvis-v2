@@ -52,6 +52,48 @@ class TaskStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_pending_plan_can_be_revised_and_previous_version_is_persisted(self):
+        task = self.store.create("旧目标", ["旧步骤"])
+        revised = self.store.revise_pending_task(
+            task["id"], "新目标", ["调查", "实施"], priority="high",
+            step_dependencies={2: [1]},
+        )
+        self.assertEqual(revised["goal"], "新目标")
+        self.assertEqual(revised["priority"], "high")
+        self.assertEqual(revised["steps"][1]["depends_on"], [1])
+        self.assertEqual(len(revised["plan_revision_history"]), 1)
+        previous = revised["plan_revision_history"][0]
+        self.assertEqual(previous["goal"], "旧目标")
+        self.assertEqual(previous["steps"][0]["description"], "旧步骤")
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        self.assertEqual(reopened["plan_revision_history"], revised["plan_revision_history"])
+
+    def test_plan_revision_rejects_started_or_attempted_tasks(self):
+        task = self.store.create("已开始", ["步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        with self.assertRaisesRegex(ValueError, "尚未开始"):
+            self.store.revise_pending_task(task["id"], "新目标", ["新步骤"])
+
+        untouched = self.store.create("已有尝试", ["步骤"])
+        self.store.update_step(untouched["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(untouched["id"], 1)
+        self.store.finish_step_attempt(
+            untouched["id"], 1, attempt["id"], "reported", "已返回报告"
+        )
+        with self.assertRaisesRegex(ValueError, "尚未开始"):
+            self.store.revise_pending_task(untouched["id"], "新目标", ["新步骤"])
+
+    def test_plan_revision_rejects_invalid_dependencies_without_mutation(self):
+        task = self.store.create("原目标", ["原步骤"])
+        with self.assertRaisesRegex(ValueError, "循环"):
+            self.store.revise_pending_task(
+                task["id"], "新目标", ["步骤一", "步骤二"],
+                step_dependencies={1: [2], 2: [1]},
+            )
+        saved = self.store.get(task["id"])
+        self.assertEqual(saved["goal"], "原目标")
+        self.assertNotIn("plan_revision_history", saved)
+
     def test_owner_approved_repair_result_is_persisted_without_completing_step(self):
         task = self.store.create("完成修复", ["实现并验证修复"])
         self.store.update_step(task["id"], 1, "in_progress")
