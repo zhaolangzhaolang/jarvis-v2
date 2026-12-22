@@ -12,8 +12,8 @@ from .workspace import preview_workspace_file_change, write_workspace_file, work
 
 _PENDING: dict[str, dict[str, str]] = {}
 _MAX_PENDING = 20
-_TEST_FILE_RE = re.compile(r"test_[A-Za-z0-9_]+\\.py\\Z")
-_TEST_METHOD_RE = re.compile(r"(test_[A-Za-z0-9_]+\\.py)::([A-Za-z_][A-Za-z0-9_]*)::(test_[A-Za-z0-9_]*)\\Z")
+_TEST_FILE_RE = re.compile(r"test_[A-Za-z0-9_]+[.]py$")
+_TEST_METHOD_RE = re.compile(r"(test_[A-Za-z0-9_]+[.]py)::([A-Za-z_][A-Za-z0-9_]*)::(test_[A-Za-z0-9_]*)$")
 
 
 def _validate_test_target(target: str) -> None:
