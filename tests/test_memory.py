@@ -120,6 +120,38 @@ class MemoryPersistenceTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         memory.search("memory", limit)
 
+    def test_recent_context_respects_message_and_character_budgets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.add("user", "older message")
+            memory.add("assistant", "older answer")
+            memory.add("user", "x" * 80)
+            memory.add("assistant", "latest answer")
+
+            context = memory.recent_context(max_messages=3, max_chars=120)
+
+            self.assertEqual([item["content"] for item in context], ["older answer", "x" * 80, "latest answer"])
+            self.assertLessEqual(sum(len(item["content"]) + len(item["role"]) + 4 for item in context), 120)
+
+    def test_recent_context_keeps_tail_of_one_oversized_latest_message(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.add("user", "x" * 500)
+
+            context = memory.recent_context(max_chars=100)
+
+            self.assertEqual(len(context), 1)
+            self.assertTrue(context[0]["content"].startswith("[较早内容已省略]"))
+            self.assertLessEqual(len(context[0]["content"]) + len(context[0]["role"]) + 4, 100)
+
+    def test_recent_context_rejects_invalid_budgets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            for args in ((0, 12000), (101, 12000), (20, 99), (20, 100001), (True, 12000), (20, True)):
+                with self.subTest(args=args):
+                    with self.assertRaises(ValueError):
+                        memory.recent_context(*args)
+
     def test_recent_accepts_zero_and_rejects_invalid_limits(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
