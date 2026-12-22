@@ -74,6 +74,32 @@ class TestStartupGuidance(unittest.TestCase):
         self.assertIn("读写权限", rendered)
 
 
+    def test_facts_command_filters_by_category(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/facts goal", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.list_facts.return_value = [
+                {"key": "goal_one", "content": "Finish Windows brain", "category": "goal", "updated_at": "2026-12-22 00:00:00"},
+                {"key": "pref_one", "content": "Use Windows first", "category": "preference", "updated_at": "2026-12-22 00:00:00"},
+            ]
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("分类：goal", rendered)
+        self.assertIn("goal_one", rendered)
+        self.assertNotIn("pref_one", rendered)
+        memory_cls.return_value.list_facts.assert_called_once_with(100)
+
+
     def test_facts_command_lists_persisted_long_term_facts(self):
         output = io.StringIO()
         with (
