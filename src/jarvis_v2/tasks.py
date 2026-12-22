@@ -247,6 +247,34 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def list_unfinished_attempts(self, task_id: str | None = None) -> list[dict]:
+        """List persisted running attempts without changing or retrying them."""
+        if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
+            raise ValueError("任务 ID 不能为空")
+        matches = []
+        for task in self._read():
+            if task_id is not None and task["id"] != task_id:
+                continue
+            for step in task.get("steps", []):
+                for attempt in step.get("execution_attempts", []):
+                    if attempt.get("status") == "running":
+                        matches.append({
+                            "task_id": task["id"],
+                            "goal": task.get("goal", ""),
+                            "step_index": step["index"],
+                            "step_description": step.get("description", ""),
+                            **attempt,
+                        })
+        return matches
+
+    def interrupt_step_attempt(
+        self, task_id: str, step_index: int, attempt_id: str, summary: str
+    ) -> dict:
+        """Owner-reviewed closure for an attempt left running by a process exit."""
+        return self.finish_step_attempt(
+            task_id, step_index, attempt_id, "interrupted", summary
+        )
+
     def resume(self, task_id: str) -> dict:
         task = self.get(task_id)
         task["next_step"] = next(
