@@ -574,6 +574,24 @@ class TaskStoreTests(unittest.TestCase):
                 ["file_write", "test_report"],
             )
 
+    def test_step_evidence_requirements_cannot_change_during_or_after_execution(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            running_task = store.create("执行中不可改要求", ["正在执行"])
+            store.update_step(running_task["id"], 1, "in_progress")
+            store.start_step_attempt(running_task["id"], 1)
+            with self.assertRaisesRegex(ValueError, "正在执行"):
+                store.set_step_requirements(
+                    running_task["id"], 1, ["test_report"],
+                )
+
+            completed_task = store.create("完成后不可改要求", ["已经完成"])
+            store.confirm_step(completed_task["id"], 1, "主人确认的完成证据")
+            with self.assertRaisesRegex(ValueError, "已完成步骤"):
+                store.set_step_requirements(
+                    completed_task["id"], 1, ["file_write"],
+                )
+
     def test_step_evidence_requirements_reject_invalid_values(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
