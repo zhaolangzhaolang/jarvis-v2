@@ -11,6 +11,7 @@ from .repair_log import record_repair_tool_event, find_repair_experience, find_r
 from .repair_planner import build_repair_plan
 from .repair_execution import prepare_repair_change
 from .memory import Memory
+from .tasks import TaskStore
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -30,9 +31,10 @@ def _calculate_node(node):
     raise ValueError("只支持数字及 + - * / // % ** 和括号")
 
 class ToolRegistry:
-    def __init__(self, memory: Memory | None = None) -> None:
+    def __init__(self, memory: Memory | None = None, task_store: TaskStore | None = None) -> None:
         self.memory = memory
-        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
+        self.task_store = task_store or TaskStore()
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
@@ -106,12 +108,40 @@ class ToolRegistry:
     def run_tests(target: str = "all") -> str:
         return run_workspace_tests(target)
 
+
+    def create_task(self, goal: str, steps: list[str]) -> str:
+        task = self.task_store.create(goal, steps)
+        return json.dumps(task, ensure_ascii=False)
+
+    def update_task_step(self, task_id: str, step_index: int, status: str) -> str:
+        task = self.task_store.update_step(task_id, step_index, status)
+        return json.dumps(task, ensure_ascii=False)
+
+    def list_tasks(self, limit: int = 20) -> str:
+        return json.dumps(self.task_store.list_tasks(limit), ensure_ascii=False)
+
     def names(self) -> list[str]:
         return sorted(self._tools)
 
     def call(self, name: str, argument: str | dict = "") -> str:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
+
+        if name == "create_task":
+            goal, steps = arguments.get("goal"), arguments.get("steps")
+            if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(x, str) for x in steps):
+                raise ValueError("create_task 需要文本 goal 和字符串数组 steps")
+            return self.create_task(goal, steps)
+        if name == "update_task_step":
+            task_id, step_index, status = arguments.get("task_id"), arguments.get("step_index"), arguments.get("status")
+            if not isinstance(task_id, str) or isinstance(step_index, bool) or not isinstance(step_index, int) or not isinstance(status, str):
+                raise ValueError("update_task_step 参数类型无效")
+            return self.update_task_step(task_id, step_index, status)
+        if name == "list_tasks":
+            limit = arguments.get("limit", 20)
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise ValueError("list_tasks 参数 limit 必须是整数")
+            return self.list_tasks(limit)
         if name == "preview_file_change":
             if not isinstance(argument, dict):
                 raise ValueError("preview_file_change 必须提供参数对象")
@@ -161,6 +191,10 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "find_repair_experience", "description": "检索历史故障、解决状态和修复步骤；经验仅作为参考，不能代替当前证据", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
+
+            {"type": "function", "function": {"name": "create_task", "description": "将主人要求完成的目标拆解为清晰、可执行、按顺序排列的步骤并保存到本地任务库；只创建计划，不执行步骤。适合多步骤任务，不要为简单问答创建任务。", "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}, "steps": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 50}}, "required": ["goal", "steps"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "update_task_step", "description": "更新本地任务某一步的状态；只有确实完成或遇到阻塞时才更新，不得虚报完成。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "step_index": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]}}, "required": ["task_id", "step_index", "status"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成绑定当前文件 SHA-256 和完整 diff 的待主人审批修复；只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}, "test_target": {"type": "string", "description": "批准写入后自动执行的精确测试目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["path", "content", "expected_sha256", "test_target"], "additionalProperties": False}}},
         ]
