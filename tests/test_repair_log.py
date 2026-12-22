@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience, find_repair_patterns
 
 
 class RepairLogTests(unittest.TestCase):
@@ -158,6 +158,34 @@ class RepairLogTests(unittest.TestCase):
                 self.assertEqual(experience["occurrences"], 2)
                 self.assertEqual(experience["status"], "unverified/open")
                 self.assertNotIn("verified_solution", experience)
+
+    def test_knowledge_patterns_aggregate_only_verified_repair_steps(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_demo.py::Demo::test_case",
+                          "failed_test_ids": ["test_demo.Demo.test_case"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                record_repair_tool_event("inspect_file", {"path": "src/demo.py"}, f"SHA-256：{'1' * 64}")
+                record_repair_tool_event("write_file", {"path": "src/demo.py", "expected_sha256": "1" * 64},
+                                         f"备份：backup.py\\n新文件 SHA-256：{'2' * 64}")
+                passed = {"status": "passed", "target": failed["target"], "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+                patterns = json.loads(find_repair_patterns("AssertionError"))
+                self.assertEqual(patterns[0]["occurrences"], 1)
+                self.assertEqual(patterns[0]["latest_status"], "resolved")
+                self.assertEqual(len(patterns[0]["verified_solutions"]), 1)
+                self.assertEqual(patterns[0]["verified_solutions"][0]["verification"]["exit_code"], 0)
+
+    def test_knowledge_patterns_do_not_invent_steps_for_open_issues(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "timeout", "target": "test_slow.py::Slow::test_wait",
+                          "failed_test_ids": [], "error_summary": "execution exceeded 300 seconds"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                patterns = json.loads(find_repair_patterns("test_slow"))
+                self.assertEqual(patterns[0]["latest_status"], "unverified/open")
+                self.assertEqual(patterns[0]["verified_solutions"], [])
+                self.assertIn("不得猜测", patterns[0]["lesson"])
 
     def test_nonzero_exit_cannot_resolve_issue_even_if_status_says_passed(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
