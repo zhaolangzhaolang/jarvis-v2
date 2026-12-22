@@ -468,5 +468,43 @@ class TaskStoreTests(unittest.TestCase):
                 tool_events=[{"tool_name": "calc", "status": "completed", "result_length": 0}],
             )
 
+
+    def test_tool_call_assessment_records_later_success_without_claiming_recovery(self):
+        task = self.store.create("区分工具调用结果", ["调用多个工具"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "模型已返回摘要",
+            tool_events=[
+                {"tool_name": "read_file", "status": "failed", "result_length": 20, "error_type": "OSError"},
+                {"tool_name": "search", "status": "success", "result_length": 80},
+            ],
+        )
+        assessment = saved["steps"][0]["execution_attempts"][-1]["tool_call_assessment"]
+        self.assertEqual(assessment, {
+            "call_count": 2,
+            "successful_returns": 1,
+            "failed_calls": 1,
+            "later_success_after_failure": True,
+        })
+        self.assertEqual(saved["steps"][0]["status"], "in_progress")
+
+    def test_tool_call_assessment_marks_no_tool_calls_explicitly(self):
+        task = self.store.create("没有调用工具", ["只回答问题"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "纯文本回答",
+        )
+        self.assertEqual(
+            saved["steps"][0]["execution_attempts"][-1]["tool_call_assessment"],
+            {
+                "call_count": 0,
+                "successful_returns": 0,
+                "failed_calls": 0,
+                "later_success_after_failure": False,
+            },
+        )
+
 if __name__ == "__main__":
     unittest.main()
