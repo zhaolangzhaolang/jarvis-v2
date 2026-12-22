@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数]  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -139,12 +139,20 @@ def main() -> None:
                 print(f"修复记录读取失败：{exc}")
             continue
         if user_text == "/facts" or user_text.startswith("/facts "):
-            raw_limit = user_text[7:].strip() if user_text.startswith("/facts ") else "20"
+            argument = user_text[7:].strip() if user_text.startswith("/facts ") else ""
             try:
-                facts = memory.list_facts(int(raw_limit))
-                print("JARVIS: 已保存的长期事实（只读）：")
+                categories = {"goal", "preference", "experience", "person", "other"}
+                if argument in categories:
+                    facts = memory.search_facts("", category=argument) if False else [
+                        fact for fact in memory.list_facts(100) if fact["category"] == argument
+                    ]
+                    print(f"JARVIS: 已保存的长期事实（分类：{argument}，只读）：")
+                else:
+                    limit = int(argument) if argument else 20
+                    facts = memory.list_facts(limit)
+                    print("JARVIS: 已保存的长期事实（只读）：")
                 if not facts:
-                    print("  暂无长期事实。")
+                    print("  暂无符合条件的长期事实。")
                 else:
                     for fact in facts:
                         print(f"  [{fact['category']}] {fact['key']}: {fact['content']} (更新于 {fact['updated_at']})")
