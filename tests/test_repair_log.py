@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats, record_repair_approval_decision
 
 
 class RepairLogTests(unittest.TestCase):
