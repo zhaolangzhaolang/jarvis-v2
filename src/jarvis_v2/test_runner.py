@@ -147,7 +147,7 @@ def build_test_failure_report(output: str, status: str, target: str,
             candidate = base / candidate
         try:
             resolved = candidate.resolve(strict=True)
-            if base is None:
+            if base is None or not resolved.is_file():
                 continue
             relative = resolved.relative_to(base).as_posix()
             line_number = int(raw_line)
