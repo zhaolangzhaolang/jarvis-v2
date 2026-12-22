@@ -457,7 +457,10 @@ def main() -> None:
                         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
                         "不得把分析、计划或准备动作报告为完成。"
                     )
-                    print("JARVIS:", ask_jarvis(brain, memory, tools, prompt))
+                    result = ask_jarvis(brain, memory, tools, prompt)
+                    task_store.record_step_result(task_id, step["index"], result)
+                    print("JARVIS:", result)
+                    print("JARVIS: 本步骤执行报告已保存；状态仍为 in_progress，需依据实际证据确认完成或阻塞。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
             continue
