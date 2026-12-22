@@ -281,6 +281,37 @@ class Memory:
             for key, content, category, updated_at in rows
         ]
 
+    def related_facts(self, key: str, limit: int = 5) -> list[dict[str, object]]:
+        """Find explainable read-only links using shared topic words in keys/content."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+            raise ValueError("limit must be an integer between 1 and 20")
+        source = self.get_fact(key)
+        if source is None:
+            return []
+        tokenize = lambda value: set(re.findall(r"[^\\W_]+", value.casefold()))
+        source_key = tokenize(source["key"])
+        source_content = tokenize(source["content"])
+        results: list[dict[str, object]] = []
+        for fact in self.list_facts(limit=100):
+            if fact["key"] == source["key"]:
+                continue
+            shared_key = sorted(source_key & tokenize(fact["key"]))
+            shared_content = sorted(source_content & tokenize(fact["content"]))
+            overlap = len(shared_key) + len(shared_content)
+            if not overlap:
+                continue
+            results.append({
+                **fact,
+                "relation": "same_category_topic" if fact["category"] == source["category"] else "shared_terms",
+                "shared_key_terms": shared_key,
+                "shared_content_terms": shared_content,
+                "score": overlap,
+            })
+        results.sort(key=lambda item: (-int(item["score"]), item["key"]))
+        return results[:limit]
+
     def compare_facts(self, first_key: str, second_key: str) -> dict[str, object]:
         """Compare two explicitly selected facts and flag differing same-category values."""
         for key in (first_key, second_key):
