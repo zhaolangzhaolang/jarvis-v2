@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import uuid
@@ -99,7 +100,12 @@ class CapabilityRegistry:
                 "verification_status": "not_verified", "verification_history": [],
             }
             items.append(item)
-        elif item.get("version") != version.strip():
+        elif (
+            item.get("version") != version.strip()
+            or item.get("acceptance_checks") != [x.strip() for x in acceptance_checks]
+            or item.get("dependencies") != list(dict.fromkeys(x.strip() for x in dependencies))
+        ):
+            # Verification belongs to the exact version, test set, and dependency set.
             item["status"] = "planned"
             item["verification_status"] = "not_verified"
             item["last_verified_at"] = None
@@ -126,11 +132,13 @@ class CapabilityRegistry:
             raise ValueError("测试目标不在该能力登记的验收清单中")
         if status not in {"passed", "failed", "timeout"}:
             raise ValueError("测试状态仅允许 passed、failed、timeout")
-        if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float)) or duration_seconds < 0:
-            raise ValueError("测试耗时无效")
+        if (isinstance(duration_seconds, bool) or not isinstance(duration_seconds, (int, float))
+                or not math.isfinite(duration_seconds) or duration_seconds < 0):
+            raise ValueError("测试耗时必须是有限的非负数字")
         if duration_seconds > 300:
             status = "timeout"
-        if status == "passed" and (exit_code != 0 or duration_seconds > 300):
+        valid_exit_code = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0
+        if status == "passed" and (not valid_exit_code or duration_seconds > 300):
             status = "failed" if duration_seconds <= 300 else "timeout"
         items = self._read()
         stored = next(entry for entry in items if entry["capability_id"] == capability_id)
@@ -143,7 +151,7 @@ class CapabilityRegistry:
         stored.setdefault("verification_history", []).append(report)
         stored["verification_history"] = stored["verification_history"][-50:]
         stored["verification"] = report
-        stored["verification_status"] = "passed" if status == "passed" and exit_code == 0 else status
+        stored["verification_status"] = "passed" if status == "passed" and valid_exit_code else status
         stored["last_verified_at"] = now
         stored["updated_at"] = now
         # A fresh verification never grants availability by itself.
@@ -162,7 +170,15 @@ class CapabilityRegistry:
         if item.get("version") != version:
             raise ValueError("批准版本与当前能力版本不一致")
         report = item.get("verification") or {}
-        if item.get("verification_status") != "passed" or report.get("status") != "passed" or report.get("exit_code") != 0 or report.get("duration_seconds", 301) > 300:
+        report_exit_code = report.get("exit_code")
+        valid_report_exit = isinstance(report_exit_code, int) and not isinstance(report_exit_code, bool) and report_exit_code == 0
+        report_duration = report.get("duration_seconds")
+        valid_report_duration = (
+            isinstance(report_duration, (int, float)) and not isinstance(report_duration, bool)
+            and math.isfinite(report_duration) and 0 <= report_duration <= 300
+        )
+        if (item.get("verification_status") != "passed" or report.get("status") != "passed"
+                or not valid_report_exit or not valid_report_duration):
             raise ValueError("当前版本尚无有效的通过验证；不能批准为 available")
         item["status"] = "available"
         item["owner_approved_at"] = self._now()
