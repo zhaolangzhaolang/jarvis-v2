@@ -170,13 +170,17 @@ class MemoryPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "memory.sqlite3"
             import sqlite3
-            with sqlite3.connect(database) as db:
+            db = sqlite3.connect(database)
+            try:
                 db.execute("""CREATE TABLE facts (
                     key TEXT PRIMARY KEY,
                     content TEXT NOT NULL,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )""")
                 db.execute("INSERT INTO facts(key, content) VALUES (?, ?)", ("legacy_goal", "Keep old fact"))
+                db.commit()
+            finally:
+                db.close()
 
             memory = Memory(str(database))
             facts = memory.search_facts("legacy_goal")
