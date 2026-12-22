@@ -41,6 +41,25 @@ class TestRunnerTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaises(ValueError):
                 run_workspace_tests(target)
 
+    def test_runs_only_requested_test_method(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with patch("jarvis_v2.test_runner.subprocess.run", return_value=completed) as run:
+            result = run_workspace_tests("test_sample.py::Sample::test_ok")
+        command = run.call_args.args[0]
+        self.assertIn("-k", command)
+        self.assertEqual(command[command.index("-k") + 1], "test_sample.Sample.test_ok")
+        self.assertIn('"status": "passed"', result)
+
+    def test_rejects_invalid_test_method_target(self) -> None:
+        for target in (
+            "test_sample.py::Sample::test_ok;whoami",
+            "test_sample.py::../Sample::test_ok",
+            "test_sample.py::Sample::test_ok --help",
+            "test_sample.py::Sample::other_method",
+        ):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                run_workspace_tests(target)
+
     def test_missing_test_file_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             run_workspace_tests("test_missing.py")
