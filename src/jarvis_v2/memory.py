@@ -535,7 +535,7 @@ class Memory:
             ).fetchone()
         if row is None:
             return None
-        fact_key, content, category, updated_at = row
+        fact_key, content, category, updated_at = row[:4]
         return {
             "key": fact_key,
             "content": content,
@@ -562,12 +562,12 @@ class Memory:
                    FROM facts LEFT JOIN fact_freshness_reviews freshness ON freshness.key = facts.key
                    WHERE (instr(lower(facts.key), lower(?)) > 0
                       OR instr(lower(facts.content), lower(?)) > 0)
-                      AND (? IS NULL OR category = ?)
+                      AND (? IS NULL OR facts.category = ?)
                       AND NOT EXISTS (
                           SELECT 1 FROM fact_revocations r
                           WHERE r.key = facts.key AND r.restored_at IS NULL
                       )
-                   ORDER BY updated_at DESC, key LIMIT ?""",
+                   ORDER BY facts.updated_at DESC, facts.key LIMIT ?""",
                 (query.strip(), query.strip(), category, category, limit),
             ).fetchall()
         return [
