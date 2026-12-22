@@ -27,6 +27,13 @@ def create_task_plan(brain: Any, task_store: Any, goal: str) -> dict:
         raise ValueError("任务目标不能为空")
     if not getattr(brain, "is_configured", False):
         raise RuntimeError("自然语言任务规划需要先配置模型连接；当前未创建任务")
+    normalized_goal = " ".join(goal.split()).casefold()
+    for existing in task_store.list_tasks(limit=100):
+        existing_goal = " ".join(str(existing.get("goal", "")).split()).casefold()
+        if existing_goal == normalized_goal and existing.get("status") in {"pending", "in_progress", "blocked"}:
+            reused = dict(existing)
+            reused["_reused"] = True
+            return reused
     prompt = (
         "请把主人的目标拆解为可执行、可验收的任务计划。只返回一个 JSON 对象，不要 Markdown。"
         "格式：{\"priority\":\"urgent|high|normal|low\",\"steps\":["

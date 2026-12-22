@@ -396,6 +396,15 @@ class TestDesktopGlobalTaskRecommendation(unittest.TestCase):
 
 
 class TestDesktopTaskPlanSummary(unittest.TestCase):
+    def test_reused_plan_is_clearly_marked(self):
+        rendered = desktop.task_plan_summary({
+            "id": "existing", "goal": "已有目标", "status": "in_progress",
+            "steps": [], "_reused": True,
+        })
+        self.assertIn("EXISTING PLAN REUSED", rendered)
+        self.assertNotIn("PLAN SAVED / NOT EXECUTED", rendered)
+
+class TestDesktopTaskPlanSummary(unittest.TestCase):
     def test_summary_shows_priority_dependencies_and_not_executed_state(self):
         rendered = desktop.task_plan_summary({
             "id": "plan-1", "goal": "构建 Windows 任务中心",

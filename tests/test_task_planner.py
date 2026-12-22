@@ -23,6 +23,25 @@ class TaskPlannerTests(unittest.TestCase):
         )
         self.assertIn("不得把计划步骤描述成已执行", brain.reply.call_args.args[0][1]["content"])
 
+    def test_reuses_existing_active_task_for_same_normalized_goal(self):
+        brain = Mock(is_configured=True)
+        store = Mock()
+        store.list_tasks.return_value = [{"id": "existing-task", "goal": "完成 Windows 任务规划", "status": "in_progress", "steps": []}]
+        result = create_task_plan(brain, store, "  完成   Windows 任务规划  ")
+        self.assertEqual(result["id"], "existing-task")
+        self.assertTrue(result["_reused"])
+        brain.reply.assert_not_called()
+        store.create.assert_not_called()
+
+    def test_completed_task_does_not_block_a_new_plan(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = '{"steps":[{"description":"重新检查"}]}'
+        store = Mock()
+        store.list_tasks.return_value = [{"id": "completed-task", "goal": "目标", "status": "completed"}]
+        store.create.return_value = {"id": "new-task"}
+        result = create_task_plan(brain, store, "目标")
+        self.assertEqual(result["id"], "new-task")
+        store.create.assert_called_once()
     def test_invalid_json_does_not_create_task(self):
         brain = Mock(is_configured=True)
         brain.reply.return_value = "这不是 JSON"

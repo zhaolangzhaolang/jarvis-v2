@@ -480,7 +480,7 @@ def task_plan_summary(task: dict) -> str:
         dependencies = step.get('depends_on', [])
         suffix = f"  /  DEPENDS ON {', '.join(str(value) for value in dependencies)}" if dependencies else ""
         lines.append(f"{index}. {step.get('description', '未命名步骤')}{suffix}")
-    lines.extend(["", "PLAN SAVED / NOT EXECUTED", "主人审阅后再通过任务控制入口推进。"])
+    lines.extend(["", "EXISTING PLAN REUSED" if task.get("_reused") else "PLAN SAVED / NOT EXECUTED", "主人审阅后再通过任务控制入口推进。"])
     return chr(10).join(lines)
 
 class JarvisDesktop:
