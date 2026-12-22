@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace
+from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file
+import hashlib
 
 
 class WorkspaceTests(unittest.TestCase):
@@ -32,6 +33,26 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_search_finds_text(self) -> None:
         self.assertIn("src/sample.py:1", search_workspace("workspace"))
+
+    def test_write_requires_matching_hash_and_creates_backup(self) -> None:
+        target = self.root / "src" / "sample.py"
+        original = target.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        with patch.dict(os.environ, {"JARVIS_HOME": str(self.root / ".jarvis-home")}):
+            result = write_workspace_file("src/sample.py", "updated content\\n", digest)
+            self.assertIn("备份：", result)
+            self.assertEqual(target.read_text(encoding="utf-8"), "updated content\\n")
+            backups = list((self.root / ".jarvis-home" / "backups").rglob("sample.py"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_bytes(), original)
+
+    def test_write_rejects_stale_hash(self) -> None:
+        with self.assertRaises(ValueError):
+            write_workspace_file("src/sample.py", "changed", "incorrect-hash")
+
+    def test_write_does_not_create_new_files(self) -> None:
+        with self.assertRaises(ValueError):
+            write_workspace_file("src/new.py", "content", "some-hash")
 
     def test_workspace_overview_shows_project_entries(self) -> None:
         self.assertIn("src/", describe_workspace())
