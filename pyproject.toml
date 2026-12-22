@@ -11,6 +11,7 @@ dependencies = []
 
 [project.scripts]
 jarvis = "jarvis_v2.app:main"
+jarvis-desktop = "jarvis_v2.desktop:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
