@@ -55,7 +55,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
-- `/workspace`：查看项目工作区目录
+- `/analyze`：静态分析项目模块、类/函数、导入关系、语法问题和待办标记\n- `/workspace`：查看项目工作区目录
 - `/read src/jarvis_v2/app.py`：只读查看项目文件
 - `/search Brain`：搜索项目文本
 - `/time`：直接查看时间
@@ -78,4 +78,4 @@ $env:JARVIS_WORKSPACE="D:\Projects\MyApp"
 py -3.11 -m jarvis_v2
 ```
 
-JARVIS 可以查看工作区顶层结构、读取 UTF-8 文本文件和搜索代码。文件工具为只读，不会执行项目代码或修改文件；会跳过常见依赖/构建目录，并限制单文件读取大小。建议在项目根目录启动，或设置 JARVIS_WORKSPACE。
+JARVIS 可以查看工作区顶层结构、读取 UTF-8 文本文件、搜索代码，并静态分析 Python 项目模块、符号、导入关系和语法问题。这些能力为只读静态分析，不会执行项目代码或修改文件；会跳过常见依赖/构建目录，并限制单文件读取大小。建议在项目根目录启动，或设置 JARVIS_WORKSPACE。
