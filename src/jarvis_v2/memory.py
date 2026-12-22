@@ -1,0 +1,37 @@
+"""Small persistent conversation memory backed by SQLite."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+
+class Memory:
+    def __init__(self, path: str | None = None) -> None:
+        root = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis-v2")).expanduser()
+        root.mkdir(parents=True, exist_ok=True)
+        self.path = Path(path).expanduser() if path else root / "memory.sqlite3"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+
+    def _connect(self):
+        return sqlite3.connect(self.path, timeout=10)
+
+    def add(self, role: str, content: str) -> None:
+        if role not in {"user", "assistant"}:
+            raise ValueError("unsupported role")
+        with self._connect() as db:
+            db.execute("INSERT INTO messages(role, content) VALUES (?, ?)", (role, content))
+
+    def recent(self, limit: int = 20) -> list[dict[str, str]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [{"role": role, "content": content} for role, content in reversed(rows)]
