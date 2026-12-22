@@ -63,6 +63,21 @@ class ToolRegistryTests(unittest.TestCase):
             )
         search.assert_called_once_with("AssertionError")
 
+    def test_repair_plan_tool_is_registered_and_routed(self) -> None:
+        self.assertIn("create_repair_plan", self.tools.names())
+        report = '{"status":"failed","target":"test_x.py"}'
+        with patch("jarvis_v2.tools.build_repair_plan", return_value='{"plan_status":"investigation_required"}') as build:
+            result = self.tools.call_from_model(
+                "create_repair_plan",
+                {"failure_report": report, "historical_knowledge": "[]"},
+            )
+        self.assertIn("investigation_required", result)
+        build.assert_called_once_with(report, "[]")
+
+    def test_repair_plan_requires_structured_report_text(self) -> None:
+        with self.assertRaisesRegex(ValueError, "failure_report"):
+            self.tools.call_from_model("create_repair_plan", {"failure_report": 42})
+
     def test_experience_search_is_registered_for_model_calls(self) -> None:
         self.assertIn("find_repair_experience", self.tools.names())
         with patch("jarvis_v2.tools.find_repair_experience", return_value="[]") as search:
