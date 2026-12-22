@@ -134,6 +134,11 @@ def record_repair_execution(
             if isinstance(item, dict)
         ],
     }
+    for prior in reversed(_events()):
+        if prior.get("event") in {"issue_observed", "issue_resolved"} and prior.get("target") == test_target:
+            event["repair_session_id"] = prior.get("repair_session_id")
+            event["issue_fingerprint"] = prior.get("issue_fingerprint")
+            break
     return _append(event)
 
 
@@ -213,6 +218,91 @@ def read_repair_history(limit: int = 20) -> str:
         raise ValueError("记录条数必须在 1 到 100 之间")
     events = _events(limit)
     return "\n".join(json.dumps(item, ensure_ascii=False) for item in events) if events else "暂无修复记录。"
+
+
+def read_repair_recovery(limit: int = 10) -> str:
+    """Rebuild open repair sessions and recent repair outcomes from the durable journal."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise ValueError("恢复记录条数必须在 1 到 50 之间")
+    events = _events()
+    grouped: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for index, event in enumerate(events):
+        fingerprint = event.get("issue_fingerprint")
+        if isinstance(fingerprint, str) and fingerprint:
+            grouped.setdefault(fingerprint, []).append((index, event))
+
+    open_issues = []
+    for fingerprint, indexed in grouped.items():
+        observations = [(i, e) for i, e in indexed if e.get("event") == "issue_observed"]
+        if not observations:
+            continue
+        latest_index, latest = observations[-1]
+        resolved = any(
+            i > latest_index and event.get("event") == "issue_resolved"
+            for i, event in indexed
+        )
+        if resolved:
+            continue
+        steps = [
+            {
+                "event": event.get("event"),
+                "timestamp": event.get("timestamp"),
+                "path": event.get("path"),
+                "status": event.get("status"),
+                "test_target": event.get("test_target") or event.get("target"),
+                "backup": event.get("backup"),
+            }
+            for i, event in indexed
+            if i > latest_index and event.get("event") in {
+                "file_inspected", "file_written", "tests_executed",
+                "issue_resolved", "repair_execution_completed",
+            }
+        ]
+        open_issues.append({
+            "repair_session_id": latest.get("repair_session_id"),
+            "issue_fingerprint": fingerprint,
+            "target": latest.get("target"),
+            "error_summary": latest.get("error_summary"),
+            "failed_test_ids": latest.get("failed_test_ids", []),
+            "occurrences": len(observations),
+            "observed_at": latest.get("timestamp"),
+            "steps_since_latest_observation": steps,
+            "status": "unresolved",
+            "recommended_action": "恢复调查：先检查当前源码和最近修复记录，再决定是否生成新的主人审批方案。",
+        })
+    open_issues.sort(key=lambda item: item.get("observed_at") or "", reverse=True)
+
+    recent_repairs = [
+        {
+            key: event.get(key)
+            for key in (
+                "repair_id", "repair_session_id", "path", "previous_sha256",
+                "new_sha256", "backup", "test_target", "status",
+                "test_status", "test_exit_code", "timestamp",
+            )
+            if key in event
+        }
+        for event in reversed(events)
+        if event.get("event") == "repair_execution_completed"
+    ][:limit]
+    active = _read_json(_home() / _ACTIVE_NAME)
+    active_matches_open = bool(
+        active and any(
+            item.get("repair_session_id") == active.get("repair_session_id")
+            for item in open_issues
+        )
+    )
+    result = {
+        "recovery_status": "open_work_found" if open_issues else "no_open_repair",
+        "open_issue_count": len(open_issues),
+        "open_issues": open_issues[:limit],
+        "active_session_file_consistent": active_matches_open if active else not open_issues,
+        "recent_repair_executions": recent_repairs,
+        "source": "repair-records.jsonl plus active-repair.json; reconstructed on demand after process restart",
+        "write_authorized": False,
+        "execution_performed": False,
+    }
+    return json.dumps(result, ensure_ascii=False, indent=2)
 
 
 def find_repair_experience(query: str, limit: int = 10) -> str:
