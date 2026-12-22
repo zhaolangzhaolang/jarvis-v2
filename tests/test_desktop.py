@@ -161,6 +161,57 @@ class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
             desktop.task_lifecycle_snapshot(task_store, limit=0)
 
 
+
+class TestDesktopTaskSchedulerSnapshot(unittest.TestCase):
+    def test_scheduler_distinguishes_owner_review_blocked_and_runnable_tasks(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "running", "goal": "检查遗留尝试", "status": "in_progress", "steps": [
+                {"index": 1, "description": "核对执行", "status": "in_progress",
+                 "execution_attempts": [{"id": "a1", "status": "running"}]},
+            ]},
+            {"id": "blocked", "goal": "等待输入", "status": "blocked", "steps": [
+                {"index": 1, "description": "补充配置", "status": "blocked",
+                 "block_reason": "等待主人提供文件"},
+            ]},
+            {"id": "ready", "goal": "继续开发", "status": "in_progress", "steps": [
+                {"index": 1, "description": "执行单测", "status": "in_progress"},
+            ]},
+            {"id": "pending", "goal": "新任务", "status": "pending", "steps": [
+                {"index": 1, "description": "开始分析", "status": "pending"},
+            ]},
+        ]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("禁止自动重跑", rendered)
+        self.assertIn("等待主人提供文件", rendered)
+        self.assertIn("/task-work", rendered)
+        self.assertIn("先将其设为 in_progress", rendered)
+        self.assertIn("不自动执行工具", rendered)
+        task_store.list_tasks.assert_called_once_with(limit=20)
+
+    def test_scheduler_requires_owner_review_after_reported_attempt(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "reported", "goal": "审阅报告", "status": "in_progress", "steps": [
+                {"index": 1, "description": "核验交付", "status": "in_progress",
+                 "execution_attempts": [{"id": "a1", "status": "reported",
+                                         "summary": "已报告", "tool_events": []}]},
+            ]},
+        ]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("已有执行报告但证据尚不完整", rendered)
+        self.assertIn("不要自动重跑", rendered)
+        self.assertIn("不等于目标完成", rendered)
+
+    def test_scheduler_handles_empty_store_and_invalid_limit(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = []
+        self.assertIn("暂无持久化任务", desktop.task_scheduler_snapshot(task_store))
+        with self.assertRaises(ValueError):
+            desktop.task_scheduler_snapshot(task_store, limit=0)
+
+
+
 class TestDesktopDetailSnapshots(unittest.TestCase):
     def test_task_detail_shows_attempts_evidence_and_owner_confirmation(self):
         task = {"id": "task-1", "goal": "HUD操作中枢", "status": "in_progress", "steps": [{

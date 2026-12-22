@@ -222,6 +222,70 @@ def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
     return "\n".join(lines)[:18000]
 
 
+
+def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
+    """Read-only next-action guidance; never starts, retries, or completes work."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise ValueError("任务数量必须在 1 到 50 之间")
+    from .execution_verifier import verify_execution_evidence
+
+    try:
+        tasks = task_store.list_tasks(limit=limit)
+    except Exception as exc:
+        return f"任务调度暂不可读：{type(exc).__name__}"
+    if not tasks:
+        return "JARVIS / TASK SCHEDULER\\n暂无持久化任务。"
+
+    lines = ["JARVIS / TASK SCHEDULER", "MODE  READ-ONLY / OWNER-DIRECTED"]
+    for task in tasks:
+        task_id = str(task.get("id", "unknown"))
+        goal = str(task.get("goal", "未命名任务"))[:100]
+        lines.extend(["", f"TASK  {goal}", f"ID  {task_id}  /  {str(task.get('status', 'unknown')).upper()}"])
+        decision = "DONE"
+        recommendation = "所有步骤均已完成；无需调度。"
+        for step in task.get("steps", [])[:50]:
+            status = step.get("status")
+            if status == "completed":
+                continue
+            index = step.get("index", "?")
+            description = str(step.get("description", "未命名步骤"))[:120]
+            attempts = step.get("execution_attempts", [])
+            latest = attempts[-1] if attempts else None
+            if any(item.get("status") == "running" for item in attempts if isinstance(item, dict)):
+                decision = "OWNER ACTION"
+                recommendation = f"步骤 {index}「{description}」存在未结束执行尝试；先核对外部副作用，再由主人决定是否中断。禁止自动重跑。"
+            elif status == "blocked":
+                decision = "WAITING"
+                recommendation = f"步骤 {index}「{description}」被阻塞：{str(step.get('block_reason') or '等待主人处理')[:180]}。先补齐条件或解除阻塞。"
+            elif latest and latest.get("status") == "reported":
+                checked = verify_execution_evidence(step)
+                decision = "OWNER ACTION"
+                if checked.get("ready_for_owner_review"):
+                    recommendation = f"步骤 {index}「{description}」的证据已满足审阅条件；请主人检查 /task-verify，再决定是否 /task-confirm。证据通过不等于目标完成。"
+                else:
+                    recommendation = f"步骤 {index}「{description}」已有执行报告但证据尚不完整；先审阅报告与核验问题，不要自动重跑。"
+            elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
+                decision = "OWNER ACTION"
+                recommendation = f"步骤 {index}「{description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
+            elif status == "in_progress":
+                decision = "READY TO RUN"
+                recommendation = f"步骤 {index}「{description}」处于 in_progress 且没有遗留尝试；主人可发起 /task-work。"
+            elif status == "pending":
+                decision = "WAITING"
+                recommendation = f"步骤 {index}「{description}」尚未启动；主人先将其设为 in_progress，再发起 /task-work。"
+            else:
+                decision = "OWNER ACTION"
+                recommendation = f"步骤 {index}「{description}」状态为 {status!r}，需要主人检查任务数据。"
+            break
+        lines.append(f"DECISION  {decision}")
+        lines.append(f"NEXT ACTION  {recommendation}")
+    lines.append("")
+    lines.append("GUARDRAILS  不自动重试遗留执行、不自动执行工具、不批准修复、不确认任务完成。")
+    lines.append("所有真实执行沿用持久化 attempt 记录；完成仍需主人核验。")
+    return "\\n".join(lines)[:16000]
+
+
+
 def capability_detail_snapshot(item: dict) -> str:
     lines = [f"CAPABILITY  {item.get('name') or item.get('capability_id', 'unknown')}",
              f"ID  {item.get('capability_id', 'unknown')}", f"VERSION  {item.get('version', '未登记')}",
@@ -453,6 +517,8 @@ class JarvisDesktop:
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
         ttk.Button(task_heading, text="任务生命周期", style="Jarvis.TButton",
                    command=self._show_task_lifecycle).pack(side="right", padx=(6, 0))
+        ttk.Button(task_heading, text="任务调度", style="Jarvis.TButton",
+                   command=self._show_task_scheduler).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="最近任务详情", style="Jarvis.TButton",
                    command=self._show_latest_task_detail).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="刷新", style="Jarvis.TButton",
@@ -538,6 +604,10 @@ class JarvisDesktop:
     def _show_task_lifecycle(self) -> None:
         content = task_lifecycle_snapshot(self.tools.task_store)
         self._show_detail_window("JARVIS / TASK LIFECYCLE", content)
+
+    def _show_task_scheduler(self) -> None:
+        content = task_scheduler_snapshot(self.tools.task_store)
+        self._show_detail_window("JARVIS / TASK SCHEDULER", content)
 
     def _show_latest_task_detail(self) -> None:
         try:
