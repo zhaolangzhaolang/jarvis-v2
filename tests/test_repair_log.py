@@ -333,5 +333,28 @@ class RepairLogTests(unittest.TestCase):
                     record_experience_feedback("bad", failed["target"], "applied")
 
 
+    def test_experience_feedback_stats_separate_verified_unverified_and_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                observed = {"status": "failed", "target": "test_current.py::Current::test_case",
+                            "failed_test_ids": ["test_current.Current.test_case"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(observed))
+                fingerprint = json.loads(find_repair_experience("AssertionError"))[0]["fingerprint"]
+                record_experience_feedback(fingerprint, observed["target"], "applied")
+                record_experience_feedback(fingerprint, observed["target"], "ignored", "不适用")
+                passed = {"status": "passed", "target": observed["target"], "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+                record_experience_feedback(fingerprint, observed["target"], "applied", "重新验证")
+                stats = json.loads(read_experience_feedback_stats())
+                self.assertEqual(stats["summary"]["feedback_records"], 3)
+                self.assertEqual(stats["summary"]["applied"], 2)
+                self.assertEqual(stats["summary"]["ignored"], 1)
+                self.assertEqual(stats["summary"]["applied_verified"], 1)
+                self.assertEqual(stats["summary"]["applied_unverified"], 1)
+                self.assertEqual(stats["experiences"][0]["feedback_records"], 3)
+                self.assertIn("只有 current_application_verified=true", stats["interpretation"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
