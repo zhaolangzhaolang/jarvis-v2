@@ -121,4 +121,4 @@ class KnowledgeReasoner:
         if result["engineering_knowledge"]:
             lines.append("工程知识参考（需回到原始证据核对）：")
             lines.append(result["engineering_knowledge"])
-        return "\\n".join(lines)
+        return "\n".join(lines)
