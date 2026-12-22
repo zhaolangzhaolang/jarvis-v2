@@ -18,6 +18,7 @@ from .agent import AgentOrchestrator
 from .capability_planner import CapabilityPlanner
 from .dynamic_planner import DynamicExecutionPlanner
 from .capability_growth import CapabilityGrowthEngine
+from .capability_registry import CapabilityRegistry
 from .experience_store import ExperienceStore
 from .knowledge_reasoner import KnowledgeReasoner
 
@@ -450,6 +451,7 @@ def main() -> None:
         print("请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。")
         return
     task_store = TaskStore()
+    capability_registry = CapabilityRegistry()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
     experience_store = ExperienceStore()
     knowledge_reasoner = KnowledgeReasoner(memory, experience_store, pattern_search=find_repair_patterns)
@@ -483,7 +485,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -495,6 +497,90 @@ def main() -> None:
             print("JARVIS:", brain.status())
             print(f"记忆数据库：{memory.path}")
             print("可用工具：" + ", ".join(tools.names()))
+            continue
+        if user_text == "/capabilities":
+            try:
+                items = capability_registry.list_capabilities()
+                print(f"JARVIS: 能力清单（{len(items)} 项，只读）：")
+                if not items:
+                    print("  暂无登记能力。可用 /capability-add 登记能力及验收测试。")
+                for item in items:
+                    print(f"  {item['capability_id']} [{item['status']}] {item.get('name', '')} v{item.get('version', '?')}；验证={item.get('verification_status', 'not_verified')}")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"能力清单读取失败：{exc}")
+            continue
+        if user_text.startswith("/capability-show "):
+            capability_id = user_text[len("/capability-show "):].strip()
+            try:
+                item = capability_registry.get(capability_id)
+                print(f"JARVIS: 能力详情：{item['capability_id']} / {item['name']}")
+                for key in ("status", "version", "proposal_id", "dependencies", "acceptance_checks", "verification_status", "verification", "last_verified_at", "owner_approved_at"):
+                    print(f"  {key}: {item.get(key)}")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"能力详情读取失败：{exc}")
+            continue
+        if user_text.startswith("/capability-add "):
+            parts = user_text[len("/capability-add "):].split("|")
+            if len(parts) < 4 or len(parts) > 6:
+                print("用法：/capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]")
+                continue
+            try:
+                capability_id, name, version = (part.strip() for part in parts[:3])
+                checks = [part.strip() for part in parts[3].split(",") if part.strip()]
+                proposal_id = parts[4].strip() if len(parts) >= 5 else ""
+                dependencies = [part.strip() for part in parts[5].split(",") if part.strip()] if len(parts) == 6 else []
+                item = capability_registry.register(capability_id, name, version, checks, proposal_id=proposal_id, dependencies=dependencies)
+                print(f"JARVIS: 已登记能力 {item['capability_id']} v{item['version']}，状态为 planned；尚未验证或启用。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"能力登记失败：{exc}")
+            continue
+        if user_text.startswith("/capability-verify "):
+            capability_id = user_text[len("/capability-verify "):].strip()
+            try:
+                item = capability_registry.get(capability_id)
+                print(f"JARVIS: 开始验证 {item['capability_id']} v{item['version']}；每个测试目标硬限制 300 秒。")
+                for target in item.get("acceptance_checks", []):
+                    raw_report = tools.call("run_tests", target)
+                    report = None
+                    decoder = json.JSONDecoder()
+                    for index, char in enumerate(raw_report):
+                        if char != "{":
+                            continue
+                        try:
+                            candidate, _end = decoder.raw_decode(raw_report[index:])
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(candidate, dict) and candidate.get("status") in {"passed", "failed", "timeout", "verification_error", "invalid_report"}:
+                            report = candidate
+                            break
+                    if report is None:
+                        report = {"status": "failed", "exit_code": None, "duration_seconds": 0, "summary": "测试工具未返回可解析的结构化报告"}
+                    recorded = capability_registry.record_verification(
+                        capability_id, item["version"], target=target,
+                        status=report["status"] if report["status"] in {"passed", "failed", "timeout"} else "failed",
+                        exit_code=report.get("exit_code"),
+                        duration_seconds=report.get("duration_seconds", 0),
+                        summary=report.get("summary", report.get("error", "")),
+                    )
+                    print(f"JARVIS: {target} -> {recorded['verification_status']}（耗时 {recorded['verification']['duration_seconds']} 秒）")
+                    if recorded["verification_status"] != "passed":
+                        print("JARVIS: 验证未全部通过，停止后续测试；能力不会被自动启用。")
+                        break
+                latest = capability_registry.get(capability_id)
+                print(f"JARVIS: 当前状态 {latest['status']}；验证状态 {latest['verification_status']}。通过测试仍需主人使用 /capability-approve 明确批准。")
+            except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
+                print(f"能力验证失败：{exc}")
+            continue
+        if user_text.startswith("/capability-approve "):
+            parts = user_text[len("/capability-approve "):].split()
+            if len(parts) != 2:
+                print("用法：/capability-approve <能力ID> <版本>")
+                continue
+            try:
+                item = capability_registry.approve(parts[0], parts[1])
+                print(f"JARVIS: 主人已批准 {item['capability_id']} v{item['version']}，能力状态现为 available。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"能力批准失败：{exc}")
             continue
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
