@@ -33,6 +33,22 @@ def _workspace_path(value: Any) -> str | None:
     return path.as_posix()
 
 
+def _test_file_path(value: Any) -> str | None:
+    """Accept only canonical workspace-relative test modules under tests/."""
+    path = _workspace_path(value)
+    if path is None:
+        return None
+    parsed = PurePosixPath(path)
+    if (
+        len(parsed.parts) < 2
+        or parsed.parts[0] != "tests"
+        or not parsed.name.startswith("test_")
+        or parsed.suffix != ".py"
+    ):
+        return None
+    return path
+
+
 def _safe_evidence_value(value: Any, depth: int = 0) -> Any:
     """Keep bounded JSON structure intact while excluding arbitrary objects."""
     if isinstance(value, str):
@@ -64,7 +80,7 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
 
     status = report["status"]
     target = report.get("target") if isinstance(report.get("target"), str) else ""
-    test_file = _workspace_path(report.get("test_file"))
+    test_file = _test_file_path(report.get("test_file"))
     source_locations = []
     raw_source_locations = report.get("source_locations", [])
     if not isinstance(raw_source_locations, list):
