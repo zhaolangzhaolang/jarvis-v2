@@ -207,8 +207,8 @@ class Memory:
                 if fact is None
             ]
             return {"first": first, "second": second, "missing": missing, "potential_conflict": False}
-        first_topic = set(re.findall(r"[^\\W_]+", first["key"].casefold()))
-        second_topic = set(re.findall(r"[^\\W_]+", second["key"].casefold()))
+        first_topic = set(re.findall(r"[^\W_]+", first["key"].casefold()))
+        second_topic = set(re.findall(r"[^\W_]+", second["key"].casefold()))
         same_topic = bool(first_topic & second_topic)
         same_category = first["category"] == second["category"]
         different_content = (
@@ -224,6 +224,49 @@ class Memory:
             "same_category": same_category,
             "potential_conflict": potential_conflict,
         }
+
+    def fact_review(self, limit: int = 50) -> list[dict[str, object]]:
+        """Return read-only duplicate and same-topic fact candidates for owner review."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        facts = self.list_facts(limit=100)
+        candidates: list[dict[str, object]] = []
+        duplicate_keys: set[tuple[str, str]] = set()
+        for group in self.find_fact_duplicates():
+            keys = tuple(sorted(item["key"] for item in group))
+            duplicate_keys.add(keys)
+            candidates.append({
+                "kind": "duplicate",
+                "label": "内容重复候选",
+                "facts": group,
+                "reason": "内容忽略大小写和多余空白后完全相同",
+            })
+        for index, first in enumerate(facts):
+            first_tokens = set(re.findall(r"[^\W_]+", first["key"].casefold()))
+            for second in facts[index + 1:]:
+                if first["category"] != second["category"]:
+                    continue
+                pair = tuple(sorted((first["key"], second["key"])))
+                if any(set(group_keys).issubset(pair) for group_keys in duplicate_keys):
+                    continue
+                second_tokens = set(re.findall(r"[^\W_]+", second["key"].casefold()))
+                if not first_tokens.intersection(second_tokens):
+                    continue
+                same_content = (
+                    " ".join(first["content"].casefold().split())
+                    == " ".join(second["content"].casefold().split())
+                )
+                if same_content:
+                    continue
+                candidates.append({
+                    "kind": "potential_conflict",
+                    "label": "同主题潜在冲突",
+                    "facts": [first, second],
+                    "reason": "key 存在共同主题词、分类相同，但内容不同；需要主人判断是否矛盾",
+                })
+                if len(candidates) >= limit:
+                    return candidates
+        return candidates[:limit]
 
     def find_fact_duplicates(self) -> list[list[dict[str, str]]]:
         """Find exact duplicate fact contents, ignoring case and repeated whitespace."""
