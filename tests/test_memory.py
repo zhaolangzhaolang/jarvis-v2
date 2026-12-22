@@ -132,5 +132,21 @@ class MemoryPersistenceTests(unittest.TestCase):
                         memory.recent(invalid)
 
 
+    def test_list_facts_returns_saved_facts_and_validates_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal", "Build the Windows brain")
+            memory.remember_fact("preference", "Keep the first version practical")
+
+            facts = memory.list_facts()
+
+            self.assertEqual({item["key"] for item in facts}, {"goal", "preference"})
+            self.assertTrue(all(item["updated_at"] for item in facts))
+            for invalid in (0, 101, 1.5, "20", True):
+                with self.subTest(limit=invalid):
+                    with self.assertRaises(ValueError):
+                        memory.list_facts(invalid)
+
+
 if __name__ == "__main__":
     unittest.main()
