@@ -539,6 +539,33 @@ class TaskStoreTests(unittest.TestCase):
         self.assertNotIn("must not be persisted", str(event))
         self.assertNotIn("secret", str(event))
 
+    def test_extreme_or_non_finite_test_duration_is_persisted_as_rejected_value(self):
+        for duration in (10 ** 1000, float("inf"), float("-inf"), -1.0):
+            with self.subTest(duration=str(duration)[:30]):
+                task = self.store.create("处理异常耗时", ["记录测试报告"])
+                self.store.update_step(task["id"], 1, "in_progress")
+                attempt = self.store.start_step_attempt(task["id"], 1)
+                updated = self.store.finish_step_attempt(
+                    task["id"], 1, attempt["id"], "reported", "测试报告已记录",
+                    tool_events=[{
+                        "tool_name": "run_tests",
+                        "status": "success",
+                        "result_length": 10,
+                        "result_evidence": {
+                            "kind": "test_report",
+                            "result_status": "passed",
+                            "target": "all",
+                            "exit_code": 0,
+                            "duration_seconds": duration,
+                        },
+                    }],
+                )
+                saved = updated["steps"][0]["execution_attempts"][-1]
+                self.assertEqual(
+                    saved["tool_events"][0]["result_evidence"]["duration_seconds"],
+                    86400.0,
+                )
+
     def test_tool_result_evidence_rejects_invalid_digest(self):
         task = self.store.create("拒绝无效证据", ["检查文件"])
         self.store.update_step(task["id"], 1, "in_progress")
