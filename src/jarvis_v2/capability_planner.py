@@ -5,7 +5,7 @@ from typing import Any
 
 _RULES = {
     "memory": (("记忆", "回忆", "之前", "历史对话", "长期事实", "remember", "memory"), ("search_memory", "search_facts", "related_facts")),
-    "file_read": (("读取文件", "查看文件", "读文件", "文件内容", "read file", "inspect file"), ("read_file", "inspect_file")),
+    "file_read": (("读取文件", "查看文件", "检查文件", "读文件", "文件内容", "read file", "inspect file"), ("read_file", "inspect_file")),
     "file_search": (("搜索文件", "查找文件", "文件中", "代码中", "search files"), ("search_files",)),
     "project_analysis": (("分析项目", "项目结构", "代码结构", "静态分析", "analyze project"), ("analyze_project", "workspace")),
     "testing": (("测试", "运行测试", "单元测试", "test", "pytest", "unittest"), ("run_tests",)),
