@@ -89,6 +89,35 @@ class TaskStore:
         self._write(tasks)
         return task
 
+    def set_step_requirements(
+        self, task_id: str, step_index: int, required_evidence: list[str],
+    ) -> dict:
+        allowed = {"test_report", "file_write"}
+        if (
+            not isinstance(required_evidence, list)
+            or not required_evidence
+            or any(item not in allowed for item in required_evidence)
+            or len(set(required_evidence)) != len(required_evidence)
+        ):
+            raise ValueError("证据要求只能是去重后的 test_report、file_write 非空列表")
+        tasks = self._read()
+        task = next((item for item in tasks if item["id"] == task_id), None)
+        if task is None:
+            raise ValueError("没有找到该任务")
+        step = next((item for item in task["steps"] if item["index"] == step_index), None)
+        if step is None:
+            raise ValueError("步骤编号不存在")
+        step["required_evidence"] = list(required_evidence)
+        step.setdefault("status_history", []).append({
+            "type": "verification_requirements_updated",
+            "required_evidence": list(required_evidence),
+            "at": self._now(),
+        })
+        step["status_history"] = step["status_history"][-100:]
+        task["updated_at"] = self._now()
+        self._write(tasks)
+        return task
+
     def list_tasks(self, limit: int = 20) -> list[dict]:
         if not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("任务数量必须在 1 到 100 之间")
