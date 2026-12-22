@@ -23,7 +23,7 @@ class AgentOrchestrator:
         *,
         prepare_step: Callable[[Any, str], dict],
         build_prompt: Callable[[dict, dict], str],
-        execute: Callable[[str, list[dict]], str],
+        execute: Callable[[str, list[dict], dict | None], str],
         verify_evidence: Callable[[dict], dict],
     ) -> dict:
         """Run one eligible step and return a structured observation.
@@ -39,6 +39,7 @@ class AgentOrchestrator:
         task = prepared["task"]
         step = prepared["step"]
         prompt_step = dict(step)
+        capability_plan = None
         if self.planner is not None:
             capability_plan = self.planner.plan(f"{task.get('goal', '')} {step.get('description', '')}")
             prompt_step["capability_plan_context"] = self.planner.prompt_context(capability_plan)
@@ -46,7 +47,7 @@ class AgentOrchestrator:
         attempt = self.task_store.start_step_attempt(task_id, step["index"])
         tool_events: list[dict] = []
         try:
-            result = execute(prompt, tool_events)
+            result = execute(prompt, tool_events, capability_plan)
             self.task_store.record_step_result(task_id, step["index"], result)
             updated_task = self.task_store.finish_step_attempt(
                 task_id,
