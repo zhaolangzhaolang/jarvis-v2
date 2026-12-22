@@ -133,6 +133,19 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertEqual(item["failure_categories"], ["RuntimeError"])
         self.assertEqual(item["status"], "unverified")
 
+    def test_owner_feedback_is_linked_to_experience_and_not_proof_of_success(self):
+        identity = self.record()
+        self.assertTrue(self.store.record_feedback(identity, "effective", "Reduced repeated investigation"))
+        item = next(x for x in self.store.list_recent() if x["experience_id"] == identity)
+        self.assertEqual(item["feedback"][-1]["result"], "effective")
+        self.assertEqual(item["status"], "unverified")
+        self.assertFalse(self.store.record_feedback("missing-id", "effective"))
+
+    def test_invalid_feedback_is_rejected(self):
+        identity = self.record()
+        with self.assertRaises(ValueError):
+            self.store.record_feedback(identity, "passed")
+
     def test_search_and_limit_validation(self):
         self.record()
         self.assertEqual(self.store.search("unrelated"), [])
