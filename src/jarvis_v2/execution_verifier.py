@@ -62,6 +62,7 @@ def verify_execution_evidence(step: dict) -> dict:
     checks = []
     issues = []
     writes = []
+    inspections = []
 
     for index, event in enumerate(events):
         if not isinstance(event, dict) or event.get("status") != "success":
@@ -126,17 +127,29 @@ def verify_execution_evidence(step: dict) -> dict:
             if not isinstance(path, str) or not isinstance(digest, str) or not _HASH.fullmatch(digest):
                 issues.append("文件检查记录缺少有效路径或 SHA-256。")
                 continue
-            matching = [
-                write for write in writes
-                if write[0] < index and write[1] == path and write[2] == digest
-            ]
-            if matching:
-                checks.append({
-                    "type": "file_write",
-                    "path": path[:240],
-                    "sha256": digest,
-                    "message": "写入后再次读取同一路径，当前哈希与写入结果一致。",
-                })
+            inspections.append((index, path, digest))
+
+    # Only the latest write to each path is eligible. An inspection that
+    # corroborated an earlier write must not mask a later, unverified rewrite.
+    latest_writes = {}
+    for write in writes:
+        latest_writes[write[1]] = write
+    for path, (write_index, _path, digest) in latest_writes.items():
+        matching = any(
+            inspection_index > write_index
+            and inspected_path == path
+            and inspected_digest == digest
+            for inspection_index, inspected_path, inspected_digest in inspections
+        )
+        if matching:
+            checks.append({
+                "type": "file_write",
+                "path": path[:240],
+                "sha256": digest,
+                "message": "最近一次写入后再次读取同一路径，当前哈希与写入结果一致。",
+            })
+        else:
+            issues.append(f"文件 {path[:240]} 的最近一次写入尚未通过后续哈希检查。")
 
     verified_types = {item.get("type") for item in checks}
     missing = [item for item in required if item not in verified_types]
