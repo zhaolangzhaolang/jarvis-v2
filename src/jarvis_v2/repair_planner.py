@@ -15,7 +15,7 @@ def _workspace_path(value: Any) -> str | None:
     return path.as_posix()
 
 
-def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> str:
+def build_repair_plan(failure_report: str, historical_knowledge: str = "", historical_feedback: str = "") -> str:
     """Build a reviewable investigation plan from a structured test report."""
     if not isinstance(failure_report, str) or not failure_report.strip():
         raise ValueError("failure_report 不能为空，必须提供 run_tests 返回的结构化 JSON 报告")
@@ -70,6 +70,29 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> st
                         "lesson": str(item.get("lesson", ""))[:500],
                     })
 
+    feedback_summary: dict[str, Any] = {}
+    feedback_by_fingerprint: dict[str, dict[str, Any]] = {}
+    if historical_feedback.strip():
+        try:
+            parsed_feedback = json.loads(historical_feedback)
+        except json.JSONDecodeError:
+            parsed_feedback = {}
+        if isinstance(parsed_feedback, dict):
+            summary = parsed_feedback.get("summary")
+            if isinstance(summary, dict):
+                feedback_summary = summary
+            feedback_items = parsed_feedback.get("experiences")
+            if isinstance(feedback_items, list):
+                for item in feedback_items[:100]:
+                    if isinstance(item, dict) and isinstance(item.get("fingerprint"), str):
+                        feedback_by_fingerprint[item["fingerprint"]] = {
+                            key: item.get(key) for key in (
+                                "feedback_records", "applied", "ignored",
+                                "applied_verified", "applied_unverified",
+                                "latest_test_status", "latest_feedback_at",
+                            )
+                        }
+
     current_paths = {item["path"] for item in source_locations}
     if test_file:
         current_paths.add(test_file)
@@ -98,8 +121,10 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> st
                 relevance = "shared_file_path"
             else:
                 relevance = "weak_similarity_only"
+            guidance_fingerprint = str(solution.get("fingerprint", ""))[:12]
             historical_guidance.append({
                 "fingerprint": str(solution.get("fingerprint", ""))[:40],
+                "feedback_observations": feedback_by_fingerprint.get(guidance_fingerprint, {}),
                 "pattern": str(item.get("pattern", ""))[:300],
                 "relevance": relevance,
                 "matched_paths": path_overlap,
@@ -140,6 +165,7 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "") -> st
         "possible_causes_are_hypotheses": hypotheses,
         "timeout_seconds": timeout if status == "timeout" else None,
         "historical_knowledge": history,
+        "historical_feedback_summary": feedback_summary,
         "historical_guidance": historical_guidance,
         "steps": steps,
         "write_authorized": False,
