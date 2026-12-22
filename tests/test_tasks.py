@@ -578,7 +578,10 @@ class TaskStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
             task = store.create("拒绝无效要求", ["执行步骤"])
-            for requirements in ([], ["unknown"], ["test_report", "test_report"], "test_report"):
+            for requirements in (
+                [], ["unknown"], ["test_report", "test_report"], "test_report",
+                [{"unexpected": "object"}], [None], [1],
+            ):
                 with self.subTest(requirements=requirements):
                     with self.assertRaises(ValueError):
                         store.set_step_requirements(task["id"], 1, requirements)
