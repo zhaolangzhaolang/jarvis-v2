@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -137,6 +137,20 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text == "/fact-duplicates":
+            try:
+                groups = memory.find_fact_duplicates()
+                if not groups:
+                    print("JARVIS: 没有发现内容完全重复的长期事实（忽略大小写和多余空白）。")
+                else:
+                    print(f"JARVIS: 发现 {len(groups)} 组可能重复的长期事实（只读，不会自动删除）：")
+                    for index, group in enumerate(groups, 1):
+                        print(f"  第 {index} 组：")
+                        for fact in group:
+                            print(f"    [{fact['category']}] {fact['key']}: {fact['content']}")
+            except (OSError, sqlite3.Error) as exc:
+                print(f"长期事实重复检查失败：{exc}")
             continue
         if user_text == "/fact-stats":
             try:
