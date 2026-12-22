@@ -563,6 +563,8 @@ def main() -> None:
                 result = memory.approve_fact_update(approval_id)
                 if result["status"] == "updated":
                     print(f"JARVIS: 已按主人确认更新 {result['key']}，旧版本已归档。")
+                elif result["status"] == "created":
+                    print(f"JARVIS: 已按主人确认新增长期记忆 {result['key']}。")
                 elif result["status"] == "stale":
                     print(f"JARVIS: {result['key']} 在预览后已发生变化，本次授权作废；当前事实未被覆盖。")
                 else:
