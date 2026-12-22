@@ -637,3 +637,30 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         self.assertIn("发生过工具失败", message)
         self.assertIn("之后有其他工具调用成功返回", message)
         self.assertIn("不代表任务目标已完成", message)
+
+    def test_tool_result_summary_extracts_test_status_without_raw_output(self):
+        raw = "结构化测试故障报告：\\n" + __import__("json").dumps({
+            "status": "failed",
+            "target": "test_app.py",
+            "exit_code": 1,
+            "duration_seconds": 2.5,
+            "output_tail": "private test output",
+        })
+        summary = app.summarize_tool_result("run_tests", raw)
+        self.assertEqual(summary["kind"], "test_report")
+        self.assertEqual(summary["result_status"], "failed")
+        self.assertEqual(summary["exit_code"], 1)
+        self.assertNotIn("private test output", str(summary))
+
+    def test_tool_result_summary_extracts_file_hashes_only(self):
+        digest_before = "a" * 64
+        digest_after = "b" * 64
+        raw = (
+            "已修改：src/example.py\\n备份：C:/private/backup\\n"
+            f"原文件 SHA-256：{digest_before}\\n新文件 SHA-256：{digest_after}"
+        )
+        summary = app.summarize_tool_result("write_file", raw)
+        self.assertEqual(summary["kind"], "file_write")
+        self.assertEqual(summary["before_sha256"], digest_before)
+        self.assertEqual(summary["after_sha256"], digest_after)
+        self.assertNotIn("private/backup", str(summary))
