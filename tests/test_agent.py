@@ -29,6 +29,11 @@ class AgentOrchestratorTests(unittest.TestCase):
             prepare_step=Mock(return_value=prepared),
             build_prompt=Mock(return_value="只执行第一步"),
             execute=execute,
+            verify_evidence=Mock(return_value={
+                "status": "needs_review", "verified_checks": [],
+                "issues": ["缺少必需证据"], "ready_for_owner_review": False,
+                "goal_completed": False,
+            }),
         )
 
         execute.assert_called_once()
@@ -38,6 +43,7 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["status"], "reported")
         self.assertEqual(result["step"]["status"], "in_progress")
         self.assertEqual(result["attempt"]["status"], "reported")
+        self.assertFalse(result["verification"]["goal_completed"])
 
     def test_non_ready_state_does_not_start_an_attempt(self):
         prepare = Mock(return_value={"status": "needs_review", "task": self.task, "step": self.step})
@@ -46,6 +52,7 @@ class AgentOrchestratorTests(unittest.TestCase):
         result = self.agent.run_one_step(
             "task123", prepare_step=prepare,
             build_prompt=Mock(), execute=execute,
+            verify_evidence=Mock(),
         )
 
         self.assertEqual(result["status"], "needs_review")
@@ -60,6 +67,7 @@ class AgentOrchestratorTests(unittest.TestCase):
             self.agent.run_one_step(
                 "task123", prepare_step=prepare,
                 build_prompt=Mock(return_value="prompt"), execute=execute,
+                verify_evidence=Mock(),
             )
 
         self.store.finish_step_attempt.assert_called_once()
