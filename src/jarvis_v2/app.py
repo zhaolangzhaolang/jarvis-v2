@@ -4,6 +4,7 @@ import json
 import math
 import re
 import sqlite3
+from pathlib import Path
 from . import __version__
 from .brain import Brain
 from .evolution import Evolution
@@ -536,7 +537,7 @@ def main() -> None:
                         print(f"JARVIS: 已存在该能力的开发任务 {existing_id}（{existing_task['status']}），不重复创建。")
                         continue
                 proposal_text = proposal_path.read_text(encoding="utf-8")
-                goal_match = re.search(r"^## 目标\\s*\\n(.+)$", proposal_text, re.MULTILINE)
+                goal_match = re.search(r"^## 目标\s*\n(.+)$", proposal_text, re.MULTILINE)
                 proposal_goal = goal_match.group(1).strip() if goal_match else capability.get("name", capability_id)
                 goal = f"开发能力：{capability.get('name', capability_id)}（提案 {proposal_id}）— {proposal_goal[:300]}"
                 steps = [
