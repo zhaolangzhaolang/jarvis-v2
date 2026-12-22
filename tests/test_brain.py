@@ -76,3 +76,29 @@ class BrainTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrainConnectionProbeTests(unittest.TestCase):
+    def test_connection_probe_uses_explicit_minimal_request(self) -> None:
+        brain = BrainTests().make_brain()
+        with patch.object(brain, "complete", return_value={"content": "OK"}) as complete:
+            result = brain.test_connection()
+        self.assertIn("模型连接成功", result)
+        self.assertIn("test-model", result)
+        complete.assert_called_once_with([
+            {"role": "user", "content": "请只回复 OK，用于连接测试。"}
+        ])
+
+    def test_connection_probe_without_configuration_does_not_call_network(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            brain = Brain()
+        with patch("urllib.request.urlopen") as urlopen:
+            result = brain.test_connection()
+        self.assertIn("没有发送网络请求", result)
+        urlopen.assert_not_called()
+
+    def test_connection_probe_rejects_empty_response(self) -> None:
+        brain = BrainTests().make_brain()
+        with patch.object(brain, "complete", return_value={"content": ""}):
+            with self.assertRaisesRegex(RuntimeError, "没有可读文本"):
+                brain.test_connection()
