@@ -16,6 +16,7 @@ from .capability_registry import CapabilityRegistry
 from .evolution import Evolution
 from .memory import Memory
 from .tasks import TaskStore
+from .task_planner import create_task_plan
 from .tools import ToolRegistry
 from .repair_execution import list_pending_repair_approvals, reject_pending_repair_approval
 from .repair_log import read_repair_history
@@ -544,6 +545,8 @@ class JarvisDesktop:
         task_heading.pack(fill="x")
         ttk.Label(task_heading, text="RECENT TASKS  /  PERSISTENT", font=("Consolas", 9, "bold"),
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(task_heading, text="规划任务", style="Jarvis.TButton",
+                   command=self._open_task_planner).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="任务生命周期", style="Jarvis.TButton",
                    command=self._show_task_lifecycle).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="任务调度", style="Jarvis.TButton",
