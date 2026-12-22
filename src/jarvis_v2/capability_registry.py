@@ -180,7 +180,18 @@ class CapabilityRegistry:
     def record_verification(
         self, capability_id: str, version: str, *, target: str, status: str,
         exit_code: int | None, duration_seconds: float, summary: str = "",
+        task_id: str | None = None, step_index: int | None = None,
     ) -> dict:
+        if (task_id is None) != (step_index is None):
+            raise ValueError("开发任务关联必须同时提供 task_id 和 step_index")
+        if task_id is not None and (
+            not isinstance(task_id, str) or not task_id.strip() or len(task_id.strip()) > 80
+        ):
+            raise ValueError("验收关联的开发任务 ID 无效")
+        if step_index is not None and (
+            isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1
+        ):
+            raise ValueError("验收关联的开发任务步骤编号无效")
         item = self.get(capability_id)
         if version != item.get("version"):
             raise ValueError("验证版本与当前能力版本不一致；拒绝记录旧版本结果")
@@ -204,6 +215,9 @@ class CapabilityRegistry:
             "exit_code": exit_code, "duration_seconds": float(duration_seconds),
             "summary": str(summary)[:1000], "verified_at": now,
         }
+        if task_id is not None and step_index is not None:
+            report["task_id"] = task_id.strip()
+            report["step_index"] = step_index
         stored.setdefault("verification_history", []).append(report)
         stored["verification_history"] = stored["verification_history"][-50:]
         stored["verification"] = report

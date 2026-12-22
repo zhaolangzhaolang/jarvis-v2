@@ -40,6 +40,35 @@ class TestCapabilityRegistry(unittest.TestCase):
         self.assertEqual(restored["development_task_history"], ["task-111", "task-222"])
         self.assertEqual(restored["status"], "planned")
 
+    def test_verification_records_development_task_and_step_association(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-123")
+        verified = self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="passed", exit_code=0, duration_seconds=2.5,
+            task_id="task-123", step_index=4,
+        )
+        self.assertEqual(verified["verification"]["task_id"], "task-123")
+        self.assertEqual(verified["verification"]["step_index"], 4)
+        restored = CapabilityRegistry(self.temp.name).get("windows_core")
+        self.assertEqual(restored["verification"]["task_id"], "task-123")
+        self.assertEqual(restored["verification"]["step_index"], 4)
+        self.assertEqual(restored["status"], "planned")
+
+    def test_verification_rejects_incomplete_or_invalid_task_association(self):
+        self.register()
+        with self.assertRaises(ValueError):
+            self.registry.record_verification(
+                "windows_core", "1.0", target="tests/test_core.py",
+                status="passed", exit_code=0, duration_seconds=1, task_id="task-123",
+            )
+        with self.assertRaises(ValueError):
+            self.registry.record_verification(
+                "windows_core", "1.0", target="tests/test_core.py",
+                status="passed", exit_code=0, duration_seconds=1,
+                task_id="task-123", step_index=True,
+            )
+
     def test_passed_verification_requires_owner_approval(self):
         self.register()
         verified = self.registry.record_verification(

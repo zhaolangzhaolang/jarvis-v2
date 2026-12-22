@@ -634,8 +634,20 @@ def main() -> None:
             try:
                 item = capability_registry.get(capability_id)
                 print(f"JARVIS: 能力详情：{item['capability_id']} / {item['name']}")
-                for key in ("status", "version", "proposal_id", "proposal_history", "development_task_id", "development_task_history", "dependencies", "acceptance_checks", "verification_status", "verification", "last_verified_at", "owner_approved_at"):
+                for key in ("status", "version", "proposal_id", "proposal_history", "development_task_id", "development_task_history", "dependencies", "acceptance_checks", "verification_status", "last_verified_at", "owner_approved_at"):
                     print(f"  {key}: {item.get(key)}")
+                verification = item.get("verification") or {}
+                if verification:
+                    print(
+                        "  最近验收："
+                        f"{verification.get('target')} -> {verification.get('status')}；"
+                        f"耗时 {verification.get('duration_seconds')} 秒"
+                    )
+                    if verification.get("task_id"):
+                        print(
+                            f"  验收关联开发任务：{verification['task_id']} / "
+                            f"第 {verification.get('step_index')} 步"
+                        )
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力详情读取失败：{exc}")
             continue
@@ -658,7 +670,17 @@ def main() -> None:
             capability_id = user_text[len("/capability-verify "):].strip()
             try:
                 item = capability_registry.get(capability_id)
+                linked_task_id = item.get("development_task_id")
+                verification_step_index = 4
+                if linked_task_id:
+                    linked_task = task_store.get(linked_task_id)
+                    if not any(step.get("index") == verification_step_index for step in linked_task.get("steps", [])):
+                        raise ValueError(
+                            f"关联开发任务 {linked_task_id} 不包含验收步骤 {verification_step_index}；拒绝写入错误关联"
+                        )
                 print(f"JARVIS: 开始验证 {item['capability_id']} v{item['version']}；每个测试目标硬限制 300 秒。")
+                if linked_task_id:
+                    print(f"JARVIS: 验收结果将关联开发任务 {linked_task_id} 的第 {verification_step_index} 步。")
                 for target in item.get("acceptance_checks", []):
                     raw_report = tools.call("run_tests", target)
                     report = None
@@ -681,6 +703,8 @@ def main() -> None:
                         exit_code=report.get("exit_code"),
                         duration_seconds=report.get("duration_seconds", 301),
                         summary=report.get("summary", report.get("error", "")),
+                        task_id=linked_task_id,
+                        step_index=verification_step_index if linked_task_id else None,
                     )
                     print(f"JARVIS: {target} -> {recorded['verification_status']}（耗时 {recorded['verification']['duration_seconds']} 秒）")
                     if recorded["verification_status"] != "passed":
