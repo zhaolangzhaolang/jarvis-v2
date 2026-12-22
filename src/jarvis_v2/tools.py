@@ -2,7 +2,7 @@
 from __future__ import annotations
 import ast, operator
 from datetime import datetime
-from .workspace import describe_workspace, read_workspace_file, search_workspace
+from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file
 from .project_analysis import analyze_project
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
@@ -26,7 +26,7 @@ def _calculate_node(node):
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project}
+        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file}
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -44,12 +44,21 @@ class ToolRegistry:
     def search_files(keyword: str) -> str:
         return search_workspace(keyword)
 
+    @staticmethod
+    def write_file(path: str, content: str, expected_sha256: str) -> str:
+        return write_workspace_file(path, content, expected_sha256)
+
     def names(self) -> list[str]:
         return sorted(self._tools)
 
     def call(self, name: str, argument: str = "") -> str:
         if name not in self._tools:
-            raise KeyError(f"未授权或不存在的工具：{name}")
+            if name == "write_file":
+            path, content, digest = (arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256"))
+            if not all(isinstance(value, str) and value for value in (path, content, digest)):
+                raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
+            return self.write_file(path, content, digest)
+        raise KeyError(f"未授权或不存在的工具：{name}")
         return str(self._tools[name](argument))
 
     def model_tool_specs(self) -> list[dict]:
@@ -78,6 +87,13 @@ class ToolRegistry:
                 "parameters": {"type": "object", "properties": {
                     "keyword": {"type": "string", "description": "至少两个字符的搜索词"}},
                     "required": ["keyword"], "additionalProperties": False}}},
+            {"type": "function", "function": {
+                "name": "write_file", "description": "仅在主人明确要求时，修改已存在的工作区 UTF-8 文本文件；必须先读取文件并提供原文件 SHA-256，执行前自动备份。",
+                "parameters": {"type": "object", "properties": {
+                    "path": {"type": "string", "description": "工作区内已存在文件的相对路径"},
+                    "content": {"type": "string", "description": "完整的新文件内容"},
+                    "expected_sha256": {"type": "string", "description": "原文件 SHA-256 校验值"}
+                }, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
