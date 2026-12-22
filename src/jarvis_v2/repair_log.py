@@ -438,3 +438,53 @@ def find_repair_patterns(query: str, limit: int = 10) -> str:
             pattern["lesson"] = "没有可复用的已验证修复方案；先检查源码并复现，不得猜测或套用修复步骤。"
     result = sorted(patterns.values(), key=lambda x: x["occurrences"], reverse=True)
     return json.dumps(result[:max(1, min(limit, 50))], ensure_ascii=False, indent=2)
+
+
+def record_experience_feedback(
+    fingerprint_prefix: str,
+    current_test_target: str,
+    decision: str,
+    reason: str = "",
+) -> Path:
+    """Record whether a historical experience was used, grounded in a prior test event."""
+    if not isinstance(fingerprint_prefix, str) or len(fingerprint_prefix.strip()) < 8:
+        raise ValueError("历史经验指纹至少需要 8 个字符")
+    if not isinstance(current_test_target, str) or not current_test_target.strip():
+        raise ValueError("当前测试目标不能为空")
+    if decision not in {"applied", "ignored"}:
+        raise ValueError("决策必须是 applied 或 ignored")
+
+    events = _events()
+    matching = [
+        event for event in events
+        if isinstance(event.get("issue_fingerprint"), str)
+        and event["issue_fingerprint"].startswith(fingerprint_prefix.strip())
+        and event.get("event") in {"issue_observed", "issue_resolved", "repair_execution_completed"}
+    ]
+    fingerprints = {event["issue_fingerprint"] for event in matching}
+    if len(fingerprints) != 1:
+        raise ValueError("历史经验指纹不存在或不唯一；请先用 /experience 查询完整指纹前缀")
+    fingerprint = next(iter(fingerprints))
+
+    test_events = [
+        event for event in events
+        if event.get("target") == current_test_target.strip()
+        and event.get("event") in {"tests_executed", "issue_observed", "issue_resolved"}
+    ]
+    if not test_events:
+        raise ValueError("当前测试目标没有已记录的测试结果；先运行对应测试，再记录经验反馈")
+    latest_test = test_events[-1]
+    test_status = latest_test.get("status", "unknown")
+    exit_code = latest_test.get("exit_code")
+    verified = test_status == "passed" and exit_code == 0
+    return _append({
+        "event": "repair_experience_feedback",
+        "historical_experience_fingerprint": fingerprint,
+        "current_test_target": _bounded(current_test_target.strip()),
+        "decision": decision,
+        "reason": _bounded(reason, 500),
+        "current_test_status": test_status,
+        "current_test_exit_code": exit_code,
+        "current_application_verified": verified,
+        "note": "历史经验曾验证成功不代表本次应用成功；本次状态仅依据已记录的当前测试结果。",
+    })
