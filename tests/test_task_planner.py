@@ -82,7 +82,7 @@ class TaskPlannerTests(unittest.TestCase):
                 brain = Mock(is_configured=True)
                 brain.reply.return_value = response
                 store = Mock()
-        store.list_tasks.return_value = []
+                store.list_tasks.return_value = []
                 with self.assertRaises(ValueError):
                     create_task_plan(brain, store, "目标")
                 store.create.assert_not_called()

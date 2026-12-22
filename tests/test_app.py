@@ -610,6 +610,7 @@ class TestTaskPlanCommand(unittest.TestCase):
         output = io.StringIO()
         task_store = Mock()
         task_store.list_unfinished_attempts.return_value = []
+        task_store.list_tasks.return_value = []
         task_store.create.return_value = {
             "id": "planned-123", "priority": "high",
             "steps": [
