@@ -1,13 +1,12 @@
 """Small, explicit tool registry callable by the model."""
 from __future__ import annotations
-import ast, operator
+import ast
+import operator
 from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file
 from .project_analysis import analyze_project
 
-_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-           ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
-           ast.Mod: operator.mod, ast.Pow: operator.pow}
+_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 def _calculate_node(node):
@@ -53,71 +52,47 @@ class ToolRegistry:
 
     def call(self, name: str, argument: str = "") -> str:
         if name not in self._tools:
-            if name == "write_file":
-            path, content, digest = (arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256"))
-            if not all(isinstance(value, str) and value for value in (path, content, digest)):
-                raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
-            return self.write_file(path, content, digest)
-        raise KeyError(f"未授权或不存在的工具：{name}")
+            raise KeyError(f"未授权或不存在的工具：{name}")
         return str(self._tools[name](argument))
 
     def model_tool_specs(self) -> list[dict]:
         return [
-            {"type": "function", "function": {
-                "name": "time", "description": "获取当前本地时间",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
-            {"type": "function", "function": {
-                "name": "calc", "description": "计算简单数学表达式",
-                "parameters": {"type": "object", "properties": {
-                    "expression": {"type": "string", "description": "例如 12 * (3 + 4)"}},
-                    "required": ["expression"], "additionalProperties": False}}},
-            {"type": "function", "function": {
-                "name": "analyze_project", "description": "扫描当前项目的 Python 模块、类函数、导入关系、语法问题和待办标记；不执行代码",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
-            {"type": "function", "function": {
-                "name": "workspace", "description": "查看当前项目工作区的目录概览",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
-            {"type": "function", "function": {
-                "name": "read_file", "description": "只读查看工作区中的 UTF-8 项目文件",
-                "parameters": {"type": "object", "properties": {
-                    "path": {"type": "string", "description": "相对工作区路径，例如 src/jarvis_v2/app.py"}},
-                    "required": ["path"], "additionalProperties": False}}},
-            {"type": "function", "function": {
-                "name": "search_files", "description": "在工作区文本文件中搜索关键词",
-                "parameters": {"type": "object", "properties": {
-                    "keyword": {"type": "string", "description": "至少两个字符的搜索词"}},
-                    "required": ["keyword"], "additionalProperties": False}}},
-            {"type": "function", "function": {
-                "name": "write_file", "description": "仅在主人明确要求时，修改已存在的工作区 UTF-8 文本文件；必须先读取文件并提供原文件 SHA-256，执行前自动备份。",
-                "parameters": {"type": "object", "properties": {
-                    "path": {"type": "string", "description": "工作区内已存在文件的相对路径"},
-                    "content": {"type": "string", "description": "完整的新文件内容"},
-                    "expected_sha256": {"type": "string", "description": "原文件 SHA-256 校验值"}
-                }, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "time", "description": "获取当前本地时间", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "calc", "description": "计算简单数学表达式", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "analyze_project", "description": "扫描当前项目 Python 结构和静态问题，不执行代码", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "workspace", "description": "查看当前项目工作区目录概览", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "read_file", "description": "只读查看工作区 UTF-8 文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文本文件", "parameters": {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
         if name == "time":
             return self.call("time")
         if name == "calc":
-            expression = arguments.get("expression")
-            if not isinstance(expression, str):
+            value = arguments.get("expression")
+            if not isinstance(value, str):
                 raise ValueError("calc 参数 expression 必须是文本")
-            return self.call("calc", expression)
+            return self.call("calc", value)
         if name == "analyze_project":
             return self.call("analyze_project")
         if name == "workspace":
             return self.call("workspace")
         if name == "read_file":
-            path = arguments.get("path")
-            if not isinstance(path, str):
+            value = arguments.get("path")
+            if not isinstance(value, str):
                 raise ValueError("read_file 参数 path 必须是文本")
-            return self.call("read_file", path)
+            return self.call("read_file", value)
         if name == "search_files":
-            keyword = arguments.get("keyword")
-            if not isinstance(keyword, str):
+            value = arguments.get("keyword")
+            if not isinstance(value, str):
                 raise ValueError("search_files 参数 keyword 必须是文本")
-            return self.call("search_files", keyword)
+            return self.call("search_files", value)
+        if name == "write_file":
+            path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
+            if not all(isinstance(value, str) and value for value in (path, content, digest)):
+                raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
+            return write_workspace_file(path, content, digest)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
