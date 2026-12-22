@@ -110,15 +110,20 @@ class Memory:
             for key, content, category, updated_at in rows
         ]
 
-    def list_facts(self, limit: int = 20) -> list[dict[str, str]]:
-        """List the most recently updated durable facts."""
+    def list_facts(
+        self, limit: int = 20, category: str | None = None
+    ) -> list[dict[str, str]]:
+        """List the most recently updated durable facts, optionally by category."""
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("limit must be an integer between 1 and 100")
+        if category is not None and category not in {"goal", "preference", "experience", "person", "other"}:
+            raise ValueError("unsupported fact category")
         with self._connection() as db:
             rows = db.execute(
                 """SELECT key, content, category, updated_at FROM facts
+                   WHERE (? IS NULL OR category = ?)
                    ORDER BY updated_at DESC, key LIMIT ?""",
-                (limit,),
+                (category, category, limit),
             ).fetchall()
         return [
             {"key": key, "content": content, "category": category, "updated_at": updated_at}
