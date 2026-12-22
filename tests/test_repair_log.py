@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience, find_repair_experience
 
 
 class RepairLogTests(unittest.TestCase):
@@ -78,6 +78,44 @@ class RepairLogTests(unittest.TestCase):
             event = json.loads(lines[0])
             self.assertEqual(event["event"], "file_inspected")
             self.assertNotIn("private source", lines[0])
+
+    def test_failure_inspection_write_and_passing_retest_share_session(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_app.py::AppTests::test_bad",
+                          "failed_test_ids": ["test_app.AppTests.test_bad"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {"target": failed["target"]}, "report: " + json.dumps(failed))
+                record_repair_tool_event("inspect_file", {"path": "src/app.py"}, f"SHA-256：{'a' * 64}")
+                record_repair_tool_event("write_file", {"path": "src/app.py", "expected_sha256": "a" * 64},
+                                         f"备份：backup.py\\n新文件 SHA-256：{'b' * 64}")
+                passed = {"status": "passed", "target": failed["target"], "failed_test_ids": []}
+                record_repair_tool_event("run_tests", {"target": passed["target"]}, "report: " + json.dumps(passed))
+                events = [json.loads(line) for line in (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
+                session_ids = {item.get("repair_session_id") for item in events}
+                self.assertEqual(len(session_ids), 1)
+                self.assertEqual(events[-1]["event"], "issue_resolved")
+                self.assertIn("resolved", find_repair_experience("AssertionError"))
+
+    def test_timeout_remains_open_and_repeated_fingerprint_is_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                report = {"status": "timeout", "target": "test_slow.py::Slow::test_wait",
+                          "failed_test_ids": [], "error_summary": "execution exceeded 300 seconds"}
+                for _ in range(2):
+                    record_repair_tool_event("run_tests", {"target": report["target"]}, "report: " + json.dumps(report))
+                experience = json.loads(find_repair_experience("test_slow"))
+                self.assertEqual(experience[0]["occurrences"], 2)
+                self.assertEqual(experience[0]["status"], "unverified/open")
+
+    def test_active_repair_context_survives_between_tool_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                report = {"status": "failed", "target": "test_x.py::T::test_x",
+                          "failed_test_ids": ["test_x.T.test_x"], "error_summary": "ValueError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(report))
+                record_repair_tool_event("inspect_file", {"path": "src/x.py"}, f"SHA-256：{'f' * 64}")
+                events = [json.loads(line) for line in (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
+                self.assertEqual(events[-1]["repair_session_id"], events[0]["repair_session_id"])
 
 
 if __name__ == "__main__":
