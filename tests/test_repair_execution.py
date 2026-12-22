@@ -1,4 +1,4 @@
-"""Tests for one-time owner-approved repair execution."""
+"""Tests for one-time owner-approved repair execution and verification."""
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +16,7 @@ class RepairExecutionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        (self.root / "sample.py").write_text("value = 1\n", encoding="utf-8")
+        (self.root / "sample.py").write_text("value = 1\\n", encoding="utf-8")
         self.workspace = patch.dict(os.environ, {
             "JARVIS_WORKSPACE": str(self.root),
             "JARVIS_HOME": str(self.root / ".jarvis-home"),
@@ -29,36 +29,64 @@ class RepairExecutionTests(unittest.TestCase):
         self.workspace.stop()
         self.temp.cleanup()
 
-    def _prepare(self) -> tuple[str, str]:
+    def _prepare(self, target: str = "test_sample.py::SampleTests::test_value") -> tuple[str, str]:
         original = (self.root / "sample.py").read_bytes()
         digest = hashlib.sha256(original).hexdigest()
         result = json.loads(repair_execution.prepare_repair_change(
-            "sample.py", "value = 2\n", digest
+            "sample.py", "value = 2\\n", digest, target
         ))
         self.assertEqual(result["status"], "awaiting_owner_approval")
         self.assertFalse(result["write_performed"])
+        self.assertEqual(result["test_target"], target)
         self.assertIn("-value = 1", result["diff"])
         return result["approval_id"], digest
 
+    @staticmethod
+    def _report(status: str, exit_code: int | None) -> str:
+        return json.dumps({
+            "status": status, "target": "test_sample.py::SampleTests::test_value",
+            "exit_code": exit_code, "duration_seconds": 0.1, "timeout_seconds": 300,
+            "failed_test_ids": [], "error_summary": "",
+        })
+
     def test_preview_does_not_write_without_owner_approval(self) -> None:
         self._prepare()
-        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\n")
+        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\\n")
 
-    def test_approval_executes_once_and_creates_backup(self) -> None:
+    def test_approval_executes_once_backs_up_and_records_passing_test(self) -> None:
         approval_id, _ = self._prepare()
-        result = json.loads(repair_execution.execute_approved_repair(approval_id))
-        self.assertEqual(result["status"], "executed")
+        with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("passed", 0)) as run_tests:
+            result = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(result["status"], "verified")
         self.assertTrue(result["approval_consumed"])
-        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 2\n")
+        self.assertTrue(result["write_performed"])
+        self.assertEqual(result["verification"]["status"], "passed")
+        run_tests.assert_called_once_with("test_sample.py::SampleTests::test_value")
+        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 2\\n")
         backups = list((self.root / ".jarvis-home" / "backups").rglob("sample.py"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_text(encoding="utf-8"), "value = 1\n")
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), "value = 1\\n")
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair(approval_id)
 
+    def test_failed_verification_keeps_change_and_reports_failure(self) -> None:
+        approval_id, _ = self._prepare()
+        with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("failed", 1)):
+            result = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(result["status"], "verification_failed")
+        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 2\\n")
+        self.assertIn("保留现场", result["next_step"])
+
+    def test_timeout_verification_is_not_success(self) -> None:
+        approval_id, _ = self._prepare()
+        with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("timeout", None)):
+            result = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(result["status"], "verification_timeout")
+        self.assertNotEqual(result["status"], "verified")
+
     def test_changed_file_invalidates_approval_and_consumes_token(self) -> None:
         approval_id, _ = self._prepare()
-        (self.root / "sample.py").write_text("value = 3\n", encoding="utf-8")
+        (self.root / "sample.py").write_text("value = 3\\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "文件已变化"):
             repair_execution.execute_approved_repair(approval_id)
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
@@ -71,7 +99,7 @@ class RepairExecutionTests(unittest.TestCase):
     def test_noop_change_is_not_staged(self) -> None:
         digest = hashlib.sha256((self.root / "sample.py").read_bytes()).hexdigest()
         with self.assertRaisesRegex(ValueError, "完全相同"):
-            repair_execution.prepare_repair_change("sample.py", "value = 1\n", digest)
+            repair_execution.prepare_repair_change("sample.py", "value = 1\\n", digest)
 
 
 if __name__ == "__main__":
