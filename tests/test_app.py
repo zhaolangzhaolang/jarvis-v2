@@ -664,3 +664,30 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         self.assertEqual(summary["before_sha256"], digest_before)
         self.assertEqual(summary["after_sha256"], digest_after)
         self.assertNotIn("private/backup", str(summary))
+
+    def test_tool_result_evidence_formatter_shows_test_verification_fields(self):
+        message = app.format_tool_result_evidence({
+            "result_length": 120,
+            "result_evidence": {
+                "kind": "test_report",
+                "result_status": "passed",
+                "target": "all",
+                "exit_code": 0,
+                "duration_seconds": 4.5,
+            },
+        })
+        self.assertIn("测试结果：passed", message)
+        self.assertIn("退出码：0", message)
+        self.assertIn("耗时：4.5 秒", message)
+
+    def test_tool_result_evidence_formatter_does_not_claim_preview_was_written(self):
+        message = app.format_tool_result_evidence({
+            "result_length": 90,
+            "result_evidence": {
+                "kind": "file_change_preview",
+                "result_status": "awaiting_owner_approval",
+                "path": "src/example.py",
+                "write_performed": False,
+            },
+        })
+        self.assertIn("实际写入：否", message)
