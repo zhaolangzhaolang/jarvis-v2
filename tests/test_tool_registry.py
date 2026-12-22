@@ -44,11 +44,11 @@ class ToolRegistryTests(unittest.TestCase):
                     if item["function"]["name"] == "search_memory")
         self.assertEqual(spec["parameters"]["properties"]["limit"]["maximum"], 20)
 
-    def test_model_can_save_and_search_durable_facts(self) -> None:
+    def test_model_memory_tool_creates_proposal_but_does_not_write_fact(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
             tools = ToolRegistry(memory=memory)
-            saved = tools.call_from_model(
+            proposal_text = tools.call_from_model(
                 "remember_fact",
                 {"key": "jarvis_platform", "content": "Windows is the primary development platform"},
             )
@@ -56,8 +56,17 @@ class ToolRegistryTests(unittest.TestCase):
                 "search_facts", {"query": "primary development"}
             )
 
-        self.assertIn("已保存长期记忆", saved)
-        self.assertIn("Windows is the primary development platform", found)
+            self.assertIn("长期记忆新增提案（尚未写入）", proposal_text)
+            self.assertIn("/fact-approve ", proposal_text)
+            self.assertEqual(found, "[]")
+            self.assertIsNone(memory.get_fact("jarvis_platform"))
+            approval_id = proposal_text.split("/fact-approve ", 1)[1].split()[0]
+            approved = memory.approve_fact_update(approval_id)
+
+        self.assertEqual(approved["status"], "created")
+        self.assertIn("Windows is the primary development platform", tools.call_from_model(
+            "search_facts", {"query": "primary development"}
+        ))
         specs = {item["function"]["name"] for item in tools.model_tool_specs()}
         self.assertIn("remember_fact", specs)
         self.assertIn("search_facts", specs)
