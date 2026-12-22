@@ -148,6 +148,19 @@ class MemoryPersistenceTests(unittest.TestCase):
                         memory.list_facts(invalid)
 
 
+    def test_list_facts_filters_by_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal_one", "Finish Windows brain", category="goal")
+            memory.remember_fact("pref_one", "Prefer simple setup", category="preference")
+
+            facts = memory.list_facts(category="goal")
+
+            self.assertEqual([item["key"] for item in facts], ["goal_one"])
+            with self.assertRaises(ValueError):
+                memory.list_facts(category="unknown")
+
+
     def test_fact_categories_filter_search_and_update(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
