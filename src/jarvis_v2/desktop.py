@@ -64,22 +64,22 @@ class JarvisDesktop:
         self._closed = False
 
         root.title("JARVIS V2")
-        root.geometry("920x680")
-        root.minsize(640, 480)
-        root.configure(bg="#111827")
+        root.geometry("1180x820")
+        root.minsize(820, 620)
+        root.configure(bg="#07111f")
 
         style = ttk.Style(root)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure("Jarvis.TFrame", background="#111827")
-        style.configure("Jarvis.TLabel", background="#111827", foreground="#d1d5db")
+        style.configure("Jarvis.TFrame", background="#07111f")
+        style.configure("Jarvis.TLabel", background="#07111f", foreground="#9bdcf5")
         style.configure(
-            "Jarvis.TButton", padding=(16, 9), background="#2563eb",
+            "Jarvis.TButton", padding=(16, 9), background="#075985",
             foreground="#ffffff",
         )
-        style.map("Jarvis.TButton", background=[("active", "#1d4ed8")])
+        style.map("Jarvis.TButton", background=[("active", "#0e7490")])
 
         shell = ttk.Frame(root, style="Jarvis.TFrame", padding=18)
         shell.pack(fill="both", expand=True)
@@ -93,15 +93,36 @@ class JarvisDesktop:
             header, text="PRIVATE INTELLIGENCE", font=("Segoe UI", 9),
             style="Jarvis.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(8, 0))
-        self.status = ttk.Label(
-            shell, text=startup_message(brain, memory),
-            style="Jarvis.TLabel", justify="left",
-        )
-        self.status.pack(fill="x", pady=(0, 14))
+        hud = ttk.Frame(shell, style="Jarvis.TFrame")
+        hud.pack(fill="x", pady=(0, 12))
+        self.hud = tk.Canvas(hud, height=190, bg="#07111f",
+                             highlightthickness=1, highlightbackground="#164e63")
+        self.hud.pack(side="left", fill="both", expand=True)
+        self.hud.bind("<Configure>", lambda _event: self._draw_hud())
+        telemetry = ttk.Frame(hud, style="Jarvis.TFrame", padding=(14, 8))
+        telemetry.pack(side="right", fill="y")
+        ttk.Label(telemetry, text="SYSTEM TELEMETRY", font=("Segoe UI", 9, "bold"),
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(2, 10))
+        self.mode_value = ttk.Label(telemetry, text="STANDBY", font=("Consolas", 11),
+                                    style="Jarvis.TLabel")
+        self.mode_value.pack(anchor="w", pady=3)
+        ttk.Label(telemetry, text="MEMORY", font=("Segoe UI", 8),
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(10, 0))
+        ttk.Label(telemetry, text="LOCAL / PERSISTENT", font=("Consolas", 8),
+                  style="Jarvis.TLabel").pack(anchor="w", pady=2)
+        ttk.Label(telemetry, text="CONTROL", font=("Segoe UI", 8),
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(10, 0))
+        ttk.Label(telemetry, text="OWNER DIRECTED", font=("Consolas", 8),
+                  style="Jarvis.TLabel").pack(anchor="w", pady=2)
+        self.status = ttk.Label(shell, text=startup_message(brain, memory),
+                                style="Jarvis.TLabel", justify="left")
+        self.status.pack(fill="x", pady=(0, 10))
+        self._hud_state = "STANDBY"
+        self._draw_hud()
 
         self.transcript = scrolledtext.ScrolledText(
             shell, wrap="word", state="disabled", height=20,
-            bg="#0b1220", fg="#e5e7eb", insertbackground="#ffffff",
+            bg="#081827", fg="#d8f3ff", insertbackground="#ffffff",
             relief="flat", borderwidth=0, padx=14, pady=14,
             font=("Segoe UI", 10),
         )
@@ -115,7 +136,7 @@ class JarvisDesktop:
         composer.pack(fill="x", pady=(12, 0))
         self.input = tk.Entry(
             composer, font=("Segoe UI", 11), relief="flat",
-            bg="#1f2937", fg="#f9fafb", insertbackground="#ffffff",
+            bg="#102638", fg="#e0f7ff", insertbackground="#ffffff",
         )
         self.input.pack(side="left", fill="x", expand=True, ipady=12, padx=(0, 10))
         self.send_button = ttk.Button(
@@ -126,6 +147,36 @@ class JarvisDesktop:
         self.input.focus_set()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._poll_queue()
+
+    def _draw_hud(self) -> None:
+        """Draw a restrained sci-fi HUD tied to the actual interaction state."""
+        canvas = self.hud
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 360)
+        height = 190
+        cx, cy = width * 0.5, 91
+        canvas.create_text(18, 18, anchor="w", text="J.A.R.V.I.S. / INTELLIGENCE CORE",
+                           fill="#67e8f9", font=("Consolas", 9, "bold"))
+        canvas.create_text(width - 18, 18, anchor="e", text="LOCAL CONTROL NODE",
+                           fill="#38bdf8", font=("Consolas", 8))
+        for x in range(0, width, 32):
+            canvas.create_line(x, 34, x, height, fill="#102b40")
+        for y in range(40, height, 24):
+            canvas.create_line(0, y, width, y, fill="#102b40")
+        accent = "#fbbf24" if self._hud_state == "ANALYZING" else "#22d3ee"
+        for radius in (54, 43, 31):
+            canvas.create_oval(cx-radius, cy-radius, cx+radius, cy+radius,
+                               outline="#155e75", width=1)
+        canvas.create_arc(cx-54, cy-54, cx+54, cy+54, start=25, extent=105,
+                          style="arc", outline=accent, width=3)
+        canvas.create_arc(cx-43, cy-43, cx+43, cy+43, start=195, extent=115,
+                          style="arc", outline="#0e7490", width=2)
+        canvas.create_oval(cx-19, cy-19, cx+19, cy+19, outline=accent, width=2)
+        canvas.create_text(cx, cy, text="J", fill="#cffafe",
+                           font=("Segoe UI Semibold", 18))
+        canvas.create_text(cx, 158, text=self._hud_state, fill=accent,
+                           font=("Consolas", 10, "bold"))
+        canvas.create_line(18, 176, width-18, 176, fill="#164e63")
 
     def _append(self, speaker: str, message: str) -> None:
         self.transcript.configure(state="normal")
@@ -149,7 +200,10 @@ class JarvisDesktop:
         self._append("owner", message)
         self._busy = True
         self.send_button.configure(state="disabled")
-        self.status.configure(text="JARVIS 正在思考并按需调用本地工具…")
+        self.status.configure(text="JARVIS 正在分析请求；工具仅在需要时调用…")
+        self._hud_state = "ANALYZING"
+        self.mode_value.configure(text=self._hud_state)
+        self._draw_hud()
 
         def work() -> None:
             try:
@@ -170,6 +224,9 @@ class JarvisDesktop:
                 self._busy = False
                 self.send_button.configure(state="normal")
                 self.status.configure(text=f"运行模式：{self.brain.status()}  |  记忆：{self.memory.path}")
+                self._hud_state = "STANDBY"
+                self.mode_value.configure(text=self._hud_state)
+                self._draw_hud()
                 self.input.focus_set()
         except queue.Empty:
             pass
