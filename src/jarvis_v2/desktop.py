@@ -483,6 +483,24 @@ def task_plan_summary(task: dict) -> str:
     lines.extend(["", "EXISTING PLAN REUSED" if task.get("_reused") else "PLAN SAVED / NOT EXECUTED", "主人审阅后再通过任务控制入口推进。"])
     return chr(10).join(lines)
 
+def pending_plan_review_snapshot(task_store: Any, limit: int = 100) -> list[dict]:
+    """Return untouched pending plans eligible for owner review and editing."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("limit 必须在 1 到 500 之间")
+    eligible = []
+    for task in task_store.list_tasks(limit=limit):
+        steps = task.get("steps", [])
+        if task.get("status") != "pending" or not steps:
+            continue
+        if all(
+            step.get("status", "pending") == "pending"
+            and not step.get("execution_attempts")
+            for step in steps
+        ):
+            eligible.append(task)
+    return eligible
+
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
@@ -565,6 +583,8 @@ class JarvisDesktop:
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
         ttk.Button(task_heading, text="规划任务", style="Jarvis.TButton",
                    command=self._open_task_planner).pack(side="right", padx=(6, 0))
+        ttk.Button(task_heading, text="审阅 / 修改计划", style="Jarvis.TButton",
+                   command=self._open_plan_review).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="任务生命周期", style="Jarvis.TButton",
                    command=self._show_task_lifecycle).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="任务调度", style="Jarvis.TButton",
@@ -703,6 +723,151 @@ class JarvisDesktop:
 
         submit.configure(command=generate)
         window.protocol("WM_DELETE_WINDOW", lambda: None)
+
+    def _open_plan_review(self) -> None:
+        from tkinter import messagebox, ttk
+
+        window = self._tk.Toplevel(self.root)
+        window.title("JARVIS / OWNER PLAN REVIEW")
+        window.geometry("920x660")
+        window.configure(bg="#07111f")
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(shell, text="OWNER PLAN REVIEW  /  PENDING ONLY",
+                  style="Jarvis.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
+        ttk.Label(shell, text="仅展示尚未开始且没有执行尝试的计划。每行一个步骤；可选格式：步骤描述 | depends: 1,2",
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(5, 10))
+        body = ttk.Frame(shell, style="Jarvis.TFrame")
+        body.pack(fill="both", expand=True)
+        left = ttk.Frame(body, style="Jarvis.TFrame")
+        left.pack(side="left", fill="y", padx=(0, 12))
+        listing = self._tk.Listbox(left, width=34, bg="#081827", fg="#d8f3ff",
+                                   selectbackground="#075985", relief="flat")
+        listing.pack(fill="y", expand=True)
+        right = ttk.Frame(body, style="Jarvis.TFrame")
+        right.pack(side="left", fill="both", expand=True)
+        ttk.Label(right, text="OBJECTIVE", style="Jarvis.TLabel").pack(anchor="w")
+        objective = self._tk.Entry(right, bg="#102638", fg="#e0f7ff",
+                                   insertbackground="#ffffff", relief="flat")
+        objective.pack(fill="x", pady=(4, 10), ipady=7)
+        ttk.Label(right, text="PRIORITY", style="Jarvis.TLabel").pack(anchor="w")
+        priority = ttk.Combobox(right, values=("urgent", "high", "normal", "low"), state="readonly")
+        priority.pack(fill="x", pady=(4, 10))
+        ttk.Label(right, text="STEPS / DEPENDENCIES", style="Jarvis.TLabel").pack(anchor="w")
+        steps_editor = self._tk.Text(right, height=16, wrap="word", bg="#081827",
+                                     fg="#d8f3ff", insertbackground="#ffffff",
+                                     relief="flat", padx=9, pady=9)
+        steps_editor.pack(fill="both", expand=True, pady=(4, 10))
+        current: list[dict] = []
+
+        def load_selected(_event: Any = None) -> None:
+            selection = listing.curselection()
+            if not selection:
+                return
+            task = current[selection[0]]
+            objective.delete(0, "end")
+            objective.insert(0, task.get("goal", ""))
+            priority.set(task.get("priority", "normal"))
+            steps_editor.delete("1.0", "end")
+            for step in task.get("steps", []):
+                deps = step.get("depends_on", [])
+                suffix = f" | depends: {','.join(str(value) for value in deps)}" if deps else ""
+                steps_editor.insert("end", f"{step.get('description', '')}{suffix}\n")
+
+        def refresh(selected_id: str | None = None) -> None:
+            current.clear()
+            current.extend(pending_plan_review_snapshot(self.tools.task_store))
+            listing.delete(0, "end")
+            for task in current:
+                listing.insert("end", f"{task.get('goal', '未命名')}  [{task.get('id', '')}]")
+            if current:
+                index = next((i for i, task in enumerate(current) if task.get("id") == selected_id), 0)
+                listing.selection_set(index)
+                load_selected()
+            else:
+                objective.delete(0, "end")
+                priority.set("")
+                steps_editor.delete("1.0", "end")
+
+        def show_history() -> None:
+            selection = listing.curselection()
+            if not selection:
+                messagebox.showinfo("JARVIS", "请先选择一个计划。", parent=window)
+                return
+            task = current[selection[0]]
+            lines = [f"PLAN REVISION HISTORY  /  {task.get('goal', '')}"]
+            history = task.get("plan_revision_history", [])
+            if not history:
+                lines.append("暂无历史版本。")
+            for revision in reversed(history):
+                lines.extend(["", f"REVISION {revision.get('revision_id', 'unknown')}  {revision.get('at', '')}",
+                              f"GOAL  {revision.get('goal', '')}",
+                              f"PRIORITY  {revision.get('priority', 'normal')}"])
+                for step in revision.get("steps", []):
+                    deps = step.get("depends_on", [])
+                    suffix = f"  /  DEPENDS ON {', '.join(str(x) for x in deps)}" if deps else ""
+                    lines.append(f"{step.get('index', '?')}. {step.get('description', '')}{suffix}")
+            self._show_detail_window("JARVIS / PLAN REVISION HISTORY", "\n".join(lines))
+
+        def save_revision() -> None:
+            selection = listing.curselection()
+            if not selection:
+                messagebox.showinfo("JARVIS", "请先选择一个计划。", parent=window)
+                return
+            goal_text = objective.get().strip()
+            parsed_steps: list[str] = []
+            dependencies: dict[int, list[int]] = {}
+            for raw in steps_editor.get("1.0", "end").splitlines():
+                line = raw.strip()
+                if not line:
+                    continue
+                description, dep_values = line, []
+                if "| depends:" in line.lower():
+                    description, dep_text = line.rsplit("|", 1)
+                    if not dep_text.strip().lower().startswith("depends:"):
+                        messagebox.showwarning("JARVIS", f"依赖格式无效：{line}", parent=window)
+                        return
+                    try:
+                        dep_values = [int(value.strip()) for value in dep_text.split(":", 1)[1].split(",")
+                                      if value.strip()]
+                    except ValueError:
+                        messagebox.showwarning("JARVIS", f"依赖编号必须是整数：{line}", parent=window)
+                        return
+                description = description.strip()
+                if not description:
+                    messagebox.showwarning("JARVIS", "步骤描述不能为空。", parent=window)
+                    return
+                parsed_steps.append(description)
+                if dep_values:
+                    dependencies[len(parsed_steps)] = dep_values
+            if not goal_text or not parsed_steps:
+                messagebox.showwarning("JARVIS", "目标和至少一个步骤不能为空。", parent=window)
+                return
+            task = current[selection[0]]
+            if not messagebox.askyesno("确认修改计划",
+                    "确认保存这份计划修改？旧版本会保留在历史中。\n\n此操作只修改计划，不会执行任何步骤。",
+                    parent=window):
+                return
+            try:
+                revised = self.tools.task_store.revise_pending_task(
+                    task["id"], goal_text, parsed_steps, priority.get() or "normal",
+                    step_dependencies=dependencies,
+                )
+            except (ValueError, OSError) as exc:
+                messagebox.showerror("JARVIS", f"计划修改失败：{exc}", parent=window)
+                refresh(task["id"])
+                return
+            self._refresh_dashboard()
+            refresh(revised["id"])
+            messagebox.showinfo("JARVIS", "计划已保存，旧版本已归档。任务尚未执行。", parent=window)
+
+        listing.bind("<<ListboxSelect>>", load_selected)
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
+        actions.pack(fill="x", pady=(12, 0))
+        ttk.Button(actions, text="查看版本历史", command=show_history).pack(side="left")
+        ttk.Button(actions, text="重新读取", command=lambda: refresh()).pack(side="left", padx=8)
+        ttk.Button(actions, text="保存修改", style="Jarvis.TButton", command=save_revision).pack(side="right")
+        refresh()
 
     def _show_task_lifecycle(self) -> None:
         content = task_lifecycle_snapshot(self.tools.task_store)
