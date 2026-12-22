@@ -34,6 +34,10 @@ class ToolRegistry:
         return analyze_project()
 
     @staticmethod
+    def find_repair_experience(query: str) -> str:
+        return find_repair_experience(query)
+
+    @staticmethod
     def describe_workspace(_: str = "") -> str:
         return describe_workspace()
 
