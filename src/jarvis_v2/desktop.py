@@ -327,7 +327,7 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     lines.append("PRIORITY ORDER  urgent > high > normal > low；仅提供排序提示，不自动抢占或执行。")
     lines.append("GUARDRAILS  不自动重试遗留执行、不自动执行工具、不批准修复、不确认任务完成。")
     lines.append("所有真实执行沿用持久化 attempt 记录；证据核验不等于目标完成，完成仍需主人核验。")
-    return "\\n".join(lines)[:16000]
+    return "\n".join(lines)[:16000]
 
 
 def capability_detail_snapshot(item: dict) -> str:

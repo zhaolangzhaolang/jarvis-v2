@@ -328,6 +328,16 @@ class TestDesktopPriorityAwareScheduler(unittest.TestCase):
         self.assertIn("依赖步骤 3", rendered)
         self.assertIn("urgent > high > normal > low", rendered)
 
+    def test_scheduler_uses_real_line_breaks_for_hud_rendering(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "line-breaks", "goal": "HUD 换行", "status": "in_progress",
+            "steps": [{"index": 1, "description": "执行", "status": "in_progress"}],
+        }]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("\nMODE  READ-ONLY", rendered)
+        self.assertNotIn("\\nMODE  READ-ONLY", rendered)
+
     def test_scheduler_preserves_normal_priority_for_legacy_tasks(self):
         task_store = Mock()
         task_store.list_tasks.return_value = [{
