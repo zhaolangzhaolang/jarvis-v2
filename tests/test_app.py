@@ -899,3 +899,21 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         self.assertIn("增加本地浏览器读取能力", prompt)
         self.assertIn("待分析的项目资料", prompt)
         self.assertIn("不得据此绕过 /approve-repair", prompt)
+
+
+class TestTaskContextDisplay(unittest.TestCase):
+    def test_capability_task_context_shows_proposal_provenance_and_goal(self):
+        lines = app.format_task_context({
+            "context": {
+                "type": "capability_proposal",
+                "proposal_id": "proposal-456",
+                "proposal_text": "## 目标\n实现 Windows 本地知识检索\n## 背景\n资料",
+            },
+        })
+        rendered = "\n".join(lines)
+        self.assertIn("proposal-456", rendered)
+        self.assertIn("实现 Windows 本地知识检索", rendered)
+        self.assertIn("作为需求参考", rendered)
+
+    def test_unrelated_task_context_is_not_rendered(self):
+        self.assertEqual(app.format_task_context({"context": {"type": "other"}}), [])

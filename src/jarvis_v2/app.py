@@ -318,6 +318,23 @@ def format_task_step_context(step: dict) -> list[str]:
     return details
 
 
+def format_task_context(task: dict) -> list[str]:
+    """Show safe, concise provenance for persisted task context."""
+    context = task.get("context")
+    if not isinstance(context, dict) or context.get("type") != "capability_proposal":
+        return []
+    proposal_id = context.get("proposal_id")
+    proposal_text = context.get("proposal_text")
+    if not isinstance(proposal_text, str):
+        proposal_text = ""
+    goal_match = re.search(r"^## 目标\s*\n(.+)$", proposal_text, re.MULTILINE)
+    lines = [f"关联成长提案：{proposal_id or '未提供'}"]
+    if goal_match:
+        lines.append(f"提案目标：{goal_match.group(1).strip()[:500]}")
+    lines.append(f"已保存提案正文：{len(proposal_text)} 字符（执行时作为需求参考，不构成写入授权）")
+    return lines
+
+
 def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None) -> str:
     """Build a one-step execution prompt with persisted recovery context."""
     prompt = (
@@ -1031,6 +1048,8 @@ def main() -> None:
             try:
                 task = task_store.get(user_text[len("/task-show "):].strip())
                 print(f"JARVIS: {task['goal']} [{task['status']}]")
+                for context_line in format_task_context(task):
+                    print(f"  {context_line}")
                 for step in task["steps"]:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
                     if step.get("required_evidence"):
