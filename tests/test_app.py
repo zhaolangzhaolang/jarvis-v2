@@ -427,5 +427,48 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(20)
 
 
+class TestUpgradePlanMemoryContext(unittest.TestCase):
+    def test_upgrade_plan_includes_relevant_memory_in_analysis_and_prompt(self):
+        class FakeBrain:
+            is_configured = True
+            def reply(self, messages):
+                self.messages = messages
+                return "plan"
+        class FakeTools:
+            def call(self, name):
+                return "static analysis"
+        class FakeEvolution:
+            def plan(self, goal, analysis, plan_text):
+                self.analysis = analysis
+                self.plan_text = plan_text
+                return "saved-plan"
+        class FakeMemory:
+            def search_facts(self, goal, limit):
+                return [{"key": "project_goal", "content": "Finish Windows brain first", "category": "goal"}]
+            def related_facts(self, key, limit):
+                return [{"key": "windows_setup", "content": "Support Windows startup", "category": "experience"}]
+        brain, evolution = FakeBrain(), FakeEvolution()
+        result = app.create_upgrade_plan(brain, FakeTools(), evolution, "Improve Windows setup", memory=FakeMemory())
+        self.assertEqual(result, "saved-plan")
+        self.assertIn("project_goal", evolution.analysis)
+        self.assertIn("windows_setup", evolution.analysis)
+        self.assertIn("需结合当前代码验证", evolution.analysis)
+        self.assertIn("区分已确认事实与历史经验", evolution.plan_text)
+
+    def test_upgrade_plan_still_works_without_memory(self):
+        class FakeBrain:
+            is_configured = False
+        class FakeTools:
+            def call(self, name):
+                return "static analysis"
+        class FakeEvolution:
+            def plan(self, goal, analysis, plan_text):
+                self.analysis = analysis
+                return "saved-plan"
+        evolution = FakeEvolution()
+        result = app.create_upgrade_plan(FakeBrain(), FakeTools(), evolution, "Improve startup")
+        self.assertEqual(result, "saved-plan")
+        self.assertEqual(evolution.analysis, "static analysis")
+
 if __name__ == "__main__":
     unittest.main()
