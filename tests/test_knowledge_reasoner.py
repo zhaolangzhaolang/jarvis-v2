@@ -64,6 +64,41 @@ class KnowledgeReasonerTests(unittest.TestCase):
         self.assertIn("工程知识参考", context)
         self.assertIn("\n", context)
 
+
+    def test_exposes_fact_provenance_and_does_not_call_old_memory_current_truth(self):
+        self.memory.remember_fact("windows_policy", "Use Windows first", "preference")
+        result = self.reasoner.analyze("Windows")
+        fact = next(item for item in result["facts"] if item["key"] == "windows_policy")
+        self.assertEqual(fact["source_type"], "owner_long_term_memory")
+        self.assertEqual(fact["evidence_class"], "stored_fact_not_independently_verified")
+        self.assertIn(fact["freshness"], {"recent_or_within_180_days", "unknown"})
+        self.assertIn("不等于独立验证", result["interpretation"])
+
+    def test_experience_evidence_includes_status_time_and_tool_provenance(self):
+        identity = self.experiences.record_attempt(
+            task_id="task-1", attempt_id="attempt-a", goal="Windows deployment",
+            step="Install package", outcome="reported", verification_status="needs_review",
+            tool_events=[{"tool_name": "run_tests", "status": "success"}],
+        )
+        result = self.reasoner.analyze("Windows")
+        item = next(item for item in result["experiences"] if item["experience_id"] == identity)
+        self.assertEqual(item["source_type"], "task_execution_experience")
+        self.assertEqual(item["evidence_class"], "historical_outcome_unverified")
+        self.assertTrue(item["created_at"])
+        self.assertEqual(item["tool_events"][0]["tool"], "run_tests")
+
+    def test_verified_experience_is_only_historical_confirmation(self):
+        identity = self.experiences.record_attempt(
+            task_id="task-1", attempt_id="attempt-a", goal="Windows deployment",
+            step="Install package", outcome="reported", verification_status="evidence_verified",
+        )
+        self.experiences.confirm_attempt("attempt-a")
+        result = self.reasoner.analyze("Windows")
+        item = next(item for item in result["experiences"] if item["experience_id"] == identity)
+        self.assertEqual(item["status"], "verified")
+        self.assertIn("当次任务", item["confidence_basis"])
+        self.assertNotIn("当前事实", item["confidence_basis"])
+
     def test_invalid_query_and_limit_are_rejected(self):
         for query, limit in (("", 5), ("Windows", 0), ("Windows", True)):
             with self.assertRaises(ValueError):
