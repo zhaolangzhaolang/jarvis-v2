@@ -39,6 +39,19 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
         )
         self.assertEqual(result["decision"], "investigate_tool_failure")
 
+    def test_knowledge_conflicts_are_advisory_only(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "needs_review", "ready_for_owner_review": False, "issues": ["缺少证据"]},
+            None,
+            {"fact_conflicts": [{"keys": ["a", "b"]}], "experience_conflicts": [{"experience_ids": ["x", "y"]}]},
+        )
+        self.assertEqual(result["decision"], "gather_evidence")
+        self.assertFalse(result["may_advance"])
+        self.assertEqual(result["knowledge_advisory"]["status"], "review_signal")
+        self.assertEqual(result["knowledge_advisory"]["fact_conflict_count"], 1)
+        self.assertEqual(result["knowledge_advisory"]["experience_conflict_count"], 1)
+
     def test_capability_gap_is_reported_without_retry(self):
         result = self.planner.review(
             self.task, self.step,
