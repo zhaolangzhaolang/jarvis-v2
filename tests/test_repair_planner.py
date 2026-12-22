@@ -184,6 +184,26 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertFalse(any(step.get("path") == "../outside.py" for step in plan["steps"]))
 
 
+    def test_test_identity_requires_a_test_module_under_tests_directory(self) -> None:
+        for invalid_path in (
+            "src/test_sample.py",
+            "tests/sample.py",
+            "tests/subpackage/helper.py",
+            "test_sample.py",
+        ):
+            with self.subTest(path=invalid_path):
+                report = {"status": "failed", "test_file": invalid_path}
+                plan = json.loads(build_repair_plan(json.dumps(report)))
+                self.assertIsNone(plan["test_identity"]["file"])
+                self.assertFalse(any(
+                    step.get("action") == "inspect" and step.get("path") == invalid_path
+                    for step in plan["steps"]
+                ))
+
+        report = {"status": "failed", "test_file": "tests/subpackage/test_sample.py"}
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertEqual(plan["test_identity"]["file"], "tests/subpackage/test_sample.py")
+
     def test_rejects_noncanonical_and_windows_drive_paths(self) -> None:
         report = {
             "status": "failed",
