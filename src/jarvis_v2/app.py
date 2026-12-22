@@ -123,7 +123,7 @@ def ask_jarvis(
     propagate model failures so the persisted attempt is correctly marked failed.
     """
     memory.add("user", user_text)
-    messages = [{"role": "system", "content": SYSTEM}, *memory.recent(20)]
+    messages = [{"role": "system", "content": SYSTEM}, *memory.recent_context(max_messages=20, max_chars=12000)]
     try:
         for _ in range(4):
             response = brain.complete(messages, tools.model_tool_specs())
