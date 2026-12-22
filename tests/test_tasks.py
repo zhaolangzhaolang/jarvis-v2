@@ -506,5 +506,53 @@ class TaskStoreTests(unittest.TestCase):
             },
         )
 
+
+    def test_tool_result_evidence_is_persisted_with_allowlisted_fields(self):
+        task = self.store.create("保存可核验结果", ["运行测试"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "测试工具已返回",
+            tool_events=[{
+                "tool_name": "run_tests",
+                "status": "success",
+                "result_length": 300,
+                "result_evidence": {
+                    "kind": "test_report",
+                    "result_status": "passed",
+                    "target": "all",
+                    "exit_code": 0,
+                    "duration_seconds": 3.2,
+                    "output_tail": "must not be persisted",
+                    "secret": "must not be persisted",
+                },
+            }],
+        )
+        event = saved["steps"][0]["execution_attempts"][-1]["tool_events"][0]
+        self.assertEqual(event["result_evidence"], {
+            "kind": "test_report",
+            "result_status": "passed",
+            "target": "all",
+            "exit_code": 0,
+            "duration_seconds": 3.2,
+        })
+        self.assertNotIn("must not be persisted", str(event))
+        self.assertNotIn("secret", str(event))
+
+    def test_tool_result_evidence_rejects_invalid_digest(self):
+        task = self.store.create("拒绝无效证据", ["检查文件"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        with self.assertRaisesRegex(ValueError, "必须是 SHA-256"):
+            self.store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "检查返回",
+                tool_events=[{
+                    "tool_name": "inspect_file",
+                    "status": "success",
+                    "result_length": 10,
+                    "result_evidence": {"kind": "file_inspection", "sha256": "not-a-hash"},
+                }],
+            )
+
 if __name__ == "__main__":
     unittest.main()
