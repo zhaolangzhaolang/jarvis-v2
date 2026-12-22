@@ -507,6 +507,44 @@ class TestUpgradePlanMemoryContext(unittest.TestCase):
         self.assertEqual(evolution.analysis, "static analysis")
 
 
+class TestTaskShowEvidenceStatus(unittest.TestCase):
+    def test_task_show_displays_requirements_and_missing_evidence(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        task_store.get.return_value = {
+            "id": "task123",
+            "goal": "完成 Windows 大脑",
+            "status": "in_progress",
+            "steps": [{
+                "index": 1,
+                "description": "实现并验证任务证据",
+                "status": "in_progress",
+                "required_evidence": ["test_report", "file_write"],
+                "execution_attempts": [],
+            }],
+        }
+        with patch.object(app, "Brain") as brain_cls, \\
+             patch.object(app, "Memory"), \\
+             patch.object(app, "TaskStore", return_value=task_store), \\
+             patch.object(app, "ToolRegistry"), \\
+             patch.object(app, "Evolution"), \\
+             patch("builtins.input", side_effect=[
+                 "/task-show task123", EOFError,
+             ]), \\
+             redirect_stdout(output):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("必需证据：test_report、file_write", rendered)
+        self.assertIn("证据不足，需要复核", rendered)
+        self.assertIn("test_report", rendered)
+        self.assertIn("file_write", rendered)
+
+
 class TestTaskEvidenceRequirementCommand(unittest.TestCase):
     def test_task_require_command_persists_selected_evidence_types(self):
         output = io.StringIO()
