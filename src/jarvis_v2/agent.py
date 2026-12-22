@@ -1,0 +1,74 @@
+"""Single-step agent orchestration over JARVIS's existing task and tool systems."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+
+class AgentOrchestrator:
+    """Coordinate plan selection, execution, observation, and persistence.
+
+    This class deliberately does not decide that a goal is complete. It runs
+    at most one saved step, records the model/tool report, and leaves evidence
+    verification and owner confirmation to the existing task workflow.
+    """
+
+    def __init__(self, task_store: Any) -> None:
+        self.task_store = task_store
+
+    def run_one_step(
+        self,
+        task_id: str,
+        *,
+        prepare_step: Callable[[Any, str], dict],
+        build_prompt: Callable[[dict, dict], str],
+        execute: Callable[[str, list[dict]], str],
+    ) -> dict:
+        """Run one eligible step and return a structured observation.
+
+        Non-ready preparation states are returned unchanged. A started attempt
+        is always closed as reported or failed; it is never auto-retried.
+        """
+        prepared = prepare_step(self.task_store, task_id)
+        state = prepared.get("status")
+        if state != "ready":
+            return prepared
+
+        task = prepared["task"]
+        step = prepared["step"]
+        prompt = build_prompt(task, step)
+        attempt = self.task_store.start_step_attempt(task_id, step["index"])
+        tool_events: list[dict] = []
+        try:
+            result = execute(prompt, tool_events)
+            self.task_store.record_step_result(task_id, step["index"], result)
+            updated_task = self.task_store.finish_step_attempt(
+                task_id,
+                step["index"],
+                attempt["id"],
+                "reported",
+                result,
+                tool_events=tool_events,
+            )
+        except Exception as exc:
+            self.task_store.finish_step_attempt(
+                task_id,
+                step["index"],
+                attempt["id"],
+                "failed",
+                f"{type(exc).__name__}: {exc}",
+                tool_events=tool_events,
+            )
+            raise
+
+        updated_step = next(
+            item for item in updated_task["steps"]
+            if item["index"] == step["index"]
+        )
+        return {
+            "status": "reported",
+            "task": updated_task,
+            "step": updated_step,
+            "attempt": updated_step["execution_attempts"][-1],
+            "result": result,
+        }
