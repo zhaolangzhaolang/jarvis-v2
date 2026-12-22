@@ -1,7 +1,5 @@
-""""Evidence-aware next-action planning without auto-completing task steps."""
+"""Evidence-aware next-action planning without auto-completing task steps."""
 from __future__ import annotations
-
-from typing import Any
 
 
 class DynamicExecutionPlanner:
@@ -88,4 +86,3 @@ class DynamicExecutionPlanner:
                 if next_step else None
             ),
         }
-"
