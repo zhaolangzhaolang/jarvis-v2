@@ -250,9 +250,12 @@ def find_repair_patterns(query: str, limit: int = 10) -> str:
                 "fingerprint": item.get("fingerprint"),
                 **item["verified_solution"],
             })
-        if not item.get("verified_solution"):
-            pattern["lesson"] = "该故障记录没有当前有效的已验证修复方案；先检查源码并复现，不得猜测或套用修复步骤。"
-        elif not pattern["lesson"]:
-            pattern["lesson"] = "历史方案仅在其原目标上通过过复测；应用前必须核对当前源码、适用条件并重新运行目标测试。"
+    for pattern in patterns.values():
+        if pattern["open_occurrences"]:
+            pattern["lesson"] = "匹配历史中仍有未验证或未解决的故障记录；已验证方案只适用于各自原目标，必须检查当前源码并重新测试。"
+        elif pattern["verified_solutions"]:
+            pattern["lesson"] = "匹配到的历史故障均有验证记录；历史方案仍只对原目标有效，应用前必须检查当前源码并重新测试。"
+        else:
+            pattern["lesson"] = "没有可复用的已验证修复方案；先检查源码并复现，不得猜测或套用修复步骤。"
     result = sorted(patterns.values(), key=lambda x: x["occurrences"], reverse=True)
     return json.dumps(result[:max(1, min(limit, 50))], ensure_ascii=False, indent=2)
