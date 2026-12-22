@@ -507,6 +507,29 @@ class TestUpgradePlanMemoryContext(unittest.TestCase):
         self.assertEqual(evolution.analysis, "static analysis")
 
 
+class TestKnowledgeAdvisoryFormatting(unittest.TestCase):
+    def test_formats_only_present_review_signals_and_preserves_advisory_boundary(self):
+        lines = app.format_knowledge_advisory({
+            "status": "review_signal",
+            "fact_conflict_count": 1,
+            "experience_conflict_count": 0,
+            "aged_fact_count": 2,
+            "stale_experience_count": 0,
+            "unverified_experience_count": 1,
+            "message": "请核对原始记录和当前环境。",
+        })
+        rendered = "\\n".join(lines)
+        self.assertIn("记忆冲突 1 条", rendered)
+        self.assertIn("超过 180 天的记忆 2 条", rendered)
+        self.assertIn("未确认经验 1 条", rendered)
+        self.assertNotIn("经验结果分歧", rendered)
+        self.assertIn("不改变任务状态", rendered)
+
+    def test_omits_advisory_when_no_review_signal_exists(self):
+        self.assertEqual(app.format_knowledge_advisory(None), [])
+        self.assertEqual(app.format_knowledge_advisory({"status": "clear"}), [])
+
+
 class TestTaskShowEvidenceStatus(unittest.TestCase):
     def test_task_show_displays_requirements_and_missing_evidence(self):
         output = io.StringIO()
