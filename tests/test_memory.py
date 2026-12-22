@@ -404,6 +404,49 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(reopened.get_fact("project_goal")["content"], "Finish Windows brain")
             self.assertEqual(reopened.get_fact("windows_first")["content"], "Windows is primary")
 
+    def test_revoked_facts_are_hidden_from_retrieval_and_can_be_restored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("windows_goal", "Build the Windows Jarvis brain", "goal")
+            memory.remember_fact("other_goal", "Build a different capability", "goal")
+
+            revoked = memory.revoke_fact("windows_goal", "This goal is no longer current")
+            self.assertEqual(revoked["status"], "revoked")
+            self.assertIsNone(memory.get_fact("windows_goal"))
+            self.assertEqual(memory.search_facts("Windows"), [])
+            self.assertNotIn("windows_goal", {item["key"] for item in memory.list_facts()})
+            self.assertEqual(memory.list_revoked_facts()[0]["reason"], "This goal is no longer current")
+
+            reopened = Memory(database)
+            self.assertIsNone(reopened.get_fact("windows_goal"))
+            events = reopened.fact_lifecycle_history("windows_goal")
+            self.assertEqual(events[0]["action"], "revoked")
+            self.assertEqual(events[0]["reason"], "This goal is no longer current")
+
+            restored = reopened.restore_fact("windows_goal")
+            self.assertEqual(restored["status"], "restored")
+            self.assertEqual(
+                reopened.get_fact("windows_goal")["content"],
+                "Build the Windows Jarvis brain",
+            )
+            self.assertEqual(
+                [item["action"] for item in reopened.fact_lifecycle_history("windows_goal")],
+                ["restored", "revoked"],
+            )
+
+    def test_revoking_unknown_or_already_revoked_fact_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            with self.assertRaises(ValueError):
+                memory.revoke_fact("missing", "not needed")
+            memory.remember_fact("valid", "A saved fact")
+            memory.revoke_fact("valid", "obsolete")
+            with self.assertRaises(ValueError):
+                memory.revoke_fact("valid", "duplicate revoke")
+            with self.assertRaises(ValueError):
+                memory.restore_fact("missing")
+
     def test_fact_approval_history_persists_created_updated_and_stale_outcomes(self):
         with tempfile.TemporaryDirectory() as directory:
             database = str(Path(directory) / "memory.sqlite3")
