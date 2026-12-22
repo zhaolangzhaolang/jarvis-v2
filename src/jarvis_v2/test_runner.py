@@ -15,7 +15,7 @@ MAX_SOURCE_CONTEXT_CHARS = 8_000
 _TARGET_RE = re.compile(r"test_[A-Za-z0-9_]+\.py\Z")
 _FAILURE_RE = re.compile(r"^(?:FAIL|ERROR): (.+)$", re.MULTILINE)
 _FRAME_RE = re.compile(r'^  File "([^"]+)", line (\d+), in ([^\n]+)', re.MULTILINE)
-_PROGRESS_RE = re.compile(r"^(test_[A-Za-z0-9_]+(?: \([^\n]+\))? \.\.\.)$", re.MULTILINE)
+_TEST_MARKER_RE = re.compile(r"^(test_[A-Za-z0-9_]+(?: \([^\n]+\))? \.\.\.)(?:\s+(ok|FAIL|ERROR|skipped(?: \([^\n]*\))?))?\s*$", re.MULTILINE)
 
 
 def _source_context(root: Path, frames: list[tuple[str, str, str]]) -> str:
@@ -85,9 +85,10 @@ def diagnose_test_output(output: str, status: str, root: Path | None = None) -> 
             if excerpts:
                 hints.append("相关源码片段（只读，行号为实际文件行号）：\n" + excerpts)
     if status == "timeout":
-        progress = _PROGRESS_RE.findall(output)
+        markers = _TEST_MARKER_RE.findall(output)
+    progress = [marker for marker, _result in markers]
         if progress:
-            hints.append("超时前最后可见测试进度：" + progress[-1])
+            hints.append("超时前最后可见测试标记（不代表已完成）：" + progress[-1])
         else:
             hints.append("输出中未捕获到具体测试名；请检查最后输出并复现该测试")
     if status == "failed" and not failures and not frames:
@@ -120,7 +121,7 @@ def build_test_failure_report(output: str, status: str, target: str,
             continue
         source_locations.append({"path": relative, "line": line_number, "function": function})
 
-    progress = _PROGRESS_RE.findall(output)
+    progress = _TEST_MARKER_RE.findall(output)
     exception_lines = re.findall(
         r"^(?:[A-Za-z_][\\w.]*?(?:Error|Exception)|AssertionError)(?::.*)?$",
         output, re.MULTILINE,
@@ -152,8 +153,14 @@ def build_test_failure_report(output: str, status: str, target: str,
     if status == "timeout":
         evidence.append({"type": "timeout_threshold_seconds", "value": TEST_TIMEOUT_SECONDS})
 
+    last_marker = markers[-1] if markers else None
+    last_visible_test = last_marker[0] if last_marker else None
+    last_visible_test_state = (
+        "completed" if last_marker and last_marker[1] else
+        ("running_or_output_truncated" if last_marker else None)
+    )
     if status == "timeout":
-        next_steps = ["根据最后可见进度定位当前测试", "单独运行该测试并观察是否重复卡住", "检查该测试的等待、循环和外部资源依赖"]
+        next_steps = ["将最后可见测试标记视为疑似位置而非已完成结果", "单独运行该测试文件或进一步缩小到该测试方法", "检查该测试的等待、循环和外部资源依赖"]
     elif status == "failed":
         next_steps = ["检查失败测试和工作区源码位置", "读取相关源码与测试断言以验证候选原因", "修复后重跑对应单个测试，再运行全部测试"]
     elif status == "passed":
@@ -167,6 +174,8 @@ def build_test_failure_report(output: str, status: str, target: str,
         "timeout_seconds": TEST_TIMEOUT_SECONDS, "exit_code": exit_code,
         "failed_tests": failures, "source_locations": source_locations,
         "last_progress": progress[-1] if progress else None,
+        "last_visible_test": last_visible_test,
+        "last_visible_test_state": last_visible_test_state,
         "error_summary": error_summary or None,
         "possible_causes": possible_causes, "evidence": evidence,
         "source_context": _source_context(root, frames) if root is not None else "",
