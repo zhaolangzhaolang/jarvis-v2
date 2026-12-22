@@ -182,13 +182,27 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
         haystack = " ".join([observed.get("target", ""), observed.get("error_summary", ""),
                              *observed.get("failed_test_ids", [])]).casefold()
         if not terms or any(term in haystack for term in terms):
-            lifecycle = [x.get("event") for x in items if x.get("event") in {"issue_observed", "issue_resolved"}]
-            resolved = bool(lifecycle and lifecycle[-1] == "issue_resolved")
-            matches.append({"fingerprint": fingerprint[:12], "occurrences": sum(x.get("event") == "issue_observed" for x in items),
-                            "status": "resolved" if resolved else "unverified/open",
-                            "target": observed.get("target"), "error_summary": observed.get("error_summary"),
-                            "failed_test_ids": observed.get("failed_test_ids", []),
-                            "steps": [{"event": x.get("event"), "path": x.get("path")} for x in items
-                                      if x.get("event") in {"file_inspected", "file_written"}]})
+            issue_indexes = [i for i, x in enumerate(items) if x.get("event") == "issue_observed"]
+            latest_issue_index = issue_indexes[-1] if issue_indexes else 0
+            latest_issue = items[latest_issue_index] if items else observed
+            latest_lifecycle = [x for x in items[latest_issue_index:] if x.get("event") in {"issue_observed", "issue_resolved"}]
+            resolved_event = next((x for x in reversed(latest_lifecycle) if x.get("event") == "issue_resolved"), None)
+            resolved = resolved_event is not None and latest_lifecycle[-1].get("event") == "issue_resolved"
+            repair_steps = [{"event": x.get("event"), "path": x.get("path"),
+                             "previous_sha256": x.get("previous_sha256"), "new_sha256": x.get("new_sha256")}
+                            for x in items[latest_issue_index:] if x.get("event") in {"file_inspected", "file_written"}]
+            match = {"fingerprint": fingerprint[:12], "occurrences": len(issue_indexes),
+                     "status": "resolved" if resolved else "unverified/open",
+                     "target": latest_issue.get("target"), "error_summary": latest_issue.get("error_summary"),
+                     "failed_test_ids": latest_issue.get("failed_test_ids", []), "steps": repair_steps}
+            if resolved:
+                match["verified_solution"] = {
+                    "steps": repair_steps,
+                    "verification": {"status": resolved_event.get("status"),
+                                     "target": resolved_event.get("target"),
+                                     "exit_code": resolved_event.get("exit_code")},
+                    "note": "仅代表该历史目标在当时的复测通过；应用到当前问题前必须重新检查代码并运行当前测试。"
+                }
+            matches.append(match)
     matches.sort(key=lambda x: x["occurrences"], reverse=True)
     return json.dumps(matches[:max(1, min(limit, 50))], ensure_ascii=False, indent=2) if matches else "没有找到匹配的历史修复经验。"
