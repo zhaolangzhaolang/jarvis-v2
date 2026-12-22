@@ -312,6 +312,26 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.prepare_fact_update("missing", "new value")
 
+    def test_fact_review_decisions_hide_handled_candidates_and_persist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Finish Windows", category="goal")
+            memory.remember_fact("project_goal_old", "Start mobile", category="goal")
+            candidate = memory.fact_review()[0]
+            decision = memory.record_fact_review_decision(candidate["candidate_id"], "keep", "两条都保留")
+            self.assertEqual(decision["status"], "keep")
+            self.assertEqual(memory.fact_review(), [])
+            self.assertEqual(memory.fact_review_decisions()[0]["note"], "两条都保留")
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Finish Windows")
+
+    def test_fact_review_decision_rejects_invalid_id_and_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            with self.assertRaises(ValueError):
+                memory.record_fact_review_decision("000000000000", "ignore")
+            with self.assertRaises(ValueError):
+                memory.record_fact_review_decision("000000000000", "delete")
+
     def test_fact_review_validates_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
