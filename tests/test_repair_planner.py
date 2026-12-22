@@ -149,6 +149,27 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertEqual(plan["timeout_seconds"], 300)
         self.assertIn("timeout", " ".join(plan["guardrails"]))
 
+    def test_plan_preserves_timeout_progress_and_runner_metadata(self) -> None:
+        report = {
+            "status": "timeout",
+            "target": "all",
+            "timeout_seconds": 300,
+            "last_progress": "test_slow.Slow.test_wait ...",
+            "last_visible_test": "test_slow.Slow.test_wait",
+            "last_visible_test_state": "running_or_output_truncated",
+            "duration_seconds": 300.0,
+            "exit_code": None,
+            "next_steps": ["单独运行慢测试", "检查等待和循环"],
+        }
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertEqual(plan["timeout_seconds"], 300)
+        self.assertEqual(plan["last_progress"], report["last_progress"])
+        self.assertEqual(plan["last_visible_test"], report["last_visible_test"])
+        self.assertEqual(plan["last_visible_test_state"], "running_or_output_truncated")
+        self.assertEqual(plan["duration_seconds"], 300.0)
+        self.assertIsNone(plan["exit_code"])
+        self.assertEqual(plan["runner_next_steps"], report["next_steps"])
+
     def test_passed_report_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "只接受"):
             build_repair_plan(json.dumps({"status": "passed"}))
