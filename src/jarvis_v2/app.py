@@ -15,6 +15,7 @@ from .repair_execution import execute_approved_repair
 from .tasks import TaskStore
 from .execution_verifier import verify_execution_evidence
 from .agent import AgentOrchestrator
+from .capability_planner import CapabilityPlanner
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -294,6 +295,9 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             "不能用模型自述、计划文本或工具调用次数替代证据。"
             "如果当前工具无法产生某项证据，应明确报告缺口，不得伪造或降低要求。"
         )
+    capability_context = step.get("capability_plan_context")
+    if capability_context:
+        prompt += "\n\n" + capability_context
     recovery = format_task_step_context(step)
     if recovery:
         prompt += "\n\n此前执行记录（仅作恢复线索，不能视为当前完成证据）：\n"
@@ -402,7 +406,7 @@ def main() -> None:
         return
     task_store = TaskStore()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
-    agent = AgentOrchestrator(task_store)
+    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools))
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
