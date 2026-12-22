@@ -844,12 +844,17 @@ def main() -> None:
                             brain, memory, tools, prompt, raise_model_errors=True,
                             tool_events=events,
                         ),
+                        verify_evidence=verify_execution_evidence,
                     )
                     result = outcome["result"]
                     finished_attempt = outcome["attempt"]
                     print("JARVIS:", result)
                     print("JARVIS:", format_tool_call_assessment(finished_attempt))
-                    print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress，需依据实际证据确认完成或阻塞。")
+                    verification = outcome["verification"]
+                    print(f"JARVIS: 执行证据核验：{verification['status']}。")
+                    for issue in verification["issues"]:
+                        print(f"JARVIS: 核验提示：{issue}")
+                    print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress。证据核验不会自动确认目标完成，仍需主人复核并使用 /task-confirm。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
             continue
