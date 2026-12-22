@@ -43,8 +43,9 @@ class BrainTests(unittest.TestCase):
             "choices": [{"message": {"content": "你好，主人。"}}]
         }).encode()
         response = io.BytesIO(body)
-        with patch("urllib.request.urlopen", return_value=response) as urlopen:
-            answer = brain.reply([{"role": "user", "content": "你好"}])
+        with patch.dict(os.environ, {"JARVIS_MODEL_API_KEY": "test-secret"}):
+            with patch("urllib.request.urlopen", return_value=response) as urlopen:
+                answer = brain.reply([{"role": "user", "content": "你好"}])
         request = urlopen.call_args.args[0]
         payload = json.loads(request.data.decode())
         self.assertEqual(answer, "你好，主人。")
