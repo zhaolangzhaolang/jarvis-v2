@@ -88,7 +88,7 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertIn("不得作为已验证方案", context)
 
     def test_agent_retrieves_prior_experience_and_records_current_attempt(self):
-        self.record()
+        prior_experience_id = self.record()
         task_store = Mock()
         task_store.start_step_attempt.return_value = {"id": "attempt-2"}
         task_store.finish_step_attempt.return_value = {
@@ -111,7 +111,7 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertIn("[unverified]", prompt_step["experience_context"])
         self.assertIn("ID=", prompt_step["experience_context"])
         self.assertTrue(result["experience_id"])
-        self.assertEqual(result["related_experience_ids"], [self.store.search("Windows", 5)[0]["experience_id"]])
+        self.assertEqual(result["related_experience_ids"], [prior_experience_id])
         current = next(x for x in self.store.list_recent() if x["experience_id"] == result["experience_id"])
         self.assertEqual(current["related_experience_ids"], result["related_experience_ids"])
         self.assertEqual(len(self.store.search("Windows", 5)), 2)
