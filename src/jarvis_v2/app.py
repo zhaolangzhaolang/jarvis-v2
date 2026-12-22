@@ -6,6 +6,7 @@ from .brain import Brain
 from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
+from .repair_log import read_repair_history
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -80,7 +81,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repairs [条数]  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -89,6 +90,14 @@ def main() -> None:
             continue
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
+            continue
+        if user_text == "/repairs" or user_text.startswith("/repairs "):
+            raw_limit = user_text[8:].strip() if user_text.startswith("/repairs ") else "20"
+            try:
+                print("JARVIS: 最近修复记录（仅包含文件哈希、备份位置和测试摘要）：")
+                print(read_repair_history(int(raw_limit)))
+            except (ValueError, OSError) as exc:
+                print(f"修复记录读取失败：{exc}")
             continue
         if user_text == "/test" or user_text.startswith("/test "):
             target = user_text[6:].strip() if user_text.startswith("/test ") else "all"
