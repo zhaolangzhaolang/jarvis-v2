@@ -77,6 +77,29 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(build_prompt.call_args.args[1]["capability_plan_context"], "优先考虑 run_tests")
         self.assertEqual(execute.call_args.args[2], {"status": "routed"})
 
+    def test_dynamic_planner_receives_execution_evidence_and_returns_next_action(self):
+        dynamic = Mock()
+        dynamic.review.return_value = {
+            "decision": "owner_review",
+            "recommended_action": "主人复核后继续",
+            "reason": "证据已核验",
+            "may_advance": False,
+            "next_step_after_owner_confirmation": {"index": 2, "description": "下一步"},
+        }
+        agent = AgentOrchestrator(self.store, dynamic_planner=dynamic)
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+        verification = {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []}
+        result = agent.run_one_step(
+            "task123", prepare_step=Mock(return_value=prepared),
+            build_prompt=Mock(return_value="prompt"),
+            execute=Mock(return_value="done"),
+            verify_evidence=Mock(return_value=verification),
+        )
+        dynamic.review.assert_called_once()
+        self.assertEqual(dynamic.review.call_args.args[2], verification)
+        self.assertEqual(result["execution_review"]["decision"], "owner_review")
+        self.assertFalse(result["execution_review"]["may_advance"])
+
     def test_execution_failure_is_persisted_and_not_retried(self):
         prepare = Mock(return_value={"status": "ready", "task": self.task, "step": self.step})
         execute = Mock(side_effect=RuntimeError("model unavailable"))
