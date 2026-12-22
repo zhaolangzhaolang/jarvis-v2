@@ -428,6 +428,42 @@ class TestStartupGuidance(unittest.TestCase):
 
 
 class TestUpgradePlanMemoryContext(unittest.TestCase):
+    def test_upgrade_plan_includes_verified_repair_experience(self):
+        class FakeBrain:
+            is_configured = False
+        class FakeTools:
+            def call(self, name):
+                return "static analysis"
+        class FakeEvolution:
+            def plan(self, goal, analysis, plan_text):
+                self.analysis = analysis
+                return "saved-plan"
+        history = '[{"latest_status":"resolved","verified_solutions":[{"verification":{"status":"verified"}}]}]'
+        with patch.object(app, "find_repair_patterns", return_value=history) as search:
+            evolution = FakeEvolution()
+            result = app.create_upgrade_plan(FakeBrain(), FakeTools(), evolution, "Improve Windows startup")
+        self.assertEqual(result, "saved-plan")
+        self.assertIn("历史修复经验", evolution.analysis)
+        self.assertIn('"latest_status": "resolved"', evolution.analysis)
+        search.assert_called_once_with("Improve Windows startup", limit=5)
+
+    def test_upgrade_plan_ignores_empty_repair_experience(self):
+        class FakeBrain:
+            is_configured = False
+        class FakeTools:
+            def call(self, name):
+                return "static analysis"
+        class FakeEvolution:
+            def plan(self, goal, analysis, plan_text):
+                self.analysis = analysis
+                return "saved-plan"
+        with patch.object(app, "find_repair_patterns", return_value="没有找到匹配的历史修复经验。"):
+            evolution = FakeEvolution()
+            app.create_upgrade_plan(FakeBrain(), FakeTools(), evolution, "Improve startup")
+        self.assertEqual(evolution.analysis, "static analysis")
+
+
+class TestUpgradePlanMemoryContext(unittest.TestCase):
     def test_upgrade_plan_includes_relevant_memory_in_analysis_and_prompt(self):
         class FakeBrain:
             is_configured = True
