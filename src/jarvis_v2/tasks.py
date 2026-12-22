@@ -1,0 +1,121 @@
+"""Persistent, local task plans with resumable step status."""
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+STATUSES = {"pending", "in_progress", "completed", "blocked"}
+
+
+class TaskStore:
+    """Store lightweight task plans in the user's JARVIS_HOME directory."""
+
+    def __init__(self, home: str | Path | None = None) -> None:
+        root = Path(home or os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+        self.path = root / "tasks.json"
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def _read(self) -> list[dict]:
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"无法读取任务存储：{exc}") from exc
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            raise RuntimeError("任务存储格式无效；未覆盖原文件")
+        return data
+
+    def _write(self, tasks: list[dict]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix="tasks-", suffix=".tmp", dir=self.path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(tasks, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+        except OSError:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+
+    def create(self, goal: str, steps: list[str]) -> dict:
+        goal = goal.strip() if isinstance(goal, str) else ""
+        if not goal:
+            raise ValueError("任务目标不能为空")
+        if not isinstance(steps, list) or not steps or any(
+            not isinstance(step, str) or not step.strip() for step in steps
+        ):
+            raise ValueError("任务步骤必须是非空字符串列表")
+        if len(steps) > 50:
+            raise ValueError("单个任务最多包含 50 个步骤")
+        tasks = self._read()
+        task = {
+            "id": uuid.uuid4().hex[:12],
+            "goal": goal,
+            "status": "pending",
+            "created_at": self._now(),
+            "updated_at": self._now(),
+            "steps": [
+                {"index": index, "description": step.strip(), "status": "pending"}
+                for index, step in enumerate(steps, 1)
+            ],
+        }
+        tasks.append(task)
+        self._write(tasks)
+        return task
+
+    def list_tasks(self, limit: int = 20) -> list[dict]:
+        if not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("任务数量必须在 1 到 100 之间")
+        return self._read()[-limit:][::-1]
+
+    def get(self, task_id: str) -> dict:
+        for task in self._read():
+            if task["id"] == task_id:
+                return task
+        raise ValueError("没有找到该任务")
+
+    def update_step(self, task_id: str, step_index: int, status: str) -> dict:
+        if status not in STATUSES:
+            raise ValueError("状态仅允许 pending、in_progress、completed、blocked")
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task["steps"] if item["index"] == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            step["status"] = status
+            task["updated_at"] = self._now()
+            statuses = [item["status"] for item in task["steps"]]
+            if all(value == "completed" for value in statuses):
+                task["status"] = "completed"
+            elif "blocked" in statuses:
+                task["status"] = "blocked"
+            elif "in_progress" in statuses or "completed" in statuses:
+                task["status"] = "in_progress"
+            else:
+                task["status"] = "pending"
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
+    def resume(self, task_id: str) -> dict:
+        task = self.get(task_id)
+        task["next_step"] = next(
+            (step for step in task["steps"] if step["status"] != "completed"), None
+        )
+        return task
