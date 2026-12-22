@@ -13,7 +13,7 @@ class WorkspaceTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / "src").mkdir()
-        (self.root / "src" / "sample.py").write_text("JARVIS workspace test\\n", encoding="utf-8")
+        (self.root / "src" / "sample.py").write_text("JARVIS workspace test\n", encoding="utf-8")
         self.env = patch.dict(os.environ, {"JARVIS_WORKSPACE": str(self.root)})
         self.env.start()
 
@@ -36,14 +36,15 @@ class WorkspaceTests(unittest.TestCase):
         result = inspect_workspace_file("src/sample.py")
         self.assertIn(hashlib.sha256(content).hexdigest(), result)
         self.assertIn("JARVIS workspace test", result)
+
     def test_write_requires_matching_hash_and_creates_backup(self) -> None:
         target = self.root / "src" / "sample.py"
         original = target.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
         with patch.dict(os.environ, {"JARVIS_HOME": str(self.root / ".jarvis-home")}):
-            result = write_workspace_file("src/sample.py", "updated content\\n", digest)
+            result = write_workspace_file("src/sample.py", "updated content\n", digest)
             self.assertIn("备份：", result)
-            self.assertEqual(target.read_text(encoding="utf-8"), "updated content\\n")
+            self.assertEqual(target.read_text(encoding="utf-8"), "updated content\n")
             backups = list((self.root / ".jarvis-home" / "backups").rglob("sample.py"))
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].read_bytes(), original)
