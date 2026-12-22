@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -137,6 +137,17 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text == "/fact-stats":
+            try:
+                stats = memory.fact_stats()
+                print("JARVIS: 长期事实统计（只读）：")
+                print(f"  当前事实总数：{stats['total']}")
+                for category in ("goal", "preference", "experience", "person", "other"):
+                    print(f"  {category}: {stats[category]}")
+                print(f"  已归档历史版本：{stats['history_total']}")
+            except (OSError, sqlite3.Error) as exc:
+                print(f"长期事实统计失败：{exc}")
             continue
         if user_text.startswith("/fact-search "):
             query = user_text[len("/fact-search "):].strip()
