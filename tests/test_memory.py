@@ -404,6 +404,51 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(reopened.get_fact("project_goal")["content"], "Finish Windows brain")
             self.assertEqual(reopened.get_fact("windows_first")["content"], "Windows is primary")
 
+    def test_stale_fact_review_uses_owner_review_timestamp_without_changing_fact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("old_policy", "Use the previous deployment process", "preference")
+            with memory._connection() as db:
+                db.execute(
+                    "UPDATE facts SET updated_at = '2020-01-01 00:00:00' WHERE key = ?",
+                    ("old_policy",),
+                )
+
+            stale = memory.stale_facts(days=180)
+            self.assertEqual([item["key"] for item in stale], ["old_policy"])
+            original = memory.get_fact("old_policy")
+            self.assertEqual(original["review_status"], "unreviewed")
+
+            reviewed = memory.review_fact_freshness(
+                "old_policy", "verified_current", "Owner rechecked this policy"
+            )
+            self.assertEqual(reviewed["status"], "verified_current")
+            self.assertEqual(memory.stale_facts(days=180), [])
+            current = memory.get_fact("old_policy")
+            self.assertEqual(current["content"], original["content"])
+            self.assertEqual(current["updated_at"], original["updated_at"])
+            self.assertEqual(current["review_status"], "verified_current")
+            self.assertTrue(current["reviewed_at"])
+
+            reopened = Memory(database)
+            self.assertEqual(reopened.stale_facts(days=180), [])
+            self.assertEqual(
+                reopened.get_fact("old_policy")["review_status"], "verified_current"
+            )
+
+    def test_freshness_review_requires_an_active_fact_and_valid_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            with self.assertRaises(ValueError):
+                memory.review_fact_freshness("missing", "verified_current")
+            memory.remember_fact("policy", "Current policy")
+            memory.revoke_fact("policy", "No longer active")
+            with self.assertRaises(ValueError):
+                memory.review_fact_freshness("policy", "verified_current")
+            with self.assertRaises(ValueError):
+                memory.review_fact_freshness("policy", "maybe")
+
     def test_revoked_facts_are_hidden_from_retrieval_and_can_be_restored(self):
         with tempfile.TemporaryDirectory() as directory:
             database = str(Path(directory) / "memory.sqlite3")
