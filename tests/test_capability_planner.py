@@ -11,6 +11,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "read_file", "description": "读取文件"}},
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
+            {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
         ]
         self.planner = CapabilityPlanner(self.registry)
 
@@ -22,6 +23,17 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("inspect_file", names)
         self.assertNotIn("write_file", names)
         self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "read_file", "run_tests"})
+
+    def test_capability_development_routes_to_approval_based_repair_tools(self):
+        result = self.planner.plan(
+            "开发能力：本地浏览器读取；在主人批准具体代码变更后实现能力，并补充针对性测试"
+        )
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("repair", result["matched_categories"])
+        self.assertIn("prepare_repair_change", names)
+        self.assertIn("inspect_file", names)
+        self.assertIn("run_tests", names)
+        self.assertNotIn("write_file", names)
 
     def test_reports_known_capability_gap_without_inventing_tool(self):
         result = self.planner.plan("请帮我发一封邮件并查看日历会议")
