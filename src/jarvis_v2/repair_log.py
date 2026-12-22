@@ -113,7 +113,7 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
                          bool(set(event["failed_test_ids"]) & set(active.get("failed_test_ids", [])))):
             event.update({"repair_session_id": active["repair_session_id"],
                           "issue_fingerprint": active["issue_fingerprint"]})
-            if event["status"] == "passed":
+            if event["status"] == "passed" and event.get("exit_code") == 0 and not event["failed_test_ids"]:
                 event["event"] = "issue_resolved"
                 try:
                     active_path.unlink()
