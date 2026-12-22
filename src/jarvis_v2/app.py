@@ -31,7 +31,7 @@ SYSTEM = (
 
 def ask_jarvis(
     brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str,
-    *, raise_model_errors: bool = False,
+    *, raise_model_errors: bool = False, tool_events: list[dict] | None = None,
 ) -> str:
     """Run a short model -> tool -> model loop; tools stay in the local registry.
 
@@ -61,8 +61,21 @@ def ask_jarvis(
                     if not isinstance(arguments, dict):
                         raise ValueError("工具参数必须是 JSON 对象")
                     result = tools.call_from_model(name, arguments)
+                    if tool_events is not None and len(tool_events) < 20:
+                        tool_events.append({
+                            "tool_name": str(name)[:80] or "unknown",
+                            "status": "success",
+                            "result_length": len(str(result)),
+                        })
                 except Exception as exc:
                     result = f"工具执行失败：{exc}"
+                    if tool_events is not None and len(tool_events) < 20:
+                        tool_events.append({
+                            "tool_name": str(name)[:80] or "unknown",
+                            "status": "failed",
+                            "result_length": len(result),
+                            "error_type": type(exc).__name__[:80],
+                        })
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": str(result)})
         answer = "工具调用次数已达到本轮上限，请把任务拆小后再试。"
     except RuntimeError as exc:
@@ -88,6 +101,17 @@ def format_task_step_context(step: dict) -> list[str]:
             details.append(
                 f"此前执行尝试 {attempt.get('id')} [{attempt.get('status')}]："
                 f"{attempt['summary']}"
+            )
+        events = attempt.get("tool_events", [])
+        if events:
+            successful = sum(item.get("status") == "success" for item in events)
+            failed = sum(item.get("status") == "failed" for item in events)
+            names = ", ".join(dict.fromkeys(
+                str(item.get("tool_name", "unknown")) for item in events
+            ))
+            details.append(
+                f"工具调用记录：{len(events)} 次（成功返回 {successful}，失败 {failed}）；工具：{names}。"
+                "成功返回仅表示工具函数返回，不代表任务目标已完成。"
             )
     if step.get("last_result"):
         timestamp = step.get("result_updated_at")
@@ -564,18 +588,21 @@ def main() -> None:
                 else:
                     prompt = build_task_step_prompt(task, step, memory)
                     attempt = task_store.start_step_attempt(task_id, step["index"])
+                    tool_events = []
                     try:
                         result = ask_jarvis(
-                            brain, memory, tools, prompt, raise_model_errors=True
+                            brain, memory, tools, prompt, raise_model_errors=True,
+                            tool_events=tool_events,
                         )
                         task_store.record_step_result(task_id, step["index"], result)
                         task_store.finish_step_attempt(
-                            task_id, step["index"], attempt["id"], "reported", result
+                            task_id, step["index"], attempt["id"], "reported", result,
+                            tool_events=tool_events,
                         )
                     except Exception as exc:
                         task_store.finish_step_attempt(
                             task_id, step["index"], attempt["id"], "failed",
-                            f"{type(exc).__name__}: {exc}",
+                            f"{type(exc).__name__}: {exc}", tool_events=tool_events,
                         )
                         raise
                     print("JARVIS:", result)
