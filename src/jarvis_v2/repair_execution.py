@@ -70,6 +70,18 @@ def prepare_repair_change(
     }, ensure_ascii=False, indent=2)
 
 
+def attach_repair_task_context(approval_id: str, task_id: str, step_index: int) -> None:
+    """Attach origin metadata to a pending approval without exposing it to the model."""
+    pending = _PENDING.get(approval_id)
+    if pending is None:
+        raise ValueError("待审批修复不存在，无法关联任务")
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise ValueError("任务 ID 无效")
+    if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+        raise ValueError("步骤编号无效")
+    pending["task_context"] = {"task_id": task_id.strip(), "step_index": step_index}
+
+
 def execute_approved_repair(approval_id: str) -> str:
     """Consume approval, revalidate, write with backup, then run one bounded test target."""
     if not isinstance(approval_id, str) or not approval_id.strip():
@@ -170,6 +182,7 @@ def execute_approved_repair(approval_id: str) -> str:
 
     return json.dumps({
         "status": status,
+        "task_context": pending.get("task_context"),
         "path": pending["path"],
         "proposed_sha256": pending["proposed_sha256"],
         "write_performed": True,
