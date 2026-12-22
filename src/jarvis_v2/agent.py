@@ -20,6 +20,7 @@ class AgentOrchestrator:
         self.planner = planner
         self.dynamic_planner = dynamic_planner or DynamicExecutionPlanner()
         self.growth_engine = growth_engine
+        self.experience_store = experience_store
 
     def run_one_step(
         self,
@@ -47,6 +48,15 @@ class AgentOrchestrator:
         if self.planner is not None:
             capability_plan = self.planner.plan(f"{task.get('goal', '')} {step.get('description', '')}")
             prompt_step["capability_plan_context"] = self.planner.prompt_context(capability_plan)
+        if self.experience_store is not None:
+            try:
+                context = self.experience_store.prompt_context(
+                    f"{task.get('goal', '')} {step.get('description', '')}"
+                )
+                if context:
+                    prompt_step["experience_context"] = context
+            except (OSError, ValueError):
+                prompt_step["experience_context"] = "历史经验检索暂不可用；请独立核验当前环境。"
         prompt = build_prompt(task, prompt_step)
         attempt = self.task_store.start_step_attempt(task_id, step["index"])
         tool_events: list[dict] = []
@@ -70,6 +80,15 @@ class AgentOrchestrator:
                 f"{type(exc).__name__}: {exc}",
                 tool_events=tool_events,
             )
+            if self.experience_store is not None:
+                try:
+                    self.experience_store.record_attempt(
+                        task_id=task_id, attempt_id=attempt["id"],
+                        goal=task.get("goal", ""), step=step.get("description", ""),
+                        outcome="failed", verification_status="not_run", tool_events=tool_events,
+                    )
+                except (OSError, ValueError):
+                    pass
             raise
 
         updated_step = next(
@@ -86,6 +105,17 @@ class AgentOrchestrator:
                 "ready_for_owner_review": False,
                 "goal_completed": False,
             }
+        experience_id = None
+        if self.experience_store is not None:
+            try:
+                experience_id = self.experience_store.record_attempt(
+                    task_id=task_id, attempt_id=attempt["id"],
+                    goal=task.get("goal", ""), step=step.get("description", ""),
+                    outcome="reported", verification_status=verification.get("status", "unknown"),
+                    tool_events=tool_events,
+                )
+            except (OSError, ValueError):
+                experience_id = None
         execution_review = self.dynamic_planner.review(
             updated_task, updated_step, verification, capability_plan
         )
@@ -102,5 +132,6 @@ class AgentOrchestrator:
             "verification": verification,
             "execution_review": execution_review,
             "growth_proposal": growth_proposal,
+            "experience_id": experience_id,
             "result": result,
         }
