@@ -98,7 +98,7 @@ def record_repair_execution(
 ) -> Path:
     """Persist one linked, privacy-bounded summary for an approved repair attempt."""
     new_digest = re.search(r"新文件 SHA-256：([0-9a-f]{64})", write_result)
-    backup = re.search(r"备份：([^\\n]+)", write_result)
+    backup = re.search(r"备份：([^\n]+)", write_result)
     if not new_digest:
         raise ValueError("写入结果缺少新文件 SHA-256，不能生成完整修复摘要")
     if execution_status not in {
