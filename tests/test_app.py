@@ -97,7 +97,7 @@ class TestStartupGuidance(unittest.TestCase):
         self.assertIn("分类：goal", rendered)
         self.assertIn("goal_one", rendered)
         self.assertNotIn("pref_one", rendered)
-        memory_cls.return_value.list_facts.assert_called_once_with(100)
+        memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
     def test_facts_command_lists_persisted_long_term_facts(self):
