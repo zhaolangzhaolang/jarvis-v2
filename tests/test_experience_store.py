@@ -52,6 +52,7 @@ class ExperienceStoreTests(unittest.TestCase):
         item = self.store.search("Windows", 5)[0]
         self.assertEqual(item["outcome"], "failed")
         self.assertEqual(item["failure_categories"], ["TimeoutError"])
+        self.assertEqual(self.store.search("TimeoutError", 5)[0]["experience_id"], identity)
         raw = self.store.path.read_text(encoding="utf-8")
         self.assertNotIn("raw tool output", raw)
         self.assertNotIn("secret-value", raw)
