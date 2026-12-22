@@ -55,6 +55,10 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
+- `/tasks`、`/task-show <任务ID>`、`/task-resume <任务ID>`：查看和恢复本地持久化任务
+- `/task-work <任务ID>`：仅执行当前一个未完成步骤；执行报告不会自动标记完成，需主人核验
+- 若上次步骤已有 `reported` 或 `failed` 尝试但尚未核验，JARVIS 会停止自动重试。确认允许重试后，主人可用 `/task-step <任务ID> <步骤编号> pending` 显式重置，再运行 `/task-work`；若遗留尝试仍为 `running`，必须先核对副作用并使用 `/task-attempt-interrupt` 结案
+- `/task-confirm <任务ID> <步骤编号> | <完成证据>`：主人核验真实执行证据后确认步骤完成
 - `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；重启后可继续调查，不自动修改文件；可用 `/recovery 20` 指定展示数量（1–50）
 - `/repairs`：查看最近 20 条修复证据记录；可用 `/repairs 50` 指定 1–100 条
 - `/experience AssertionError`：检索历史相似故障和解决状态；只有匹配目标复测通过的历史记录才提供 `verified_solution` 修复步骤，同时保留 `verification_scope`、`full_suite_verified`、`baseline_status` 和 `regression_assessment`，避免把局部测试通过说成完整回归通过；复用前仍须检查当前代码并重新测试
