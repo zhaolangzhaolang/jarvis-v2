@@ -93,6 +93,8 @@ class TaskStore:
     ) -> dict:
         if status not in STATUSES:
             raise ValueError("状态仅允许 pending、in_progress、completed、blocked")
+        if status == "completed" and completion_evidence is None:
+            raise ValueError("步骤完成必须通过 confirm_step 提供主人核验的执行证据")
         if completion_evidence is not None and (
             not isinstance(completion_evidence, str) or not completion_evidence.strip()
         ):
