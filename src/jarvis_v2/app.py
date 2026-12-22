@@ -19,6 +19,7 @@ from .capability_planner import CapabilityPlanner
 from .dynamic_planner import DynamicExecutionPlanner
 from .capability_growth import CapabilityGrowthEngine
 from .experience_store import ExperienceStore
+from .knowledge_reasoner import KnowledgeReasoner
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -423,7 +424,8 @@ def main() -> None:
     task_store = TaskStore()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
     experience_store = ExperienceStore()
-    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution), experience_store=experience_store)
+    knowledge_reasoner = KnowledgeReasoner(memory, experience_store, pattern_search=find_repair_patterns)
+    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution), experience_store=experience_store, knowledge_reasoner=knowledge_reasoner)
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
@@ -453,7 +455,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -971,6 +973,28 @@ def main() -> None:
                     print(f"  {item['experience_id']} [{item['status']}] {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}；应用反馈={feedback_label}；参考经验={related}")
             except (ValueError, OSError) as exc:
                 print(f"经验读取失败：{exc}")
+            continue
+        if user_text.startswith("/knowledge-map "):
+            query = user_text[len("/knowledge-map "):].strip()
+            try:
+                report = knowledge_reasoner.analyze(query)
+                print("JARVIS: 跨来源知识关联分析（只读，不自动修改记忆或经验）：")
+                print(f"  长期记忆：{len(report['facts'])} 条；任务经验：{len(report['experiences'])} 条。")
+                print(f"  潜在记忆冲突：{len(report['fact_conflicts'])}；经验结果分歧：{len(report['experience_conflicts'])}。")
+                for item in report["fact_conflicts"]:
+                    print(f"  记忆冲突候选：{' / '.join(item['keys'])}；{item['reason']}")
+                for item in report["experience_conflicts"]:
+                    print(f"  经验分歧：{' / '.join(item['experience_ids'])}；{item['reason']}")
+                for item in report["facts"]:
+                    print(f"  [{item['category']}] {item['key']}: {item['content']}")
+                for item in report["experiences"]:
+                    print(f"  [{item['status']}] {item['experience_id']} {item['goal']} / {item['step']}；{item['outcome']}")
+                if report["engineering_knowledge"]:
+                    print("  工程知识参考：")
+                    print(report["engineering_knowledge"])
+                print(report["interpretation"])
+            except (ValueError, OSError, TypeError) as exc:
+                print(f"知识关联分析失败：{exc}")
             continue
         if user_text.startswith("/experience-rate "):
             parts = user_text[len("/experience-rate "):].split(maxsplit=2)
