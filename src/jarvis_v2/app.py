@@ -512,7 +512,8 @@ def main() -> None:
                     print("JARVIS: 上次执行尚未得到主人核验，已停止自动重试，避免重复产生副作用。")
                     for detail in format_task_step_context(step):
                         print(f"JARVIS: {detail}")
-                    print("JARVIS: 核对外部状态后，使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
+                    print("JARVIS: 若上次尝试已结束但尚未核验，先检查实际结果；确认允许重试后，可用 /task-step <任务ID> <步骤编号> pending 显式重置，再运行 /task-work。")
+                    print("JARVIS: 若仍有 running 尝试，核对外部状态后使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
                     prompt = (
                         f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
