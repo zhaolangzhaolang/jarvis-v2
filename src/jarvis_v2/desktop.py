@@ -330,6 +330,86 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     return "\n".join(lines)[:16000]
 
 
+def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dict]:
+    """Return structured, read-only task recommendations linked to their exact step."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("limit 必须在 1 到 100 之间")
+    tasks = task_store.list_tasks(limit=limit)
+    priority_rank = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+    recommendations = []
+    for task in tasks:
+        task_id = str(task.get("id", "unknown"))
+        goal = str(task.get("goal", "未命名任务"))[:100]
+        priority = task.get("priority", "normal")
+        if priority not in priority_rank:
+            priority = "normal"
+        steps = task.get("steps", [])[:50]
+        step_by_index = {item.get("index"): item for item in steps}
+        decision, reason, step_index, step_description, command = "DONE", "所有步骤均已完成；无需调度。", None, "", ""
+        for step in steps:
+            if step.get("status") == "completed":
+                continue
+            step_index = step.get("index")
+            step_description = str(step.get("description", "未命名步骤"))[:120]
+            status = step.get("status")
+            attempts = step.get("execution_attempts", [])
+            latest = attempts[-1] if attempts else None
+            if any(item.get("status") == "running" for item in attempts if isinstance(item, dict)):
+                decision = "OWNER ACTION"
+                reason = f"步骤 {step_index}「{step_description}」存在未结束执行尝试；先核对外部副作用，再由主人决定是否中断。禁止自动重跑。"
+                command = f"/task-attempt-interrupt {task_id} {step_index} <尝试ID> | <核对结论>"
+            elif status == "blocked":
+                decision = "WAITING"
+                reason = f"步骤 {step_index}「{step_description}」被阻塞：{str(step.get('block_reason') or '等待主人处理')[:180]}。先补齐条件或解除阻塞。"
+            elif latest and latest.get("status") == "reported":
+                checked = verify_execution_evidence(step)
+                decision = "OWNER ACTION"
+                if checked.get("ready_for_owner_review"):
+                    reason = f"步骤 {step_index}「{step_description}」的证据已满足审阅条件；请主人检查 /task-verify，再决定是否 /task-confirm。证据通过不等于目标完成。"
+                    command = f"/task-verify {task_id} {step_index}"
+                else:
+                    reason = f"步骤 {step_index}「{step_description}」已有执行报告但证据尚不完整；先审阅报告与核验问题，不要自动重跑。"
+                    command = f"/task-show {task_id}"
+            elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
+                decision = "OWNER ACTION"
+                reason = f"步骤 {step_index}「{step_description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
+                command = f"/task-show {task_id}"
+            elif task.get("status") == "pending" and status == "pending" and not attempts and all(
+                item.get("status", "pending") == "pending" and not item.get("execution_attempts") for item in steps
+            ):
+                decision = "PLAN REVIEW"
+                deps = step.get("depends_on", [])
+                dep_text = ("；步骤依赖：" + "、".join(str(dep) for dep in deps) if deps else "；当前没有前置步骤依赖")
+                reason = f"计划「{goal}」尚未开始，建议主人先在 Windows HUD 的「审阅 / 修改计划」中检查目标、优先级和步骤{dep_text}；审阅不会自动执行。"
+                command = "打开 Windows HUD 的「审阅 / 修改计划」"
+            else:
+                unfinished = [dep for dep in step.get("depends_on", []) if dep not in step_by_index or step_by_index[dep].get("status") != "completed"]
+                if unfinished:
+                    decision = "WAITING"
+                    reason = f"步骤 {step_index}「{step_description}」依赖步骤 {'、'.join(str(dep) for dep in unfinished)}；依赖尚未由主人确认完成，当前不可执行。"
+                elif status == "in_progress":
+                    decision = "READY TO RUN"
+                    reason = f"步骤 {step_index}「{step_description}」依赖已满足且处于 in_progress；主人可发起 /task-work。"
+                    command = f"/task-work {task_id}"
+                elif status == "pending":
+                    decision = "WAITING"
+                    reason = f"步骤 {step_index}「{step_description}」尚未启动；主人先将其设为 in_progress，再发起 /task-work。"
+                    command = f"/task-step {task_id} {step_index} in_progress"
+                else:
+                    decision = "OWNER ACTION"
+                    reason = f"步骤 {step_index}「{step_description}」状态为 {status!r}，需要主人检查任务数据。"
+                    command = f"/task-show {task_id}"
+            break
+        rank = {"OWNER ACTION": 0, "READY TO RUN": 1, "WAITING": 2, "PLAN REVIEW": 2, "DONE": 3}.get(decision, 4)
+        recommendations.append({"task_id": task_id, "goal": goal, "priority": priority, "decision": decision,
+            "step_index": step_index, "step_description": step_description, "reason": reason,
+            "suggested_action": command, "_rank": (rank, priority_rank[priority], str(task.get("created_at", "")), goal, task_id)})
+    recommendations.sort(key=lambda item: item["_rank"])
+    for item in recommendations:
+        item.pop("_rank", None)
+    return recommendations
+
+
 def task_scheduler_task_label(task: dict) -> str:
     """Create a compact, stable task-list label for the Windows command center."""
     goal = " ".join(str(task.get("goal", "未命名任务")).split())[:42]
@@ -1053,8 +1133,75 @@ class JarvisDesktop:
         listing.bind("<<ListboxSelect>>", show_selected)
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(10, 0))
-        ttk.Button(actions, text="全局推荐", command=lambda: show_content(
-            task_scheduler_snapshot(self.tools.task_store))).pack(side="left")
+        def open_recommendations() -> None:
+            from tkinter import ttk
+
+            recommendations = task_scheduler_recommendations(self.tools.task_store)
+            popup = self._tk.Toplevel(window)
+            popup.title("JARVIS / GLOBAL RECOMMENDATIONS")
+            popup.geometry("900x600")
+            popup.configure(bg="#07111f")
+            panel = ttk.Frame(popup, style="Jarvis.TFrame", padding=14)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(panel, text="GLOBAL RECOMMENDATIONS  /  READ-ONLY",
+                      style="Jarvis.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
+            ttk.Label(panel, text="每条建议关联具体任务和步骤；建议命令仅供主人审阅，不会自动执行。",
+                      style="Jarvis.TLabel").pack(anchor="w", pady=(4, 10))
+            body = ttk.Frame(panel, style="Jarvis.TFrame")
+            body.pack(fill="both", expand=True)
+            choices = self._tk.Listbox(body, width=48, bg="#081827", fg="#d8f3ff",
+                                       selectbackground="#075985", relief="flat", exportselection=False)
+            choices.pack(side="left", fill="y", padx=(0, 12))
+            explanation = self._tk.Text(body, wrap="word", bg="#081827", fg="#d8f3ff",
+                                        relief="flat", padx=12, pady=12)
+            explanation.pack(side="left", fill="both", expand=True)
+            explanation.configure(state="disabled")
+            for item in recommendations:
+                step = f" / STEP {item['step_index']}" if item["step_index"] is not None else ""
+                choices.insert("end", f"[{item['decision']}] {item['goal'][:34]}{step}")
+            def show_recommendation(_event: Any = None) -> None:
+                selected = choices.curselection()
+                if not selected:
+                    return
+                item = recommendations[selected[0]]
+                content = "\n".join([
+                    f"TASK  {item['goal']}", f"TASK ID  {item['task_id']}",
+                    f"PRIORITY  {item['priority'].upper()}", f"DECISION  {item['decision']}",
+                    f"STEP  {item['step_index'] if item['step_index'] is not None else 'NONE'}",
+                    f"DESCRIPTION  {item['step_description'] or '全部完成'}", "", "WHY / NEXT",
+                    item["reason"], "", "SUGGESTED ACTION (NOT EXECUTED)",
+                    item["suggested_action"] or "无需操作"])
+                explanation.configure(state="normal")
+                explanation.delete("1.0", "end")
+                explanation.insert("1.0", content)
+                explanation.configure(state="disabled")
+            def open_task() -> None:
+                selected = choices.curselection()
+                if not selected:
+                    return
+                task_id = recommendations[selected[0]]["task_id"]
+                for index, task in enumerate(state["tasks"]):
+                    if task.get("id") == task_id:
+                        listing.selection_clear(0, "end")
+                        listing.selection_set(index)
+                        listing.see(index)
+                        show_selected()
+                        popup.destroy()
+                        return
+                show_content(f"任务 {task_id} 不在当前列表中；请刷新任务列表后重试。")
+            choices.bind("<<ListboxSelect>>", show_recommendation)
+            controls = ttk.Frame(panel, style="Jarvis.TFrame")
+            controls.pack(fill="x", pady=(10, 0))
+            ttk.Button(controls, text="打开关联任务", style="Jarvis.TButton",
+                       command=open_task).pack(side="right")
+            if recommendations:
+                choices.selection_set(0)
+                show_recommendation()
+            else:
+                explanation.configure(state="normal")
+                explanation.insert("1.0", "暂无任务推荐。")
+                explanation.configure(state="disabled")
+        ttk.Button(actions, text="全局推荐", command=open_recommendations).pack(side="left")
         ttk.Button(actions, text="打开所选任务详情", style="Jarvis.TButton",
                    command=show_selected).pack(side="left", padx=8)
         ttk.Button(actions, text="打开计划审阅",

@@ -405,6 +405,49 @@ class TestDesktopGlobalTaskRecommendation(unittest.TestCase):
         self.assertIn("WAITING", rendered)
 
 
+class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
+    def test_recommendations_link_decision_to_task_step_and_suggested_action(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "task-ready", "goal": "继续Windows开发", "status": "in_progress",
+             "priority": "high", "steps": [{"index": 1, "description": "实现推荐详情", "status": "in_progress"}]},
+            {"id": "task-blocked", "goal": "等待输入", "status": "blocked", "priority": "urgent",
+             "steps": [{"index": 1, "description": "读取配置", "status": "blocked", "block_reason": "等待主人提供文件"}]},
+        ]
+        result = desktop.task_scheduler_recommendations(task_store)
+        self.assertEqual(result[0]["task_id"], "task-ready")  # actionable work outranks waiting
+        self.assertEqual(result[0]["decision"], "READY TO RUN")
+        self.assertEqual(result[0]["step_index"], 1)
+        self.assertEqual(result[0]["suggested_action"], "/task-work task-ready")
+        blocked = next(item for item in result if item["task_id"] == "task-blocked")
+        self.assertEqual(blocked["decision"], "WAITING")
+        self.assertIn("等待主人提供文件", blocked["reason"])
+
+    def test_recommendations_keep_owner_review_ahead_of_execution(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "ready", "goal": "可以执行", "status": "in_progress", "priority": "urgent",
+             "steps": [{"index": 1, "description": "继续", "status": "in_progress"}]},
+            {"id": "review", "goal": "核对遗留操作", "status": "in_progress", "priority": "normal",
+             "steps": [{"index": 1, "description": "检查副作用", "status": "in_progress",
+                        "execution_attempts": [{"id": "attempt-7", "status": "running"}]}]},
+        ]
+        result = desktop.task_scheduler_recommendations(task_store)
+        self.assertEqual(result[0]["task_id"], "review")
+        self.assertEqual(result[0]["decision"], "OWNER ACTION")
+        self.assertIn("禁止自动重跑", result[0]["reason"])
+        self.assertIn("attempt-interrupt", result[0]["suggested_action"])
+
+    def test_recommendations_validate_limit_and_keep_completed_tasks_visible(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{"id": "done", "goal": "已完成", "status": "completed",
+            "steps": [{"index": 1, "description": "结束", "status": "completed"}]}]
+        result = desktop.task_scheduler_recommendations(task_store)
+        self.assertEqual(result[0]["decision"], "DONE")
+        with self.assertRaises(ValueError):
+            desktop.task_scheduler_recommendations(task_store, limit=0)
+
+
 class TestDesktopTaskSchedulerLabels(unittest.TestCase):
     def test_scheduler_label_shows_priority_status_and_next_step(self):
         rendered = desktop.task_scheduler_task_label({
