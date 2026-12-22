@@ -106,6 +106,33 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_search_command_displays_matching_facts(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-search Windows", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.search_facts.return_value = [{
+                "key": "project_goal",
+                "content": "Finish the Windows brain first",
+                "category": "goal",
+                "updated_at": "2026-12-22 01:00:00",
+            }]
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("长期事实搜索结果", rendered)
+        self.assertIn("[goal] project_goal: Finish the Windows brain first", rendered)
+        memory_cls.return_value.search_facts.assert_called_once_with("Windows")
+
+
     def test_fact_timeline_command_shows_current_and_archived_versions(self):
         output = io.StringIO()
         with (
