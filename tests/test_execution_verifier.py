@@ -194,5 +194,56 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         })
         self.assertEqual(result["status"], "needs_review")
 
+
+    def test_all_explicit_evidence_requirements_must_be_satisfied(self):
+        step = {
+            "required_evidence": ["test_report", "file_write"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "run_tests",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "test_report", "result_status": "passed",
+                        "target": "all", "exit_code": 0, "duration_seconds": 2,
+                    },
+                }],
+            }],
+        }
+        partial = verify_execution_evidence(step)
+        self.assertEqual(partial["status"], "needs_review")
+        self.assertFalse(partial["ready_for_owner_review"])
+        self.assertTrue(any("file_write" in issue for issue in partial["issues"]))
+
+        step["execution_attempts"][0]["tool_events"].extend([
+            {
+                "tool_name": "write_file",
+                "status": "success",
+                "result_evidence": {
+                    "kind": "file_write", "path": "src/app.py",
+                    "before_sha256": "a" * 64, "after_sha256": "b" * 64,
+                },
+            },
+            {
+                "tool_name": "inspect_file",
+                "status": "success",
+                "result_evidence": {
+                    "kind": "file_inspection", "path": "src/app.py",
+                    "sha256": "b" * 64,
+                },
+            },
+        ])
+        complete = verify_execution_evidence(step)
+        self.assertEqual(complete["status"], "evidence_verified")
+        self.assertTrue(complete["ready_for_owner_review"])
+        self.assertFalse(complete["goal_completed"])
+
+    def test_invalid_persisted_evidence_requirements_are_rejected(self):
+        with self.assertRaises(ValueError):
+            verify_execution_evidence({
+                "required_evidence": ["unknown"],
+                "execution_attempts": [],
+            })
+
 if __name__ == "__main__":
     unittest.main()
