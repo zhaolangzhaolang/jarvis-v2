@@ -395,6 +395,26 @@ class TestDesktopGlobalTaskRecommendation(unittest.TestCase):
         self.assertIn("WAITING", rendered)
 
 
+class TestDesktopPendingPlanReview(unittest.TestCase):
+    def test_review_lists_only_untouched_pending_plans(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "eligible", "goal": "可审阅", "status": "pending",
+             "steps": [{"status": "pending"}]},
+            {"id": "started", "goal": "已开始", "status": "in_progress",
+             "steps": [{"status": "in_progress"}]},
+            {"id": "attempted", "goal": "有过执行", "status": "pending",
+             "steps": [{"status": "pending", "execution_attempts": [{"status": "failed"}]}]},
+            {"id": "empty", "goal": "无步骤", "status": "pending", "steps": []},
+        ]
+        result = desktop.pending_plan_review_snapshot(task_store)
+        self.assertEqual([item["id"] for item in result], ["eligible"])
+
+    def test_review_rejects_invalid_limit(self):
+        with self.assertRaises(ValueError):
+            desktop.pending_plan_review_snapshot(Mock(), limit=0)
+
+
 class TestDesktopTaskPlanSummary(unittest.TestCase):
     def test_reused_plan_is_clearly_marked(self):
         rendered = desktop.task_plan_summary({
