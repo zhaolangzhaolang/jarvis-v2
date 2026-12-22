@@ -116,6 +116,25 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertEqual(plan["historical_feedback_summary"]["feedback_records"], 3)
         self.assertEqual(plan["possible_causes_are_hypotheses"], report["possible_causes"])
 
+    def test_plan_preserves_test_identity_and_bounded_source_context(self) -> None:
+        report = {
+            "status": "failed",
+            "target": "test_sample.py::Sample::test_broken",
+            "test_file": "tests/test_sample.py",
+            "test_class": "Sample",
+            "test_method": "test_broken",
+            "failed_test_ids": ["test_sample.Sample.test_broken"],
+            "failed_tests": ["FAIL: test_broken (test_sample.Sample.test_broken)"],
+            "source_context": "src/sample.py:18 (run)\\n18: raise RuntimeError('bad')",
+        }
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertEqual(plan["test_identity"], {
+            "file": "tests/test_sample.py", "class": "Sample", "method": "test_broken"
+        })
+        self.assertEqual(plan["failed_tests"], report["failed_tests"])
+        self.assertEqual(plan["source_context"], report["source_context"])
+        self.assertIn("不能单独证明根因", plan["source_context_note"])
+
     def test_ignores_malformed_evidence_container(self) -> None:
         report = {"status": "failed", "evidence": "not-a-list", "possible_causes": None}
         plan = json.loads(build_repair_plan(json.dumps(report)))
