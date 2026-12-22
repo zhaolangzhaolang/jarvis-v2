@@ -580,3 +580,32 @@ class TestTaskModelFailureClassification(unittest.TestCase):
 
         self.assertEqual(answer, "模型服务暂时不可用")
         memory.add.assert_any_call("assistant", "模型服务暂时不可用")
+
+    def test_task_tool_events_distinguish_success_from_failure(self):
+        brain = Mock()
+        brain.complete.side_effect = [
+            {
+                "tool_calls": [
+                    {"id": "call-1", "function": {"name": "read_file", "arguments": "{\"path\":\"secret.txt\"}"}},
+                    {"id": "call-2", "function": {"name": "run_tests", "arguments": "{\"target\":\"all\"}"}},
+                ]
+            },
+            {"content": "已检查工具返回结果"},
+        ]
+        memory = Mock()
+        memory.recent.return_value = []
+        tools = Mock()
+        tools.call_from_model.side_effect = ["file contents", ValueError("sensitive path detail")]
+        events = []
+
+        answer = app.ask_jarvis(
+            brain, memory, tools, "执行任务",
+            raise_model_errors=True, tool_events=events,
+        )
+
+        self.assertEqual(answer, "已检查工具返回结果")
+        self.assertEqual([item["status"] for item in events], ["success", "failed"])
+        self.assertEqual([item["tool_name"] for item in events], ["read_file", "run_tests"])
+        self.assertEqual(events[1]["error_type"], "ValueError")
+        self.assertNotIn("secret.txt", str(events))
+        self.assertNotIn("sensitive path detail", str(events))
