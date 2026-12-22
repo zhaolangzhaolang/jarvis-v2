@@ -15,7 +15,7 @@ class AgentOrchestrator:
     verification and owner confirmation to the existing task workflow.
     """
 
-    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None) -> None:
+    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None, experience_store: Any | None = None) -> None:
         self.task_store = task_store
         self.planner = planner
         self.dynamic_planner = dynamic_planner or DynamicExecutionPlanner()
