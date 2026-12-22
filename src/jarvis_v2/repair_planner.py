@@ -103,6 +103,13 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
     }
     summary = str(report.get("error_summary", ""))[:500]
     timeout = report.get("timeout_seconds")
+    last_progress = report.get("last_progress")
+    last_visible_test = report.get("last_visible_test")
+    last_visible_test_state = report.get("last_visible_test_state")
+    duration_seconds = report.get("duration_seconds")
+    exit_code = report.get("exit_code")
+    raw_next_steps = report.get("next_steps", [])
+    next_steps = [item[:500] for item in raw_next_steps[:10] if isinstance(item, str)] if isinstance(raw_next_steps, list) else []
     evidence = []
     raw_evidence = report.get("evidence", [])
     if isinstance(raw_evidence, list):
@@ -232,6 +239,12 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
         "evidence": evidence,
         "possible_causes_are_hypotheses": hypotheses,
         "timeout_seconds": timeout if status == "timeout" else None,
+        "last_progress": last_progress[:500] if isinstance(last_progress, str) else None,
+        "last_visible_test": last_visible_test[:500] if isinstance(last_visible_test, str) else None,
+        "last_visible_test_state": last_visible_test_state[:80] if isinstance(last_visible_test_state, str) else None,
+        "duration_seconds": duration_seconds if isinstance(duration_seconds, (int, float)) and not isinstance(duration_seconds, bool) and duration_seconds >= 0 else None,
+        "exit_code": exit_code if isinstance(exit_code, int) and not isinstance(exit_code, bool) else None,
+        "runner_next_steps": next_steps,
         "historical_knowledge": history,
         "historical_feedback_summary": feedback_summary,
         "historical_guidance": historical_guidance,
