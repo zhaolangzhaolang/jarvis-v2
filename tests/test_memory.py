@@ -216,6 +216,32 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.search_facts("Windows", category="unknown")
 
+    def test_compare_facts_flags_different_values_in_same_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("work_mode", "Use Windows", category="preference")
+            memory.remember_fact("work_mode_old", "Use Ubuntu", category="preference")
+
+            result = memory.compare_facts("work_mode", "work_mode_old")
+
+            self.assertTrue(result["potential_conflict"])
+            self.assertEqual(result["first"]["content"], "Use Windows")
+            self.assertEqual(result["second"]["content"], "Use Ubuntu")
+            self.assertEqual(result["missing"], [])
+
+    def test_compare_facts_does_not_flag_different_categories_or_missing_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal", "Finish Windows brain", category="goal")
+            memory.remember_fact("preference", "Prefer Windows", category="preference")
+
+            result = memory.compare_facts("goal", "preference")
+            missing = memory.compare_facts("goal", "not_found")
+
+            self.assertFalse(result["potential_conflict"])
+            self.assertEqual(missing["missing"], ["not_found"])
+            self.assertFalse(missing["potential_conflict"])
+
     def test_find_fact_duplicates_groups_case_and_whitespace_variants(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
