@@ -45,6 +45,19 @@ class Memory:
                 proposal_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_revocations (
+                key TEXT PRIMARY KEY,
+                reason TEXT NOT NULL,
+                revoked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                restored_at TEXT
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_lifecycle_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                key TEXT NOT NULL,
+                action TEXT NOT NULL CHECK(action IN ('revoked', 'restored')),
+                reason TEXT NOT NULL DEFAULT '',
+                occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS fact_approval_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 approval_id TEXT NOT NULL UNIQUE,
@@ -354,13 +367,104 @@ class Memory:
             for fact_key, content, category, updated_at, archived_at in rows
         ]
 
+    def revoke_fact(self, key: str, reason: str) -> dict[str, str]:
+        """Hide a durable fact from normal knowledge retrieval without deleting it."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+            raise ValueError("revocation reason must contain 1 to 500 characters")
+        normalized_key = key.strip()
+        normalized_reason = reason.strip()
+        with self._connection() as db:
+            fact = db.execute(
+                "SELECT key FROM facts WHERE key = ?", (normalized_key,)
+            ).fetchone()
+            if fact is None:
+                raise ValueError("fact does not exist")
+            existing = db.execute(
+                "SELECT restored_at FROM fact_revocations WHERE key = ?",
+                (normalized_key,),
+            ).fetchone()
+            if existing is not None and existing[0] is None:
+                raise ValueError("fact is already revoked")
+            db.execute(
+                """INSERT INTO fact_revocations(key, reason, revoked_at, restored_at)
+                   VALUES (?, ?, CURRENT_TIMESTAMP, NULL)
+                   ON CONFLICT(key) DO UPDATE SET reason=excluded.reason,
+                   revoked_at=CURRENT_TIMESTAMP, restored_at=NULL""",
+                (normalized_key, normalized_reason),
+            )
+            db.execute(
+                "INSERT INTO fact_lifecycle_history(key, action, reason) VALUES (?, 'revoked', ?)",
+                (normalized_key, normalized_reason),
+            )
+        return {"key": normalized_key, "reason": normalized_reason, "status": "revoked"}
+
+    def restore_fact(self, key: str) -> dict[str, str]:
+        """Restore a previously revoked fact after explicit owner action."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        normalized_key = key.strip()
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT reason FROM fact_revocations WHERE key = ? AND restored_at IS NULL",
+                (normalized_key,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("fact is not currently revoked")
+            db.execute(
+                "UPDATE fact_revocations SET restored_at=CURRENT_TIMESTAMP WHERE key = ?",
+                (normalized_key,),
+            )
+            db.execute(
+                "INSERT INTO fact_lifecycle_history(key, action, reason) VALUES (?, 'restored', ?)",
+                (normalized_key, row[0]),
+            )
+        return {"key": normalized_key, "status": "restored"}
+
+    def list_revoked_facts(self, limit: int = 50) -> list[dict[str, str]]:
+        """List revoked facts and their latest revocation metadata for owner review."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT f.key, f.content, f.category, r.reason, r.revoked_at
+                   FROM fact_revocations r JOIN facts f ON f.key = r.key
+                   WHERE r.restored_at IS NULL
+                   ORDER BY r.revoked_at DESC, f.key LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {"key": row[0], "content": row[1], "category": row[2],
+             "reason": row[3], "revoked_at": row[4]}
+            for row in rows
+        ]
+
+    def fact_lifecycle_history(self, key: str, limit: int = 50) -> list[dict[str, str]]:
+        """Return append-only revoke/restore events for one fact."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT action, reason, occurred_at FROM fact_lifecycle_history
+                   WHERE key = ? ORDER BY id DESC LIMIT ?""",
+                (key.strip(), limit),
+            ).fetchall()
+        return [{"action": row[0], "reason": row[1], "occurred_at": row[2]} for row in rows]
+
     def get_fact(self, key: str) -> dict[str, str] | None:
         """Return one durable fact by its exact key, without modifying memory."""
         if not isinstance(key, str) or not key.strip() or len(key) > 80:
             raise ValueError("key must contain 1 to 80 characters")
         with self._connection() as db:
             row = db.execute(
-                "SELECT key, content, category, updated_at FROM facts WHERE key = ?",
+                """SELECT key, content, category, updated_at FROM facts
+                   WHERE key = ? AND NOT EXISTS (
+                       SELECT 1 FROM fact_revocations r
+                       WHERE r.key = facts.key AND r.restored_at IS NULL
+                   )""",
                 (key.strip(),),
             ).fetchone()
         if row is None:
@@ -389,6 +493,10 @@ class Memory:
                    WHERE (instr(lower(key), lower(?)) > 0
                       OR instr(lower(content), lower(?)) > 0)
                       AND (? IS NULL OR category = ?)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM fact_revocations r
+                          WHERE r.key = facts.key AND r.restored_at IS NULL
+                      )
                    ORDER BY updated_at DESC, key LIMIT ?""",
                 (query.strip(), query.strip(), category, category, limit),
             ).fetchall()
@@ -409,6 +517,10 @@ class Memory:
             rows = db.execute(
                 """SELECT key, content, category, updated_at FROM facts
                    WHERE (? IS NULL OR category = ?)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM fact_revocations r
+                       WHERE r.key = facts.key AND r.restored_at IS NULL
+                   )
                    ORDER BY updated_at DESC, key LIMIT ?""",
                 (category, category, limit),
             ).fetchall()
