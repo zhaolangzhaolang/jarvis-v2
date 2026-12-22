@@ -609,3 +609,31 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         self.assertEqual(events[1]["error_type"], "ValueError")
         self.assertNotIn("secret.txt", str(events))
         self.assertNotIn("sensitive path detail", str(events))
+
+    def test_tool_call_assessment_explains_no_tool_calls(self):
+        message = app.format_tool_call_assessment({
+            "status": "reported",
+            "tool_events": [],
+            "tool_call_assessment": {
+                "call_count": 0,
+                "successful_returns": 0,
+                "failed_calls": 0,
+                "later_success_after_failure": False,
+            },
+        })
+        self.assertIn("没有记录到工具调用", message)
+        self.assertIn("不能证明", message)
+
+    def test_tool_call_assessment_distinguishes_later_tool_success(self):
+        message = app.format_tool_call_assessment({
+            "status": "reported",
+            "tool_call_assessment": {
+                "call_count": 2,
+                "successful_returns": 1,
+                "failed_calls": 1,
+                "later_success_after_failure": True,
+            },
+        })
+        self.assertIn("发生过工具失败", message)
+        self.assertIn("之后有其他工具调用成功返回", message)
+        self.assertIn("不代表任务目标已完成", message)
