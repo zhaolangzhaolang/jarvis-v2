@@ -121,7 +121,7 @@ class TestRunnerTests(unittest.TestCase):
         )
         report = build_test_failure_report(output, "failed", "test_sample.py", 0.2, 1, self.root)
         self.assertEqual(report["failed_test_ids"], ["test_sample.Sample.test_broken"])
-        self.assertEqual(report["test_file"], "test_sample.py")
+        self.assertEqual(report["test_file"], "tests/test_sample.py")
         self.assertEqual(report["test_class"], "Sample")
         self.assertEqual(report["test_method"], "test_broken")
         self.assertEqual(report["primary_source_location"]["path"], "src/service.py")
@@ -131,7 +131,7 @@ class TestRunnerTests(unittest.TestCase):
             "ERROR: test_broken (subpackage.test_sample.Sample.test_broken)\n",
             "failed", "all", 0.2, 1, self.root,
         )
-        self.assertEqual(report["test_file"], "subpackage/test_sample.py")
+        self.assertEqual(report["test_file"], "tests/subpackage/test_sample.py")
         self.assertEqual(report["test_class"], "Sample")
         self.assertEqual(report["test_method"], "test_broken")
 
