@@ -184,6 +184,7 @@ class TestStartupGuidance(unittest.TestCase):
             memory_cls.return_value.fact_review.return_value = [{
                 "kind": "potential_conflict",
                 "label": "同主题潜在冲突",
+                "candidate_id": "abcdef123456",
                 "reason": "需要主人判断",
                 "facts": [
                     {"key": "project_goal", "content": "Finish Windows", "category": "goal"},
