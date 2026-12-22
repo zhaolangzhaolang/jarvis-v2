@@ -88,7 +88,7 @@ class RepairLogTests(unittest.TestCase):
                 record_repair_tool_event("inspect_file", {"path": "src/app.py"}, f"SHA-256：{'a' * 64}")
                 record_repair_tool_event("write_file", {"path": "src/app.py", "expected_sha256": "a" * 64},
                                          f"备份：backup.py\n新文件 SHA-256：{'b' * 64}")
-                passed = {"status": "passed", "target": failed["target"], "failed_test_ids": []}
+                passed = {"status": "passed", "target": failed["target"], "failed_test_ids": [], "exit_code": 0}
                 record_repair_tool_event("run_tests", {"target": passed["target"]}, "report: " + json.dumps(passed))
                 events = [json.loads(line) for line in (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
                 session_ids = {item.get("repair_session_id") for item in events}
