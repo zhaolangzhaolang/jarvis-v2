@@ -119,14 +119,15 @@ def _parse_unittest_test_id(test_id: str) -> dict[str, str] | None:
         return None
     if not test_method.startswith("test_"):
         return None
-    # unittest discover -s tests imports top-level test modules without the
-    # "tests." prefix; package-qualified IDs retain their package segments.
+    # unittest discover -s tests imports test modules without the
+    # "tests." prefix, but report paths must remain workspace-relative.
+    # Normalize both forms to the real on-disk path under the tests directory.
     if module_parts and module_parts[0] == "tests":
         module_parts = module_parts[1:]
     if not module_parts or not module_parts[-1].startswith("test_"):
         return None
     return {
-        "test_file": "/".join(module_parts) + ".py",
+        "test_file": "tests/" + "/".join(module_parts) + ".py",
         "test_class": test_class,
         "test_method": test_method,
     }
