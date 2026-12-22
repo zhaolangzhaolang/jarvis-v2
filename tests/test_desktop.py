@@ -53,5 +53,55 @@ class TestDesktopRuntime(unittest.TestCase):
         registry.assert_called_once_with(memory="memory", task_store="tasks")
 
 
+class TestDesktopDashboardSnapshot(unittest.TestCase):
+    def test_snapshot_uses_persistent_task_capability_and_memory_records(self):
+        tasks = Mock()
+        tasks.list_tasks.return_value = [{
+            "goal": "完成 Windows HUD", "status": "in_progress",
+            "steps": [
+                {"status": "completed"},
+                {"status": "blocked", "block_reason": "等待主人提供配置"},
+            ],
+        }]
+        capabilities = Mock()
+        capabilities.list_capabilities.side_effect = [
+            [{
+                "capability_id": "memory-search", "name": "记忆检索",
+                "status": "available", "verification_status": "passed",
+            }],
+            [
+                {"status": "available", "verification_status": "passed"},
+                {"status": "planned", "verification_status": "not_verified"},
+            ],
+        ]
+        memory = Mock()
+        memory.fact_stats.return_value = {"total": 12, "history_total": 4}
+
+        rendered = desktop.dashboard_snapshot(tasks, capabilities, memory)
+
+        self.assertIn("完成 Windows HUD", rendered["tasks"])
+        self.assertIn("STEPS 1/2", rendered["tasks"])
+        self.assertIn("等待主人提供配置", rendered["tasks"])
+        self.assertIn("REGISTERED 2", rendered["capabilities"])
+        self.assertIn("记忆检索", rendered["capabilities"])
+        self.assertIn("LONG-TERM FACTS  12", rendered["memory"])
+        tasks.list_tasks.assert_called_once_with(limit=5)
+        memory.fact_stats.assert_called_once_with()
+
+    def test_empty_stores_are_reported_without_invented_counts(self):
+        tasks = Mock()
+        tasks.list_tasks.return_value = []
+        capabilities = Mock()
+        capabilities.list_capabilities.side_effect = [[], []]
+        memory = Mock()
+        memory.fact_stats.return_value = {"total": 0, "history_total": 0}
+
+        rendered = desktop.dashboard_snapshot(tasks, capabilities, memory)
+
+        self.assertEqual(rendered["tasks"], "暂无持久化任务")
+        self.assertIn("REGISTERED 0", rendered["capabilities"])
+        self.assertIn("LONG-TERM FACTS  0", rendered["memory"])
+
+
 if __name__ == "__main__":
     unittest.main()
