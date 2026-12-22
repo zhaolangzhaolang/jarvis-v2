@@ -54,6 +54,13 @@ class RepairExecutionTests(unittest.TestCase):
             "failed_test_ids": [], "error_summary": "",
         })
 
+    def test_task_context_is_returned_after_owner_approved_repair(self) -> None:
+        approval_id, _ = self._prepare()
+        repair_execution.attach_repair_task_context(approval_id, "task-123", 2)
+        with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("passed", 0)):
+            result = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(result["task_context"], {"task_id": "task-123", "step_index": 2})
+
     def test_preview_does_not_write_without_owner_approval(self) -> None:
         self._prepare()
         self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\n")
