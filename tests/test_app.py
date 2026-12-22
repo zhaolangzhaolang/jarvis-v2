@@ -87,10 +87,16 @@ class TestStartupGuidance(unittest.TestCase):
             brain = brain_cls.return_value
             brain.status.return_value = "本地演示模式"
             brain.is_configured = False
-            memory_cls.return_value.list_facts.return_value = [
+            saved_facts = [
                 {"key": "goal_one", "content": "Finish Windows brain", "category": "goal", "updated_at": "2026-12-22 00:00:00"},
                 {"key": "pref_one", "content": "Use Windows first", "category": "preference", "updated_at": "2026-12-22 00:00:00"},
             ]
+            memory_cls.return_value.list_facts.side_effect = (
+                lambda limit, category=None: [
+                    fact for fact in saved_facts
+                    if category is None or fact["category"] == category
+                ][:limit]
+            )
             app.main()
 
         rendered = output.getvalue()
