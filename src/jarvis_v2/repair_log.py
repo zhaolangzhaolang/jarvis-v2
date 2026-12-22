@@ -195,7 +195,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
                      "status": "resolved" if resolved else "unverified/open",
                      "target": latest_issue.get("target"), "error_summary": latest_issue.get("error_summary"),
                      "failed_test_ids": latest_issue.get("failed_test_ids", []), "steps": repair_steps}
-            if resolved:
+            if resolved and any(step["event"] == "file_written" for step in repair_steps):
                 match["verified_solution"] = {
                     "steps": repair_steps,
                     "verification": {"status": resolved_event.get("status"),
