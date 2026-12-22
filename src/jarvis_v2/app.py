@@ -277,6 +277,15 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    required_evidence = step.get("required_evidence", [])
+    if required_evidence:
+        prompt += (
+            "\n\n本步骤明确要求的执行证据类型："
+            + "、".join(required_evidence)
+            + "。执行时应尽可能通过对应的真实工具调用取得这些证据；"
+            "不能用模型自述、计划文本或工具调用次数替代证据。"
+            "如果当前工具无法产生某项证据，应明确报告缺口，不得伪造或降低要求。"
+        )
     recovery = format_task_step_context(step)
     if recovery:
         prompt += "\n\n此前执行记录（仅作恢复线索，不能视为当前完成证据）：\n"
