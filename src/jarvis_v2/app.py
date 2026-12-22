@@ -67,6 +67,16 @@ def create_upgrade_plan(
 ):
     """Analyze the workspace and save a reviewable plan informed by relevant durable memory."""
     analysis = tools.call("analyze_project")
+    repair_experience_context = ""
+    try:
+        repair_experience_context = find_repair_patterns(goal, limit=5)
+    except (ValueError, OSError):
+        repair_experience_context = ""
+    if repair_experience_context and repair_experience_context != "没有找到匹配的历史修复经验。":
+        analysis += (
+            "\\n\\n与升级目标相关的历史修复经验（已验证方案仍须重新核对当前源码和测试）：\\n"
+            + repair_experience_context
+        )
     memory_context = ""
     if memory is not None:
         try:
