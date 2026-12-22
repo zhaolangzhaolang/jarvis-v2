@@ -12,7 +12,7 @@ from .memory import Memory
 from .tools import ToolRegistry
 from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
 from .repair_workflow import create_repair_plan_from_test_run
-from .repair_execution import execute_approved_repair
+from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .tasks import TaskStore
 from .execution_verifier import verify_execution_evidence
 from .agent import AgentOrchestrator
@@ -126,6 +126,7 @@ def ask_jarvis(
     *, raise_model_errors: bool = False, tool_events: list[dict] | None = None,
     tool_names: list[str] | None = None,
     owner_review_artifacts: list[dict] | None = None,
+    repair_task_context: dict | None = None,
 ) -> str:
     """Run a short model -> tool -> model loop; tools stay in the local registry.
 
@@ -188,6 +189,12 @@ def ask_jarvis(
                                 )
                                 if key in preview
                             })
+                            if repair_task_context is not None:
+                                attach_repair_task_context(
+                                    preview["approval_id"],
+                                    repair_task_context.get("task_id"),
+                                    repair_task_context.get("step_index"),
+                                )
                     if tool_events is not None and len(tool_events) < 20:
                         tool_events.append({
                             "tool_name": str(name)[:80] or "unknown",
@@ -1201,6 +1208,7 @@ def main() -> None:
                             tool_events=events,
                             tool_names=CapabilityPlanner.selected_tool_names(plan) if plan else None,
                             owner_review_artifacts=owner_review_artifacts,
+                            repair_task_context={"task_id": task_id, "step_index": step["index"]},
                         ),
                         verify_evidence=verify_execution_evidence,
                     )
@@ -1401,7 +1409,28 @@ def main() -> None:
             approval_id = user_text[len("/approve-repair "):].strip()
             try:
                 print("JARVIS: 执行主人明确批准的一次性修复：")
-                print(execute_approved_repair(approval_id))
+                raw_result = execute_approved_repair(approval_id)
+                print(raw_result)
+                try:
+                    repair_result = json.loads(raw_result)
+                    task_context = repair_result.get("task_context") if isinstance(repair_result, dict) else None
+                    if isinstance(task_context, dict):
+                        verification = repair_result.get("verification") or {}
+                        task_store.record_approved_repair_result(
+                            task_context.get("task_id"), task_context.get("step_index"), {
+                                "approval_id": approval_id,
+                                "path": repair_result.get("path", ""),
+                                "proposed_sha256": repair_result.get("proposed_sha256", ""),
+                                "verification_target": repair_result.get("verification_target", ""),
+                                "status": repair_result.get("status", "verification_error"),
+                                "verification_status": verification.get("status", "unknown"),
+                                "exit_code": verification.get("exit_code"),
+                                "duration_seconds": verification.get("duration_seconds"),
+                            },
+                        )
+                        print("JARVIS: 已将主人批准的修复与测试结果关联回原任务步骤；步骤仍需主人使用 /task-confirm 核验完成。")
+                except (ValueError, OSError, TypeError, json.JSONDecodeError) as link_error:
+                    print(f"JARVIS: 修复已执行，但关联回原任务失败：{link_error}")
             except Exception as exc:
                 print(f"修复执行被拒绝：{exc}")
             continue
