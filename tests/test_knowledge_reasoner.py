@@ -139,7 +139,7 @@ class KnowledgeReasonerTests(unittest.TestCase):
             )
         old = self.reasoner.analyze("Windows")
         old_fact = next(item for item in old["facts"] if item["key"] == "windows_policy")
-        self.assertEqual(old_fact["freshness"], "stale")
+        self.assertEqual(old_fact["freshness"], "aged_over_180_days")
 
         self.memory.review_fact_freshness(
             "windows_policy", "verified_current", "Owner rechecked the current policy"
