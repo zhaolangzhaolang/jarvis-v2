@@ -679,5 +679,47 @@ class TaskStoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.set_step_requirements(task["id"], 2, ["test_report"])
 
+
+class TestTaskPriorityAndDependencies(unittest.TestCase):
+    def test_priority_and_step_dependencies_are_persisted_with_legacy_defaults(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("依赖调度", ["先准备", "再执行", "最后复核"],
+                                priority="high", step_dependencies={2: [1], 3: [1, 2]})
+            self.assertEqual(task["priority"], "high")
+            self.assertEqual([step["depends_on"] for step in task["steps"]], [[], [1], [1, 2]])
+            reopened = TaskStore(home).get(task["id"])
+            self.assertEqual(reopened["priority"], "high")
+            self.assertEqual(reopened["steps"][1]["depends_on"], [1])
+            legacy = store.create("旧格式兼容", ["单步"])
+            self.assertEqual(legacy["priority"], "normal")
+            self.assertEqual(legacy["steps"][0]["depends_on"], [])
+
+    def test_priority_can_be_changed_and_invalid_priorities_are_rejected(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("调整优先级", ["执行"])
+            updated = store.set_priority(task["id"], "urgent")
+            self.assertEqual(updated["priority"], "urgent")
+            self.assertEqual(updated["priority_history"][-1]["to"], "urgent")
+            for value in ("", "critical", None, 1):
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    store.set_priority(task["id"], value)
+
+    def test_invalid_or_cyclic_step_dependencies_are_rejected(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            invalid = (
+                {1: [1]}, {1: [2]}, {3: [1]}, {1: [1, 1]},
+                {1: "2"}, {True: [2]}, {1: [True]},
+                {1: [2], 2: [1]}, {1: [2], 2: [3], 3: [1]},
+            )
+            for dependencies in invalid:
+                with self.subTest(dependencies=dependencies), self.assertRaises(ValueError):
+                    store.create("无效依赖", ["一步", "二步", "三步"],
+                                 step_dependencies=dependencies)
+            with self.assertRaises(ValueError):
+                store.create("无效优先级", ["执行"], priority="critical")
+
 if __name__ == "__main__":
     unittest.main()

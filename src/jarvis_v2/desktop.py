@@ -224,7 +224,7 @@ def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
 
 
 def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
-    """Read-only next-action guidance; never starts, retries, or completes work."""
+    """Read-only next-action guidance with priority and dependency awareness."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError("任务数量必须在 1 到 50 之间")
     from .execution_verifier import verify_execution_evidence
@@ -234,16 +234,23 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     except Exception as exc:
         return f"任务调度暂不可读：{type(exc).__name__}"
     if not tasks:
-        return "JARVIS / TASK SCHEDULER\n暂无持久化任务。"
+        return "JARVIS / TASK SCHEDULER\\n暂无持久化任务。"
 
     lines = ["JARVIS / TASK SCHEDULER", "MODE  READ-ONLY / OWNER-DIRECTED"]
     for task in tasks:
         task_id = str(task.get("id", "unknown"))
         goal = str(task.get("goal", "未命名任务"))[:100]
-        lines.extend(["", f"TASK  {goal}", f"ID  {task_id}  /  {str(task.get('status', 'unknown')).upper()}"])
+        priority = task.get("priority", "normal")
+        if priority not in {"urgent", "high", "normal", "low"}:
+            priority = "normal"
+        lines.extend(["", f"TASK  {goal}",
+                      f"ID  {task_id}  /  {str(task.get('status', 'unknown')).upper()}",
+                      f"PRIORITY  {priority.upper()}"])
+        steps = task.get("steps", [])[:50]
+        step_by_index = {item.get("index"): item for item in steps}
         decision = "DONE"
         recommendation = "所有步骤均已完成；无需调度。"
-        for step in task.get("steps", [])[:50]:
+        for step in steps:
             status = step.get("status")
             if status == "completed":
                 continue
@@ -267,23 +274,31 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
             elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
                 decision = "OWNER ACTION"
                 recommendation = f"步骤 {index}「{description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
-            elif status == "in_progress":
-                decision = "READY TO RUN"
-                recommendation = f"步骤 {index}「{description}」处于 in_progress 且没有遗留尝试；主人可发起 /task-work。"
-            elif status == "pending":
-                decision = "WAITING"
-                recommendation = f"步骤 {index}「{description}」尚未启动；主人先将其设为 in_progress，再发起 /task-work。"
             else:
-                decision = "OWNER ACTION"
-                recommendation = f"步骤 {index}「{description}」状态为 {status!r}，需要主人检查任务数据。"
+                dependencies = step.get("depends_on", [])
+                unfinished = [dep for dep in dependencies
+                              if dep in step_by_index and step_by_index[dep].get("status") != "completed"]
+                if unfinished:
+                    dependency_text = "、".join(str(dep) for dep in unfinished)
+                    decision = "WAITING"
+                    recommendation = f"步骤 {index}「{description}」依赖步骤 {dependency_text}；依赖尚未由主人确认完成，当前不可执行。"
+                elif status == "in_progress":
+                    decision = "READY TO RUN"
+                    recommendation = f"步骤 {index}「{description}」依赖已满足且处于 in_progress；主人可发起 /task-work。"
+                elif status == "pending":
+                    decision = "WAITING"
+                    recommendation = f"步骤 {index}「{description}」尚未启动；主人先将其设为 in_progress，再发起 /task-work。"
+                else:
+                    decision = "OWNER ACTION"
+                    recommendation = f"步骤 {index}「{description}」状态为 {status!r}，需要主人检查任务数据。"
             break
         lines.append(f"DECISION  {decision}")
         lines.append(f"NEXT ACTION  {recommendation}")
     lines.append("")
+    lines.append("PRIORITY ORDER  urgent > high > normal > low；仅提供排序提示，不自动抢占或执行。")
     lines.append("GUARDRAILS  不自动重试遗留执行、不自动执行工具、不批准修复、不确认任务完成。")
     lines.append("所有真实执行沿用持久化 attempt 记录；证据核验不等于目标完成，完成仍需主人核验。")
-    return "\n".join(lines)[:16000]
-
+    return "\\n".join(lines)[:16000]
 
 
 def capability_detail_snapshot(item: dict) -> str:

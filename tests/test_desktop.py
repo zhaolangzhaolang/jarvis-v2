@@ -310,5 +310,32 @@ class TestDesktopRepairApprovalSnapshot(unittest.TestCase):
         self.assertIn("rejected", rendered)
 
 
+
+class TestDesktopPriorityAwareScheduler(unittest.TestCase):
+    def test_scheduler_displays_priority_and_waits_for_unfinished_dependencies(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "priority-task", "goal": "按依赖推进", "status": "in_progress",
+            "priority": "urgent", "steps": [
+                {"index": 1, "description": "准备资料", "status": "pending"},
+                {"index": 2, "description": "执行分析", "status": "in_progress", "depends_on": [1]},
+            ],
+        }]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("PRIORITY  URGENT", rendered)
+        self.assertIn("DECISION  WAITING", rendered)
+        self.assertIn("依赖步骤 1", rendered)
+        self.assertIn("urgent > high > normal > low", rendered)
+
+    def test_scheduler_preserves_normal_priority_for_legacy_tasks(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "legacy", "goal": "旧任务", "status": "in_progress",
+            "steps": [{"index": 1, "description": "执行", "status": "in_progress"}],
+        }]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("PRIORITY  NORMAL", rendered)
+        self.assertIn("READY TO RUN", rendered)
+
 if __name__ == "__main__":
     unittest.main()

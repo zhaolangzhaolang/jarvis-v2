@@ -64,7 +64,10 @@ class TaskStore:
                 pass
             raise
 
-    def create(self, goal: str, steps: list[str], context: dict | None = None) -> dict:
+    def create(
+        self, goal: str, steps: list[str], context: dict | None = None,
+        priority: str = "normal", step_dependencies: dict[int, list[int]] | None = None,
+    ) -> dict:
         goal = goal.strip() if isinstance(goal, str) else ""
         if context is not None:
             if not isinstance(context, dict):
@@ -75,6 +78,8 @@ class TaskStore:
                 raise ValueError("任务上下文必须是可序列化的有限 JSON 数据") from exc
             if len(serialized_context) > 16000:
                 raise ValueError("任务上下文超过 16000 字符限制；请拆分提案内容")
+        if not isinstance(priority, str) or priority not in {"urgent", "high", "normal", "low"}:
+            raise ValueError("任务优先级仅允许 urgent、high、normal、low")
         if not goal:
             raise ValueError("任务目标不能为空")
         if not isinstance(steps, list) or not steps or any(
@@ -83,16 +88,46 @@ class TaskStore:
             raise ValueError("任务步骤必须是非空字符串列表")
         if len(steps) > 50:
             raise ValueError("单个任务最多包含 50 个步骤")
+        dependencies = {} if step_dependencies is None else step_dependencies
+        if not isinstance(dependencies, dict):
+            raise ValueError("步骤依赖必须是步骤编号到依赖编号列表的对象")
+        normalized_dependencies = {}
+        for step_index, required in dependencies.items():
+            if isinstance(step_index, bool) or not isinstance(step_index, int) or not 1 <= step_index <= len(steps):
+                raise ValueError("步骤依赖中的步骤编号无效")
+            if not isinstance(required, list) or any(
+                isinstance(value, bool) or not isinstance(value, int)
+                or not 1 <= value <= len(steps) or value == step_index
+                for value in required
+            ) or len(set(required)) != len(required):
+                raise ValueError("依赖编号必须是有效、去重且非自身的步骤编号列表")
+            normalized_dependencies[step_index] = sorted(required)
+        visiting, visited = set(), set()
+        def visit(index: int) -> None:
+            if index in visiting:
+                raise ValueError("步骤依赖不能形成循环")
+            if index in visited:
+                return
+            visiting.add(index)
+            for dependency in normalized_dependencies.get(index, []):
+                visit(dependency)
+            visiting.remove(index)
+            visited.add(index)
+        for index in range(1, len(steps) + 1):
+            visit(index)
         tasks = self._read()
         task = {
             "id": uuid.uuid4().hex[:12],
             "goal": goal,
+            "priority": priority,
             **({"context": context} if context is not None else {}),
             "status": "pending",
             "created_at": self._now(),
             "updated_at": self._now(),
             "steps": [
-                {"index": index, "description": step.strip(), "status": "pending", "status_history": [{"type": "status", "from": None, "to": "pending", "at": self._now()}]}
+                {"index": index, "description": step.strip(), "status": "pending",
+                 "depends_on": normalized_dependencies.get(index, []),
+                 "status_history": [{"type": "status", "from": None, "to": "pending", "at": self._now()}]}
                 for index, step in enumerate(steps, 1)
             ],
         }
@@ -138,6 +173,25 @@ class TaskStore:
         task["updated_at"] = self._now()
         self._write(tasks)
         return task
+
+    def set_priority(self, task_id: str, priority: str) -> dict:
+        """Change a task's scheduling priority with an auditable history event."""
+        if not isinstance(priority, str) or priority not in {"urgent", "high", "normal", "low"}:
+            raise ValueError("任务优先级仅允许 urgent、high、normal、low")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            previous = task.get("priority", "normal")
+            task["priority"] = priority
+            changed_at = self._now()
+            task["priority_history"] = (task.get("priority_history", []) + [{
+                "from": previous, "to": priority, "at": changed_at,
+            }])[-50:]
+            task["updated_at"] = changed_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
 
     def list_tasks(self, limit: int = 20) -> list[dict]:
         if not isinstance(limit, int) or not 1 <= limit <= 100:
