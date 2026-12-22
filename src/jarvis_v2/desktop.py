@@ -465,6 +465,24 @@ def owner_approval_history_snapshot(memory: Any, repair_events: list[dict[str, A
 
 
 
+def task_plan_summary(task: dict) -> str:
+    """Render a persisted plan without implying that any step has been executed."""
+    lines = [
+        "JARVIS / TASK PLAN",
+        f"GOAL  {task.get('goal', '未命名任务')}",
+        f"ID  {task.get('id', 'unknown')}",
+        f"PRIORITY  {str(task.get('priority', 'normal')).upper()}",
+        f"STATUS  {str(task.get('status', 'pending')).upper()}",
+        "",
+    ]
+    for step in task.get('steps', []):
+        index = step.get('index', '?')
+        dependencies = step.get('depends_on', [])
+        suffix = f"  /  DEPENDS ON {', '.join(str(value) for value in dependencies)}" if dependencies else ""
+        lines.append(f"{index}. {step.get('description', '未命名步骤')}{suffix}")
+    lines.extend(["", "PLAN SAVED / NOT EXECUTED", "主人审阅后再通过任务控制入口推进。"])
+    return chr(10).join(lines)
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
