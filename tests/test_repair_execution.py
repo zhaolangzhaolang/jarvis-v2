@@ -66,11 +66,19 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertTrue(result["approval_consumed"])
         self.assertTrue(result["write_performed"])
         self.assertEqual(result["verification"]["status"], "passed")
+        self.assertEqual(result["verification_scope"], "targeted")
+        self.assertFalse(result["full_suite_verified"])
+        self.assertEqual(result["baseline_status"], "not_run")
+        self.assertEqual(result["regression_assessment"], "not_assessed")
         journal = self.root / ".jarvis-home" / "repair-records.jsonl"
         events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
         self.assertEqual([event["event"] for event in events], ["file_written", "tests_executed", "repair_execution_completed"])
         self.assertEqual(events[-1]["status"], "verified")
         self.assertEqual(events[-1]["test_target"], "test_sample.py::SampleTests::test_value")
+        self.assertEqual(events[-1]["verification_scope"], "targeted")
+        self.assertFalse(events[-1]["full_suite_verified"])
+        self.assertEqual(events[-1]["baseline_status"], "not_run")
+        self.assertEqual(events[-1]["regression_assessment"], "not_assessed")
         self.assertEqual(events[-1]["previous_sha256"], original_digest)
         self.assertEqual(events[-1]["new_sha256"], hashlib.sha256(b"value = 2\n").hexdigest())
         self.assertTrue(events[-1]["backup"].endswith("sample.py"))
@@ -83,6 +91,18 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual(backups[0].read_text(encoding="utf-8"), "value = 1\n")
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair(approval_id)
+
+    def test_all_target_marks_full_suite_verified(self) -> None:
+        approval_id, _ = self._prepare("all")
+        with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("passed", 0)):
+            result = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["verification_scope"], "full_suite")
+        self.assertTrue(result["full_suite_verified"])
+        journal = self.root / ".jarvis-home" / "repair-records.jsonl"
+        events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(events[-1]["verification_scope"], "full_suite")
+        self.assertTrue(events[-1]["full_suite_verified"])
 
     def test_real_bounded_test_runner_result_is_parsed_and_verified(self) -> None:
         approval_id, _ = self._prepare()
