@@ -255,6 +255,37 @@ class TaskStoreTests(unittest.TestCase):
         saved = self.store.get(task["id"])
         self.assertEqual(saved["steps"][2]["status"], "pending")
 
+    def test_prepare_task_step_requires_review_before_repeating_reported_attempt(self):
+        task = self.store.create("避免重复执行副作用", ["发送或修改操作"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "上次执行已返回结果，等待主人核验"
+        )
+
+        prepared = prepare_task_step(self.store, task["id"])
+
+        self.assertEqual(prepared["status"], "needs_review")
+        self.assertEqual(prepared["step"]["status"], "in_progress")
+        self.assertEqual(
+            self.store.get(task["id"])["steps"][0]["execution_attempts"][-1]["status"],
+            "reported",
+        )
+
+    def test_owner_can_explicitly_reset_step_before_retry(self):
+        task = self.store.create("主人明确允许重试", ["重新执行当前步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "failed", "上次执行失败，需主人判断是否重试"
+        )
+        self.store.update_step(task["id"], 1, "pending")
+
+        prepared = prepare_task_step(self.store, task["id"])
+
+        self.assertEqual(prepared["status"], "ready")
+        self.assertEqual(prepared["step"]["status"], "in_progress")
+
     def test_prepare_task_step_does_not_skip_blocked_step(self):
         task = self.store.create("存在阻塞", ["需要主人处理", "后续步骤"])
         self.store.update_step(task["id"], 1, "blocked")
