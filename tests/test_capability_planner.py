@@ -21,7 +21,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("run_tests", names)
         self.assertIn("inspect_file", names)
         self.assertNotIn("write_file", names)
-        self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "run_tests"})
+        self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "read_file", "run_tests"})
 
     def test_reports_known_capability_gap_without_inventing_tool(self):
         result = self.planner.plan("请帮我发一封邮件并查看日历会议")
