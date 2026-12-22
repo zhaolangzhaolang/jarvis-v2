@@ -242,6 +242,18 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(missing["missing"], ["not_found"])
             self.assertFalse(missing["potential_conflict"])
 
+    def test_compare_facts_ignores_unrelated_keys_in_same_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("work_mode", "Use Windows", category="preference")
+            memory.remember_fact("food_choice", "Prefer noodles", category="preference")
+
+            result = memory.compare_facts("work_mode", "food_choice")
+
+            self.assertFalse(result["same_topic"])
+            self.assertTrue(result["same_category"])
+            self.assertFalse(result["potential_conflict"])
+
     def test_find_fact_duplicates_groups_case_and_whitespace_variants(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
