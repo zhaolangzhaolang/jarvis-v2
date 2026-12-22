@@ -9,8 +9,12 @@ from typing import Any
 def _workspace_path(value: Any) -> str | None:
     if not isinstance(value, str) or not value or "\\" in value:
         return None
+    # Validate the raw spelling before pathlib normalizes "." and repeated "/".
+    raw_parts = value.split("/")
+    if any(part in {"", ".", ".."} for part in raw_parts):
+        return None
     path = PurePosixPath(value)
-    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+    if path.is_absolute() or ":" in raw_parts[0]:
         return None
     return path.as_posix()
 
@@ -48,7 +52,10 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
     target = report.get("target") if isinstance(report.get("target"), str) else ""
     test_file = _workspace_path(report.get("test_file"))
     source_locations = []
-    for item in report.get("source_locations", [])[:10]:
+    raw_source_locations = report.get("source_locations", [])
+    if not isinstance(raw_source_locations, list):
+        raw_source_locations = []
+    for item in raw_source_locations[:10]:
         if not isinstance(item, dict):
             continue
         path = _workspace_path(item.get("path"))
@@ -63,8 +70,14 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
             if not any(x["path"] == path and x["line"] == line for x in source_locations):
                 source_locations.insert(0, {"path": path, "line": line, "function": str(primary.get("function", ""))[:120]})
 
-    failed_ids = [x[:300] for x in report.get("failed_test_ids", [])[:20] if isinstance(x, str)]
-    failed_tests = [x[:500] for x in report.get("failed_tests", [])[:10] if isinstance(x, str)]
+    raw_failed_ids = report.get("failed_test_ids", [])
+    if not isinstance(raw_failed_ids, list):
+        raw_failed_ids = []
+    raw_failed_tests = report.get("failed_tests", [])
+    if not isinstance(raw_failed_tests, list):
+        raw_failed_tests = []
+    failed_ids = [x[:300] for x in raw_failed_ids[:20] if isinstance(x, str)]
+    failed_tests = [x[:500] for x in raw_failed_tests[:10] if isinstance(x, str)]
     source_context = report.get("source_context", "")
     if not isinstance(source_context, str):
         source_context = ""
