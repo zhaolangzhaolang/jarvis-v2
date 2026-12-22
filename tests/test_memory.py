@@ -404,6 +404,49 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(reopened.get_fact("project_goal")["content"], "Finish Windows brain")
             self.assertEqual(reopened.get_fact("windows_first")["content"], "Windows is primary")
 
+    def test_fact_approval_history_persists_created_updated_and_stale_outcomes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("project_goal", "Start mobile", category="goal")
+
+            update_proposal = memory.prepare_fact_update(
+                "project_goal", "Finish Windows brain", "goal"
+            )
+            updated = memory.approve_fact_update(update_proposal["approval_id"])
+            self.assertEqual(updated["status"], "updated")
+
+            create_proposal = memory.prepare_fact_create(
+                "windows_first", "Windows is primary", "preference"
+            )
+            created = memory.approve_fact_update(create_proposal["approval_id"])
+            self.assertEqual(created["status"], "created")
+
+            stale_proposal = memory.prepare_fact_create(
+                "stale_key", "Proposed value", "other"
+            )
+            memory.remember_fact("stale_key", "Owner saved another value")
+            stale = memory.approve_fact_update(stale_proposal["approval_id"])
+            self.assertEqual(stale["status"], "stale")
+
+            reopened = Memory(database)
+            history = reopened.fact_approval_history()
+            self.assertEqual(
+                {item["outcome"] for item in history},
+                {"created", "updated", "stale"},
+            )
+            self.assertEqual(len(history), 3)
+            self.assertEqual(
+                {item["approval_id"] for item in history},
+                {
+                    update_proposal["approval_id"],
+                    create_proposal["approval_id"],
+                    stale_proposal["approval_id"],
+                },
+            )
+            self.assertEqual(reopened.fact_approval_history(1)[0]["outcome"], "stale")
+            self.assertEqual(reopened.fact_history("project_goal")[0]["content"], "Start mobile")
+
     def test_fact_update_only_targets_existing_facts(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
