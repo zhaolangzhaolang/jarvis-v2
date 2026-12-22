@@ -568,6 +568,16 @@ def main() -> None:
                     print(f"  {item['capability_id']} [{item['status']}] {item.get('name', '')} v{item.get('version', '?')}；验证={item.get('verification_status', 'not_verified')}")
                     if item.get("proposal_id"):
                         print(f"    当前关联成长提案：{item['proposal_id']}")
+                    if item.get("development_task_id"):
+                        try:
+                            linked_task = task_store.get(item["development_task_id"])
+                            print(
+                                f"    开发任务：{linked_task['id']} [{linked_task['status']}] "
+                                f"（{sum(1 for step in linked_task['steps'] if step['status'] == 'completed')}/"
+                                f"{len(linked_task['steps'])} 步已完成）"
+                            )
+                        except ValueError:
+                            print(f"    开发任务：{item['development_task_id']}（任务记录未找到）")
                     history = item.get("proposal_history", [])
                     if history:
                         print("    提案关联历史：" + " -> ".join(str(value) for value in history))
