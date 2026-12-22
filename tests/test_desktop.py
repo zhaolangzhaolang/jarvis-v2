@@ -405,6 +405,31 @@ class TestDesktopGlobalTaskRecommendation(unittest.TestCase):
         self.assertIn("WAITING", rendered)
 
 
+class TestDesktopTaskSchedulerLabels(unittest.TestCase):
+    def test_scheduler_label_shows_priority_status_and_next_step(self):
+        rendered = desktop.task_scheduler_task_label({
+            "goal": "  构建   Windows 大脑 ",
+            "priority": "urgent",
+            "status": "in_progress",
+            "steps": [
+                {"status": "completed", "description": "已完成"},
+                {"status": "pending", "description": "连接真实任务详情"},
+            ],
+        })
+        self.assertIn("[URGENT]", rendered)
+        self.assertIn("[IN_PROGRESS]", rendered)
+        self.assertIn("构建 Windows 大脑", rendered)
+        self.assertIn("连接真实任务详情", rendered)
+
+    def test_scheduler_label_marks_fully_completed_task(self):
+        rendered = desktop.task_scheduler_task_label({
+            "goal": "完成项目",
+            "steps": [{"status": "completed", "description": "结束"}],
+        })
+        self.assertIn("[NORMAL]", rendered)
+        self.assertIn("全部完成", rendered)
+
+
 class TestDesktopPendingPlanReview(unittest.TestCase):
     def test_review_lists_only_untouched_pending_plans(self):
         task_store = Mock()

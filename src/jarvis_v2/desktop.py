@@ -330,6 +330,17 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     return "\n".join(lines)[:16000]
 
 
+def task_scheduler_task_label(task: dict) -> str:
+    """Create a compact, stable task-list label for the Windows command center."""
+    goal = " ".join(str(task.get("goal", "未命名任务")).split())[:42]
+    priority = str(task.get("priority", "normal")).upper()
+    status = str(task.get("status", "unknown")).upper()
+    steps = task.get("steps", [])
+    next_step = next((step for step in steps if step.get("status") != "completed"), None)
+    next_label = str(next_step.get("description", "待确定"))[:28] if next_step else "全部完成"
+    return f"[{priority}] [{status}] {goal}  →  {next_label}"
+
+
 def capability_detail_snapshot(item: dict) -> str:
     lines = [f"CAPABILITY  {item.get('name') or item.get('capability_id', 'unknown')}",
              f"ID  {item.get('capability_id', 'unknown')}", f"VERSION  {item.get('version', '未登记')}",
@@ -976,8 +987,80 @@ class JarvisDesktop:
         self._show_detail_window("JARVIS / TASK LIFECYCLE", content)
 
     def _show_task_scheduler(self) -> None:
-        content = task_scheduler_snapshot(self.tools.task_store)
-        self._show_detail_window("JARVIS / TASK SCHEDULER", content)
+        from tkinter import ttk
+
+        window = self._tk.Toplevel(self.root)
+        window.title("JARVIS / TASK COMMAND CENTER")
+        window.geometry("1040x700")
+        window.configure(bg="#07111f")
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(shell, text="TASK COMMAND CENTER  /  OWNER-DIRECTED",
+                  style="Jarvis.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
+        ttk.Label(shell, text="选择任务查看真实详情；全局推荐只提供决策提示，不会自动启动任务。",
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(4, 10))
+        body = ttk.Frame(shell, style="Jarvis.TFrame")
+        body.pack(fill="both", expand=True)
+        listing = self._tk.Listbox(body, width=42, bg="#081827", fg="#d8f3ff",
+                                   selectbackground="#075985", relief="flat",
+                                   font=("Consolas", 9), exportselection=False)
+        listing.pack(side="left", fill="y", padx=(0, 12))
+        detail = self._tk.Text(body, wrap="word", bg="#081827", fg="#d8f3ff",
+                               insertbackground="#ffffff", relief="flat",
+                               padx=12, pady=12, font=("Consolas", 9))
+        detail.pack(side="left", fill="both", expand=True)
+        detail.configure(state="disabled")
+        state: dict[str, Any] = {"tasks": []}
+
+        def show_content(content: str) -> None:
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", content)
+            detail.configure(state="disabled")
+
+        def selected_task() -> dict | None:
+            selection = listing.curselection()
+            if not selection:
+                return None
+            return state["tasks"][selection[0]]
+
+        def show_selected(_event: Any = None) -> None:
+            task = selected_task()
+            if task is None:
+                return
+            try:
+                current = self.tools.task_store.get(task["id"])
+                show_content(task_detail_snapshot(current))
+            except Exception as exc:
+                show_content(f"任务详情暂不可读：{type(exc).__name__}")
+
+        def refresh() -> None:
+            try:
+                state["tasks"] = self.tools.task_store.list_tasks(limit=50)
+                listing.delete(0, "end")
+                for task in state["tasks"]:
+                    listing.insert("end", task_scheduler_task_label(task))
+                if state["tasks"]:
+                    listing.selection_set(0)
+                    show_selected()
+                else:
+                    show_content(task_scheduler_snapshot(self.tools.task_store))
+            except Exception as exc:
+                state["tasks"] = []
+                listing.delete(0, "end")
+                show_content(f"任务列表暂不可读：{type(exc).__name__}")
+
+        listing.bind("<<ListboxSelect>>", show_selected)
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
+        actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(actions, text="全局推荐", command=lambda: show_content(
+            task_scheduler_snapshot(self.tools.task_store))).pack(side="left")
+        ttk.Button(actions, text="打开所选任务详情", style="Jarvis.TButton",
+                   command=show_selected).pack(side="left", padx=8)
+        ttk.Button(actions, text="打开计划审阅",
+                   command=self._open_plan_review).pack(side="left")
+        ttk.Button(actions, text="刷新", command=refresh).pack(side="right")
+        refresh()
 
     def _show_latest_task_detail(self) -> None:
         try:
