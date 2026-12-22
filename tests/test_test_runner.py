@@ -104,6 +104,23 @@ class TestRunnerTests(unittest.TestCase):
         import json
         self.assertEqual(json.loads(json.dumps(report, ensure_ascii=False))["status"], "failed")
 
+    def test_report_links_failure_to_test_id_and_primary_source(self) -> None:
+        source = self.root / "src"
+        source.mkdir()
+        (source / "service.py").write_text("def run():\n    raise RuntimeError('bad')\n", encoding="utf-8")
+        output = (
+            "ERROR: test_broken (test_sample.Sample.test_broken)\n"
+            '  File "tests/test_sample.py", line 3, in test_broken\n'
+            '  File "src/service.py", line 2, in run\n'
+            "RuntimeError: bad\n"
+        )
+        report = build_test_failure_report(output, "failed", "test_sample.py", 0.2, 1, self.root)
+        self.assertEqual(report["failed_test_ids"], ["test_sample.Sample.test_broken"])
+        self.assertEqual(report["test_file"], "test_sample.py")
+        self.assertEqual(report["test_class"], "Sample")
+        self.assertEqual(report["test_method"], "test_broken")
+        self.assertEqual(report["primary_source_location"]["path"], "src/service.py")
+
     def test_timeout_report_labels_cause_as_unconfirmed(self) -> None:
         report = build_test_failure_report(
             "test_wait (test_sample.Sample.test_wait) ...\n", "timeout",
