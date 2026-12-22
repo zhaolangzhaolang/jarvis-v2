@@ -74,6 +74,14 @@ class Memory:
                 outcome TEXT NOT NULL CHECK(outcome IN ('created', 'updated', 'stale')),
                 reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_rejection_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                approval_id TEXT NOT NULL UNIQUE,
+                key TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL,
+                reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS fact_review_decisions (
                 candidate_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL CHECK(status IN ('keep', 'corrected', 'ignore')),
@@ -322,6 +330,37 @@ class Memory:
             )
         return {
             "status": result_status,
+            "key": pending["key"],
+            "content": pending["content"],
+            "category": pending["category"],
+        }
+
+    def reject_fact_approval(self, approval_id: str) -> dict[str, object]:
+        """Reject one pending memory proposal and persist the owner's decision."""
+        if not isinstance(approval_id, str) or not approval_id.strip():
+            raise ValueError("approval id is required")
+        normalized_id = approval_id.strip()
+        pending = self._pending_fact_updates.pop(normalized_id, None)
+        if pending is None:
+            return {"status": "invalid_or_used"}
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT approval_id FROM pending_fact_approvals WHERE approval_id = ?",
+                (normalized_id,),
+            ).fetchone()
+            if row is None:
+                return {"status": "invalid_or_used"}
+            db.execute(
+                "DELETE FROM pending_fact_approvals WHERE approval_id = ?",
+                (normalized_id,),
+            )
+            db.execute(
+                """INSERT INTO fact_rejection_history(approval_id, key, content, category)
+                   VALUES (?, ?, ?, ?)""",
+                (normalized_id, pending["key"], pending["content"], pending["category"]),
+            )
+        return {
+            "status": "rejected",
             "key": pending["key"],
             "content": pending["content"],
             "category": pending["category"],

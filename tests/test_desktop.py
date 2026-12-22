@@ -164,5 +164,18 @@ class TestDesktopMemoryDetailSnapshot(unittest.TestCase):
         self.assertIn("RECENT OWNER APPROVAL OUTCOMES", rendered)
 
 
+class TestDesktopOwnerApprovalSnapshot(unittest.TestCase):
+    def test_owner_approval_snapshot_shows_proposal_and_expected_value(self):
+        rendered = desktop.owner_approval_snapshot([{
+            "approval_id": "approval-42", "operation": "update", "key": "project_goal",
+            "category": "goal", "content": "Finish Windows brain",
+            "expected_content": "Start mobile", "created_at": "2026-12-22",
+        }])
+        self.assertIn("approval-42", rendered)
+        self.assertIn("project_goal", rendered)
+        self.assertIn("Finish Windows brain", rendered)
+        self.assertIn("Start mobile", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()

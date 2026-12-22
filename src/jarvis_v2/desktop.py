@@ -219,6 +219,25 @@ def memory_detail_snapshot(memory: Any) -> str:
     return "\n".join(lines)[:24000]
 
 
+def owner_approval_snapshot(proposals: list[dict[str, Any]]) -> str:
+    """Summarize pending owner decisions without applying any proposal."""
+    if not proposals:
+        return "当前没有等待主人处理的记忆提案。"
+    lines = [f"PENDING OWNER DECISIONS  {len(proposals)}"]
+    for proposal in proposals[:20]:
+        operation = "CREATE" if proposal.get("operation") == "create" else "UPDATE"
+        lines.extend([
+            "",
+            f"{operation}  {proposal.get('key', 'unknown')}  [{proposal.get('category', 'other')}]",
+            f"APPROVAL ID  {proposal.get('approval_id', 'unknown')}",
+            f"PROPOSED CONTENT  {str(proposal.get('content', ''))[:1000]}",
+            f"CREATED  {proposal.get('created_at', 'unknown')}",
+        ])
+        if proposal.get("expected_content") is not None:
+            lines.append(f"CURRENT CONTENT  {str(proposal.get('expected_content', ''))[:1000]}")
+    return "\n".join(lines)[:16000]
+
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
@@ -312,6 +331,8 @@ class JarvisDesktop:
         intelligence_heading.pack(fill="x")
         ttk.Label(intelligence_heading, text="CAPABILITIES  /  MEMORY", font=("Consolas", 9, "bold"),
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(intelligence_heading, text="主人审批", style="Jarvis.TButton",
+                   command=self._show_owner_approval_center).pack(side="right", padx=(6, 0))
         ttk.Button(intelligence_heading, text="记忆详情", style="Jarvis.TButton",
                    command=self._show_memory_detail).pack(side="right", padx=(6, 0))
         ttk.Button(intelligence_heading, text="能力详情", style="Jarvis.TButton",
@@ -398,6 +419,94 @@ class JarvisDesktop:
         except Exception as exc:
             content = f"记忆详情暂不可读：{type(exc).__name__}"
         self._show_detail_window("JARVIS / LONG-TERM MEMORY", content)
+
+
+    def _show_owner_approval_center(self) -> None:
+        from tkinter import messagebox, ttk
+
+        window = self._tk.Toplevel(self.root)
+        window.title("JARVIS / OWNER CONTROL CENTER")
+        window.geometry("820x640")
+        window.configure(bg="#07111f")
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(shell, text="OWNER CONTROL / MEMORY PROPOSALS",
+                  style="Jarvis.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
+        ttk.Label(shell, text="所有变更都需要主人逐项确认；打开此窗口不会执行任何变更。",
+                  style="Jarvis.TLabel").pack(anchor="w", pady=(5, 12))
+        body = ttk.Frame(shell, style="Jarvis.TFrame")
+        body.pack(fill="both", expand=True)
+        listing = self._tk.Listbox(body, width=34, bg="#081827", fg="#d8f3ff",
+                                   selectbackground="#155e75", relief="flat",
+                                   font=("Consolas", 9), exportselection=False)
+        listing.pack(side="left", fill="y", padx=(0, 12))
+        detail = self._tk.Text(body, wrap="word", bg="#081827", fg="#d8f3ff",
+                               relief="flat", padx=12, pady=12, font=("Consolas", 10))
+        detail.pack(side="left", fill="both", expand=True)
+        detail.configure(state="disabled")
+        state = {"proposals": []}
+
+        def set_detail(content: str) -> None:
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", content)
+            detail.configure(state="disabled")
+
+        def show_selected(_event: Any = None) -> None:
+            selected = listing.curselection()
+            if selected:
+                set_detail(owner_approval_snapshot([state["proposals"][selected[0]]]))
+
+        def refresh(select_first: bool = True) -> None:
+            try:
+                proposals = self.memory.pending_fact_approvals()
+            except Exception as exc:
+                proposals = []
+                set_detail(f"审批队列暂不可读：{type(exc).__name__}")
+            state["proposals"] = proposals
+            listing.delete(0, "end")
+            for proposal in proposals:
+                operation = "新增" if proposal.get("operation") == "create" else "更新"
+                listing.insert("end", f"{operation} / {proposal.get('key', 'unknown')}")
+            if proposals and select_first:
+                listing.selection_set(0)
+                show_selected()
+            elif not proposals:
+                set_detail("当前没有等待主人处理的记忆提案。")
+
+        def decide(approved: bool) -> None:
+            selected = listing.curselection()
+            if not selected:
+                messagebox.showinfo("JARVIS", "请先选择一项待处理提案。", parent=window)
+                return
+            proposal = state["proposals"][selected[0]]
+            action = "批准并写入记忆" if approved else "拒绝并记录决定"
+            if not messagebox.askyesno(
+                "主人确认",
+                f"确定要{action}？\n\n{proposal.get('key')}\n{str(proposal.get('content', ''))[:500]}",
+                parent=window,
+            ):
+                return
+            try:
+                result = (self.memory.approve_fact_update(proposal["approval_id"]) if approved
+                          else self.memory.reject_fact_approval(proposal["approval_id"]))
+            except Exception as exc:
+                messagebox.showerror("JARVIS", f"处理失败：{type(exc).__name__}", parent=window)
+                return
+            messagebox.showinfo("JARVIS", f"处理结果：{result.get('status', 'unknown')}", parent=window)
+            self._refresh_dashboard()
+            refresh()
+
+        listing.bind("<<ListboxSelect>>", show_selected)
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
+        actions.pack(fill="x", pady=(12, 0))
+        ttk.Button(actions, text="批准并写入", style="Jarvis.TButton",
+                   command=lambda: decide(True)).pack(side="left")
+        ttk.Button(actions, text="拒绝提案", style="Jarvis.TButton",
+                   command=lambda: decide(False)).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="刷新队列", style="Jarvis.TButton",
+                   command=lambda: refresh(False)).pack(side="right")
+        refresh()
 
     def _draw_hud(self) -> None:
         """Draw a restrained sci-fi HUD tied to the actual interaction state."""

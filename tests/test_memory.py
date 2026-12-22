@@ -766,5 +766,26 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.related_facts("project_goal", limit=0)
 
+    def test_pending_fact_approval_can_be_rejected_and_persists_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            proposal = memory.prepare_fact_create("discarded_fact", "Do not retain", "other")
+            reopened = Memory(database)
+            result = reopened.reject_fact_approval(proposal["approval_id"])
+            self.assertEqual(result["status"], "rejected")
+            self.assertEqual(reopened.pending_fact_approvals(), [])
+            self.assertIsNone(reopened.get_fact("discarded_fact"))
+            with reopened._connection() as db:
+                row = db.execute(
+                    "SELECT approval_id, key, content FROM fact_rejection_history"
+                ).fetchone()
+            self.assertEqual(row, (proposal["approval_id"], "discarded_fact", "Do not retain"))
+            self.assertEqual(
+                reopened.reject_fact_approval(proposal["approval_id"])["status"],
+                "invalid_or_used",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
