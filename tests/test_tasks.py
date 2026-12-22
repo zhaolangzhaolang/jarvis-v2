@@ -52,6 +52,24 @@ class TaskStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_owner_approved_repair_result_is_persisted_without_completing_step(self):
+        task = self.store.create("完成修复", ["实现并验证修复"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        record = {
+            "approval_id": "approval-123", "path": "src/example.py",
+            "verification_target": "test_example.py", "status": "verified",
+            "verification_status": "passed", "proposed_sha256": "a" * 64,
+            "exit_code": 0, "duration_seconds": 1.25,
+        }
+        self.store.record_approved_repair_result(task["id"], 1, record)
+        reopened = TaskStore(Path(self.temp.name))
+        step = reopened.get(task["id"])["steps"][0]
+        self.assertEqual(step["owner_approved_repairs"][0]["approval_id"], "approval-123")
+        self.assertEqual(step["status"], "in_progress")
+        self.assertNotIn("completion_evidence", step)
+        with self.assertRaisesRegex(ValueError, "重复记录"):
+            self.store.record_approved_repair_result(task["id"], 1, record)
+
     def test_task_persists_and_resumes_after_reopening(self):
         task = self.store.create("完成Windows版大脑", ["整理任务", "实现状态保存"])
         self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
