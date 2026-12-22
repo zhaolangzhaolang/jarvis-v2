@@ -483,7 +483,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -556,6 +556,41 @@ def main() -> None:
                 print("  只有你亲自输入上面的确认命令才会更新；旧版本将先归档。")
             except (ValueError, OSError, sqlite3.Error) as exc:
                 print(f"事实更新预览失败：{exc}")
+            continue
+        if user_text.startswith("/fact-revoke "):
+            command, separator, reason = user_text[len("/fact-revoke "):].partition("|")
+            key = command.strip()
+            if not separator:
+                print("用法：/fact-revoke <key> | <撤销原因>")
+                continue
+            try:
+                result = memory.revoke_fact(key, reason)
+                print(f"JARVIS: 已撤销长期记忆 {result['key']}。原始内容保留在本地数据库，但不会再参与常规记忆检索。")
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"记忆撤销失败：{exc}")
+            continue
+        if user_text.startswith("/fact-restore "):
+            key = user_text[len("/fact-restore "):].strip()
+            try:
+                result = memory.restore_fact(key)
+                print(f"JARVIS: 已恢复长期记忆 {result['key']}，现在重新参与常规检索。")
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"记忆恢复失败：{exc}")
+            continue
+        if user_text == "/fact-revoked" or user_text.startswith("/fact-revoked "):
+            raw_limit = user_text[len("/fact-revoked"):].strip() or "20"
+            try:
+                records = memory.list_revoked_facts(int(raw_limit))
+                print(f"JARVIS: 当前有 {len(records)} 条已撤销记忆（只读）：")
+                if not records:
+                    print("  暂无已撤销记忆。")
+                for record in records:
+                    print(
+                        f"  [{record['category']}] {record['key']}: {record['content']} "
+                        f"（原因：{record['reason']}；撤销时间：{record['revoked_at']}）"
+                    )
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"已撤销记忆读取失败：{exc}")
             continue
         if user_text == "/fact-pending":
             try:
