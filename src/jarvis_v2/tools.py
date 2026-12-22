@@ -6,6 +6,7 @@ from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file
 from .project_analysis import analyze_project
 from .test_runner import run_workspace_tests
+from .repair_log import record_repair_tool_event
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -70,10 +71,21 @@ class ToolRegistry:
             digest = argument.get("expected_sha256")
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
                 raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
-            return str(self.write_file(path, content, digest))
-        if not isinstance(argument, str):
-            raise ValueError(f"{name} 工具参数必须是文本")
-        return str(self._tools[name](argument))
+            result = str(self.write_file(path, content, digest))
+            log_arguments = argument
+        else:
+            if not isinstance(argument, str):
+                raise ValueError(f"{name} 工具参数必须是文本")
+            result = str(self._tools[name](argument))
+            log_arguments = {"path": argument} if name == "inspect_file" else (
+                {"target": argument} if name == "run_tests" else {}
+            )
+        if name in {"inspect_file", "write_file", "run_tests"}:
+            try:
+                record_repair_tool_event(name, log_arguments, result)
+            except (OSError, ValueError):
+                pass
+        return result
 
     def model_tool_specs(self) -> list[dict]:
         return [
@@ -114,12 +126,12 @@ class ToolRegistry:
             value = arguments.get("path")
             if not isinstance(value, str):
                 raise ValueError("inspect_file 参数 path 必须是文本")
-            return inspect_workspace_file(value)
+            return self.call("inspect_file", value)
         if name == "run_tests":
             target = arguments.get("target", "all")
             if not isinstance(target, str):
                 raise ValueError("run_tests 参数 target 必须是文本")
-            return self.run_tests(target)
+            return self.call("run_tests", target)
         if name == "write_file":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
