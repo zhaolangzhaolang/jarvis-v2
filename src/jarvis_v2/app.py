@@ -430,6 +430,15 @@ def main() -> None:
                         print(f"      最近执行报告：{step['last_result']}")
                     if step.get("completion_evidence"):
                         print(f"      完成确认依据：{step['completion_evidence']}")
+                    if step.get("block_reason"):
+                        print(f"      当前阻塞原因：{step['block_reason']}")
+                    for event in step.get("status_history", []):
+                        if event.get("type") == "status":
+                            transition = f"{event.get('from')} → {event.get('to')}"
+                            detail = event.get("reason") or event.get("evidence") or ""
+                            print(f"      历史：{event.get('at')} {transition}" + (f"；{detail}" if detail else ""))
+                        elif event.get("type") == "execution_report":
+                            print(f"      历史：{event.get('at')} 已保存执行报告")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
             continue
@@ -489,16 +498,21 @@ def main() -> None:
                 print(f"任务完成确认失败：{exc}")
             continue
         if user_text.startswith("/task-step "):
-            parts = user_text[len("/task-step "):].split()
+            payload = user_text[len("/task-step "):]
+            fields = payload.split("|", 1)
+            parts = fields[0].split()
+            reason = fields[1].strip() if len(fields) == 2 else None
             if len(parts) != 3:
-                print("用法：/task-step <任务ID> <步骤编号> <pending|in_progress|completed|blocked>")
+                print("用法：/task-step <任务ID> <步骤编号> <pending|in_progress|blocked> [| 原因]")
                 continue
             if parts[2] == "completed":
                 print("请使用 /task-confirm <任务ID> <步骤编号> | <完成证据>，记录完成依据后再确认。")
                 continue
             try:
-                task = task_store.update_step(parts[0], int(parts[1]), parts[2])
+                task = task_store.update_step(parts[0], int(parts[1]), parts[2], reason=reason)
                 print(f"JARVIS: 已更新任务 {task['id']}，当前整体状态：{task['status']}。")
+                if parts[2] == "blocked" and reason:
+                    print(f"JARVIS: 阻塞原因已保存：{reason}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务状态更新失败：{exc}")
             continue
