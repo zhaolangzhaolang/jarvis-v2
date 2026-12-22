@@ -19,6 +19,32 @@ class TaskStoreTests(unittest.TestCase):
 
         self.assertEqual(store.path, Path(home) / ".jarvis-v2" / "tasks.json")
 
+    def test_legacy_default_tasks_are_read_and_preserved_on_first_write(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as home:
+            legacy_dir = Path(home) / ".jarvis"
+            legacy_dir.mkdir()
+            legacy_file = legacy_dir / "tasks.json"
+            legacy_task = {
+                "id": "legacy123456",
+                "goal": "旧目录中的任务",
+                "status": "pending",
+                "steps": [{"index": 1, "description": "继续旧任务", "status": "pending"}],
+            }
+            legacy_file.write_text(
+                json.dumps([legacy_task], ensure_ascii=False), encoding="utf-8"
+            )
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "pathlib.Path.home", return_value=Path(home)
+            ):
+                store = TaskStore()
+                self.assertEqual(store.list_tasks()[0]["id"], "legacy123456")
+                store.update_step("legacy123456", 1, "in_progress")
+                self.assertTrue(store.path.exists())
+                self.assertEqual(json.loads(store.path.read_text(encoding="utf-8"))[0]["steps"][0]["status"], "in_progress")
+                self.assertEqual(json.loads(legacy_file.read_text(encoding="utf-8"))[0]["steps"][0]["status"], "pending")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = TaskStore(Path(self.temp.name))
