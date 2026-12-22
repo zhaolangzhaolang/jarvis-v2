@@ -440,6 +440,60 @@ def find_repair_patterns(query: str, limit: int = 10) -> str:
     return json.dumps(result[:max(1, min(limit, 50))], ensure_ascii=False, indent=2)
 
 
+
+def read_experience_feedback_stats(limit: int = 20) -> str:
+    """Summarize recorded feedback without treating usage as proof of success."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("经验统计条数必须在 1 到 100 之间")
+    feedback = [
+        event for event in _events()
+        if event.get("event") == "repair_experience_feedback"
+        and isinstance(event.get("historical_experience_fingerprint"), str)
+    ]
+    grouped: dict[str, dict[str, Any]] = {}
+    totals = {
+        "feedback_records": len(feedback),
+        "applied": 0,
+        "ignored": 0,
+        "applied_verified": 0,
+        "applied_unverified": 0,
+    }
+    for event in feedback:
+        decision = event.get("decision")
+        verified = event.get("current_application_verified") is True
+        if decision == "applied":
+            totals["applied"] += 1
+            totals["applied_verified" if verified else "applied_unverified"] += 1
+        elif decision == "ignored":
+            totals["ignored"] += 1
+        fingerprint = event["historical_experience_fingerprint"]
+        item = grouped.setdefault(fingerprint, {
+            "fingerprint": fingerprint[:12],
+            "feedback_records": 0,
+            "applied": 0,
+            "ignored": 0,
+            "applied_verified": 0,
+            "applied_unverified": 0,
+            "latest_feedback_at": None,
+            "latest_test_status": None,
+        })
+        item["feedback_records"] += 1
+        if decision == "applied":
+            item["applied"] += 1
+            item["applied_verified" if verified else "applied_unverified"] += 1
+        elif decision == "ignored":
+            item["ignored"] += 1
+        item["latest_feedback_at"] = event.get("timestamp")
+        item["latest_test_status"] = event.get("current_test_status", "unknown")
+    ordered = sorted(grouped.values(), key=lambda item: item.get("latest_feedback_at") or "", reverse=True)
+    return json.dumps({
+        "summary": totals,
+        "experiences": ordered[:limit],
+        "interpretation": "applied 仅表示曾采用；只有 current_application_verified=true 才表示对应记录的当前测试通过。未验证记录不计为成功。",
+        "source": "repair_experience_feedback events only",
+    }, ensure_ascii=False, indent=2)
+
+
 def record_experience_feedback(
     fingerprint_prefix: str,
     current_test_target: str,
