@@ -15,9 +15,25 @@ class CapabilityGrowthEngine:
         self,
         evolution: Any,
         experience_lookup: Callable[[str, int], str] | None = None,
+        capability_registry: Any | None = None,
     ) -> None:
         self.evolution = evolution
         self.experience_lookup = experience_lookup or find_repair_patterns
+        self.capability_registry = capability_registry
+
+    @staticmethod
+    def _capability_identity(gap: str) -> tuple[str, str]:
+        known = {
+            "browser": ("browser", "浏览器能力"),
+            "email": ("email", "电子邮件能力"),
+            "calendar": ("calendar", "日历与日程能力"),
+            "mobile": ("mobile", "手机端能力"),
+        }
+        normalized = gap.strip().casefold()
+        if normalized in known:
+            return known[normalized]
+        slug = "".join(char if char.isalnum() or char in "-_" else "-" for char in normalized).strip("-_")
+        return ("gap-" + (slug[:60] or "unknown"), "待补充能力：" + gap[:100])
 
     def propose_for_gap(
         self,
@@ -45,10 +61,29 @@ class CapabilityGrowthEngine:
             + f"\n\n## 动态规划判断\n{str(execution_review.get('reason', ''))[:1000]}"
             + f"\n\n## 历史经验参考（必须重新核验，不代表当前方案已验证）\n{experience[:5000]}"
         ))
+        proposal_path = str(Path(path))
+        proposal_id = Path(path).stem
+        linked_capabilities = []
+        link_errors = []
+        if self.capability_registry is not None:
+            for gap in dict.fromkeys(gaps):
+                capability_id, name = self._capability_identity(gap)
+                try:
+                    item = self.capability_registry.link_proposal(capability_id, name, proposal_id)
+                    linked_capabilities.append({
+                        "capability_id": item["capability_id"],
+                        "status": item["status"],
+                        "proposal_id": item.get("proposal_id"),
+                    })
+                except (OSError, RuntimeError, TypeError, ValueError) as exc:
+                    link_errors.append({"capability_id": capability_id, "error_type": type(exc).__name__})
         return {
             "status": "proposal_created",
-            "path": str(Path(path)),
+            "path": proposal_path,
+            "proposal_id": proposal_id,
             "capability_gaps": list(dict.fromkeys(gaps)),
+            "linked_capabilities": linked_capabilities,
+            "link_errors": link_errors,
             "deployment_authorized": False,
             "installation_performed": False,
         }
