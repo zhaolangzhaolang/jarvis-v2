@@ -529,6 +529,50 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.restore_fact("missing")
 
+    def test_fact_timeline_unifies_versions_approvals_reviews_and_lifecycle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("windows_project_goal", "Build Ubuntu brain", "goal")
+            proposal = memory.prepare_fact_update(
+                "windows_project_goal", "Build Windows brain", "goal"
+            )
+            self.assertEqual(memory.approve_fact_update(proposal["approval_id"])["status"], "updated")
+            memory.review_fact_freshness(
+                "windows_project_goal", "verified_current", "Owner rechecked"
+            )
+            memory.remember_fact(
+                "windows_project_goal_old", "Build cross-platform brain", "goal"
+            )
+            candidate = next(
+                item for item in memory.fact_review()
+                if item["kind"] == "potential_conflict"
+                and any(fact["key"] == "windows_project_goal" for fact in item["facts"])
+            )
+            memory.record_fact_review_decision(
+                candidate["candidate_id"], "keep", "Separate roadmap milestones"
+            )
+            memory.revoke_fact("windows_project_goal", "Superseded")
+            memory.restore_fact("windows_project_goal")
+
+            reopened = Memory(database)
+            timeline = reopened.fact_timeline("windows_project_goal")
+            event_types = {item["event"] for item in timeline}
+            self.assertTrue({
+                "current_fact", "archived_version", "owner_approval",
+                "freshness_review", "conflict_review", "fact_revoked", "fact_restored",
+            }.issubset(event_types))
+            self.assertIn("Build Windows brain", {
+                item.get("content") for item in timeline
+            })
+            self.assertIn("Build Ubuntu brain", {
+                item.get("content") for item in timeline
+            })
+            self.assertEqual(
+                timeline,
+                sorted(timeline, key=lambda item: item.get("occurred_at", ""), reverse=True),
+            )
+
     def test_fact_approval_history_persists_created_updated_and_stale_outcomes(self):
         with tempfile.TemporaryDirectory() as directory:
             database = str(Path(directory) / "memory.sqlite3")
