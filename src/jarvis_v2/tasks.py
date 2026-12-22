@@ -244,6 +244,56 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_approved_repair_result(
+        self, task_id: str, step_index: int, result: dict,
+    ) -> dict:
+        """Link a separately owner-approved repair outcome to its originating task step."""
+        if not isinstance(result, dict):
+            raise ValueError("修复结果必须是对象")
+        required_text = ("approval_id", "path", "verification_target", "status", "verification_status")
+        safe = {}
+        for key in required_text:
+            value = result.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"修复结果缺少有效字段：{key}")
+            safe[key] = value.strip()[:240]
+        digest = result.get("proposed_sha256", "")
+        if digest and (not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest.lower())):
+            raise ValueError("修复结果 proposed_sha256 无效")
+        if digest:
+            safe["proposed_sha256"] = digest.lower()
+        exit_code = result.get("exit_code")
+        if exit_code is not None:
+            if isinstance(exit_code, bool) or not isinstance(exit_code, int):
+                raise ValueError("修复结果 exit_code 必须是整数或 null")
+            safe["exit_code"] = exit_code
+        duration = result.get("duration_seconds")
+        if duration is not None:
+            if isinstance(duration, bool) or not isinstance(duration, (int, float)) or not math.isfinite(duration) or duration < 0:
+                raise ValueError("修复结果 duration_seconds 无效")
+            safe["duration_seconds"] = min(float(duration), 86400.0)
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task["steps"] if item["index"] == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            records = step.setdefault("owner_approved_repairs", [])
+            if any(item.get("approval_id") == safe["approval_id"] for item in records):
+                raise ValueError("该审批修复结果已关联，拒绝重复记录")
+            recorded_at = self._now()
+            safe["recorded_at"] = recorded_at
+            records.append(safe)
+            step["owner_approved_repairs"] = records[-20:]
+            history = step.setdefault("status_history", [])
+            history.append({"type": "owner_approved_repair_linked", "approval_id": safe["approval_id"], "at": recorded_at})
+            step["status_history"] = history[-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def start_step_attempt(self, task_id: str, step_index: int) -> dict:
         """Persist an execution attempt before handing work to the model."""
         tasks = self._read()
