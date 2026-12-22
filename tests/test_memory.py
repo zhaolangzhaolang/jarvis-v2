@@ -148,5 +148,43 @@ class MemoryPersistenceTests(unittest.TestCase):
                         memory.list_facts(invalid)
 
 
+    def test_fact_categories_filter_search_and_update(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal", "Finish Windows brain", category="goal")
+            memory.remember_fact("preference", "Prefer simple Windows setup", category="preference")
+
+            goals = memory.search_facts("Windows", category="goal")
+            self.assertEqual([item["key"] for item in goals], ["goal"])
+            self.assertEqual(goals[0]["category"], "goal")
+
+            memory.remember_fact("goal", "Finish Windows brain before mobile", category="experience")
+            updated = memory.search_facts("mobile")
+            self.assertEqual(updated[0]["category"], "experience")
+            with self.assertRaises(ValueError):
+                memory.remember_fact("bad", "invalid category", category="unknown")
+            with self.assertRaises(ValueError):
+                memory.search_facts("Windows", category="unknown")
+
+    def test_existing_facts_database_is_migrated_without_losing_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "memory.sqlite3"
+            import sqlite3
+            with sqlite3.connect(database) as db:
+                db.execute("""CREATE TABLE facts (
+                    key TEXT PRIMARY KEY,
+                    content TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""")
+                db.execute("INSERT INTO facts(key, content) VALUES (?, ?)", ("legacy_goal", "Keep old fact"))
+
+            memory = Memory(str(database))
+            facts = memory.search_facts("legacy_goal")
+
+            self.assertEqual(len(facts), 1)
+            self.assertEqual(facts[0]["content"], "Keep old fact")
+            self.assertEqual(facts[0]["category"], "other")
+
+
 if __name__ == "__main__":
     unittest.main()
