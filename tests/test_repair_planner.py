@@ -170,6 +170,17 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertIsNone(plan["exit_code"])
         self.assertEqual(plan["runner_next_steps"], report["next_steps"])
 
+    def test_duration_metadata_rejects_non_finite_and_invalid_values(self) -> None:
+        for value in (float("inf"), float("-inf"), float("nan"), -0.1, True, "12"):
+            with self.subTest(duration_seconds=value):
+                report = {"status": "failed", "duration_seconds": value}
+                plan = json.loads(build_repair_plan(json.dumps(report)))
+                self.assertIsNone(plan["duration_seconds"])
+
+        report = {"status": "failed", "duration_seconds": 12.5}
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertEqual(plan["duration_seconds"], 12.5)
+
     def test_passed_report_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "只接受"):
             build_repair_plan(json.dumps({"status": "passed"}))
