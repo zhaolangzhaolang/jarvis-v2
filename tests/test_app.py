@@ -74,5 +74,29 @@ class TestStartupGuidance(unittest.TestCase):
         self.assertIn("读写权限", rendered)
 
 
+    def test_facts_command_lists_persisted_long_term_facts(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/facts", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.list_facts.return_value = [
+                {"key": "project_goal", "content": "Finish Windows brain", "updated_at": "2026-12-22 00:00:00"}
+            ]
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("已保存的长期事实", rendered)
+        self.assertIn("[project_goal] Finish Windows brain", rendered)
+        memory_cls.return_value.list_facts.assert_called_once_with(20)
+
+
 if __name__ == "__main__":
     unittest.main()
