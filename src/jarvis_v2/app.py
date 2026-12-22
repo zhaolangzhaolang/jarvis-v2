@@ -7,7 +7,7 @@ from .brain import Brain
 from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
-from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns
+from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair
 
@@ -144,7 +144,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -378,6 +378,19 @@ def main() -> None:
                 print(tools.call("search_memory", user_text[8:]))
             except (ValueError, OSError, sqlite3.Error) as exc:
                 print(f"记忆检索失败：{exc}")
+            continue
+        if user_text.startswith("/experience-feedback "):
+            parts = user_text[len("/experience-feedback "):].split(maxsplit=3)
+            if len(parts) < 3:
+                print("用法：/experience-feedback <历史经验指纹前缀> <当前测试目标> <applied|ignored> [理由]")
+                continue
+            fingerprint, target, decision = parts[:3]
+            reason = parts[3] if len(parts) == 4 else ""
+            try:
+                path = record_experience_feedback(fingerprint, target, decision, reason)
+                print(f"JARVIS: 已记录经验应用反馈：{path}。当前应用是否验证成功，以日志中的实际测试结果为准。")
+            except (ValueError, OSError) as exc:
+                print(f"经验反馈记录失败：{exc}")
             continue
         if user_text.startswith("/experience "):
             try:
