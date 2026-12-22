@@ -194,6 +194,9 @@ class RepairLogTests(unittest.TestCase):
                 failed = {"status": "failed", "target": "all",
                           "failed_test_ids": ["test_demo.Demo.test_case"], "error_summary": "AssertionError"}
                 record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                record_repair_tool_event("inspect_file", {"path": "src/demo.py"}, f"SHA-256：{'1' * 64}")
+                record_repair_tool_event("write_file", {"path": "src/demo.py", "expected_sha256": "1" * 64},
+                                         f"备份：backup.py\\n新文件 SHA-256：{'2' * 64}")
                 passed = {"status": "passed", "target": "all", "failed_test_ids": [], "exit_code": 0}
                 record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
                 experience = json.loads(find_repair_experience("AssertionError"))[0]
