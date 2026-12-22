@@ -1,0 +1,129 @@
+import unittest
+
+from jarvis_v2.execution_verifier import verify_execution_evidence
+
+
+class TestExecutionEvidenceVerifier(unittest.TestCase):
+    def test_passed_test_report_requires_zero_exit_and_within_five_minutes(self):
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "run_tests",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "test_report",
+                        "result_status": "passed",
+                        "target": "all",
+                        "exit_code": 0,
+                        "duration_seconds": 299.9,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(result["goal_completed"])
+
+    def test_test_timeout_never_counts_as_verified(self):
+        for status, duration in (("timeout", 301), ("passed", 301), ("failed", 2)):
+            with self.subTest(status=status, duration=duration):
+                result = verify_execution_evidence({
+                    "execution_attempts": [{
+                        "status": "reported",
+                        "tool_events": [{
+                            "status": "success",
+                            "result_evidence": {
+                                "kind": "test_report",
+                                "result_status": status,
+                                "exit_code": 1 if status == "failed" else 0,
+                                "duration_seconds": duration,
+                            },
+                        }],
+                    }],
+                })
+                self.assertEqual(result["status"], "needs_review")
+                self.assertFalse(result["goal_completed"])
+
+    def test_file_write_requires_later_matching_inspection(self):
+        before, after = "a" * 64, "b" * 64
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [
+                    {
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_write", "path": "src/app.py",
+                            "before_sha256": before, "after_sha256": after,
+                        },
+                    },
+                    {
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_inspection", "path": "src/app.py",
+                            "sha256": after,
+                        },
+                    },
+                ],
+            }],
+        })
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertEqual(result["verified_checks"][0]["type"], "file_write")
+
+    def test_inspection_before_write_does_not_verify_write(self):
+        before, after = "a" * 64, "b" * 64
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [
+                    {
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_inspection", "path": "src/app.py",
+                            "sha256": after,
+                        },
+                    },
+                    {
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_write", "path": "src/app.py",
+                            "before_sha256": before, "after_sha256": after,
+                        },
+                    },
+                ],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+
+    def test_running_attempt_and_no_attempt_are_not_verified(self):
+        self.assertEqual(
+            verify_execution_evidence({"execution_attempts": []})["status"],
+            "needs_review",
+        )
+        self.assertEqual(
+            verify_execution_evidence({"execution_attempts": [{"status": "running"}]})["status"],
+            "needs_review",
+        )
+
+    def test_preview_or_unrelated_success_does_not_verify_goal(self):
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "file_change_preview",
+                        "result_status": "ready",
+                        "path": "src/app.py",
+                        "write_performed": False,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["goal_completed"])
+
+
+if __name__ == "__main__":
+    unittest.main()
