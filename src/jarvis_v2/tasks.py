@@ -135,6 +135,11 @@ class TaskStore:
                 step["completion_evidence"] = completion_evidence.strip()[:2000]
                 step["completion_confirmed_at"] = changed_at
                 event["evidence"] = step["completion_evidence"]
+            elif status != "completed":
+                # A reopened step must not display stale completion proof as
+                # if it still applied to the current execution.
+                step.pop("completion_evidence", None)
+                step.pop("completion_confirmed_at", None)
             history.append(event)
             step["status_history"] = history[-100:]
             step["status"] = status
