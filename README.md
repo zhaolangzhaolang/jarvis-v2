@@ -61,6 +61,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 模型工具 `create_repair_plan`：根据 `run_tests` 的 failed/timeout JSON 报告及可选历史知识生成只读调查计划，整理失败测试、源码位置、证据和验证顺序；不修改文件、不执行命令，也不把候选原因当作根因
 - `/analyze`：静态分析项目模块、类/函数、导入关系、语法问题和待办标记
 - `/repair-plan [测试目标]`：运行目标测试；若失败或超时，自动关联历史故障模式并生成只读修复调查计划；若通过则不生成修复计划，不会修改文件
+- `preview_file_change`：检查当前文件 SHA-256 后生成 unified diff 预览，不写入文件；主人审阅并明确授权后才执行 `write_file`。
 - `/test`：运行全部 unittest；`/test test_workspace.py`：只运行指定测试文件；`/test test_workspace.py::TestWorkspace::test_read`：只定位运行指定测试类中的单个方法。每次执行 5 分钟硬超时；失败时输出结构化 JSON 报告，包含失败测试、源码位置、错误摘要、候选原因、证据和下一步；候选原因明确标记为待验证假设。超时报告最后可见测试标记，并区分正在执行/输出截断与已完成；该标记不被误报为完成进度
 - `/plan 增加网页搜索能力`：先分析当前项目，再生成具体升级计划；配置模型时由模型结合报告制定，无模型时生成规则模板
 - `/workspace`：查看项目工作区目录
