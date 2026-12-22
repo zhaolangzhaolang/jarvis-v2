@@ -64,6 +64,16 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
                 source_locations.insert(0, {"path": path, "line": line, "function": str(primary.get("function", ""))[:120]})
 
     failed_ids = [x[:300] for x in report.get("failed_test_ids", [])[:20] if isinstance(x, str)]
+    failed_tests = [x[:500] for x in report.get("failed_tests", [])[:10] if isinstance(x, str)]
+    source_context = report.get("source_context", "")
+    if not isinstance(source_context, str):
+        source_context = ""
+    source_context = source_context[:8000]
+    test_identity = {
+        "file": test_file,
+        "class": str(report.get("test_class", ""))[:120],
+        "method": str(report.get("test_method", ""))[:120],
+    }
     summary = str(report.get("error_summary", ""))[:500]
     timeout = report.get("timeout_seconds")
     evidence = []
@@ -187,7 +197,11 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
         "target": target,
         "error_summary": summary,
         "failed_test_ids": failed_ids,
+        "failed_tests": failed_tests,
+        "test_identity": test_identity,
         "source_locations": source_locations,
+        "source_context": source_context,
+        "source_context_note": "只读源码摘录，仅用于定位和核对；不能单独证明根因。",
         "evidence": evidence,
         "possible_causes_are_hypotheses": hypotheses,
         "timeout_seconds": timeout if status == "timeout" else None,
