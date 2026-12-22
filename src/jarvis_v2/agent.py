@@ -13,8 +13,9 @@ class AgentOrchestrator:
     verification and owner confirmation to the existing task workflow.
     """
 
-    def __init__(self, task_store: Any) -> None:
+    def __init__(self, task_store: Any, planner: Any | None = None) -> None:
         self.task_store = task_store
+        self.planner = planner
 
     def run_one_step(
         self,
@@ -37,7 +38,11 @@ class AgentOrchestrator:
 
         task = prepared["task"]
         step = prepared["step"]
-        prompt = build_prompt(task, step)
+        prompt_step = dict(step)
+        if self.planner is not None:
+            capability_plan = self.planner.plan(f"{task.get('goal', '')} {step.get('description', '')}")
+            prompt_step["capability_plan_context"] = self.planner.prompt_context(capability_plan)
+        prompt = build_prompt(task, prompt_step)
         attempt = self.task_store.start_step_attempt(task_id, step["index"])
         tool_events: list[dict] = []
         try:
