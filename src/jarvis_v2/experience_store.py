@@ -162,6 +162,7 @@ class ExperienceStore:
                       else "verified" if item.get("owner_verified") else "unverified")
             result.append({
                 "experience_id": item.get("experience_id"),
+                "created_at": item.get("created_at", ""),
                 "source_attempt_id": item.get("source_attempt_id"),
                 "goal": item.get("goal", ""), "step": item.get("step", ""),
                 "outcome": item.get("outcome", ""),
