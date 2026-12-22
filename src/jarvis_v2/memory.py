@@ -46,6 +46,12 @@ class Memory:
                 note TEXT NOT NULL DEFAULT '',
                 reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_review_candidates (
+                candidate_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                facts_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             columns = {row[1] for row in db.execute("PRAGMA table_info(facts)")}
             if "category" not in columns:
                 db.execute("ALTER TABLE facts ADD COLUMN category TEXT NOT NULL DEFAULT 'other'")
@@ -338,21 +344,55 @@ class Memory:
                 json.dumps(identity, ensure_ascii=False, sort_keys=True).encode("utf-8")
             ).hexdigest()[:12]
         with self._connection() as db:
+            for candidate in candidates:
+                db.execute(
+                    """INSERT OR IGNORE INTO fact_review_candidates(candidate_id, kind, facts_json)
+                       VALUES (?, ?, ?)""",
+                    (
+                        candidate["candidate_id"],
+                        candidate["kind"],
+                        json.dumps(candidate["facts"], ensure_ascii=False, sort_keys=True),
+                    ),
+                )
             reviewed = {row[0] for row in db.execute("SELECT candidate_id FROM fact_review_decisions").fetchall()}
         return [item for item in candidates if item["candidate_id"] not in reviewed][:limit]
 
     def record_fact_review_decision(self, candidate_id: str, status: str, note: str = "") -> dict[str, str]:
-        """Persist the owner disposition for a currently visible review candidate."""
+        """Persist an owner decision against its durable candidate snapshot."""
         if not isinstance(candidate_id, str) or not re.fullmatch(r"[0-9a-f]{12}", candidate_id):
             raise ValueError("candidate_id must be a 12-character review id")
         if status not in {"keep", "corrected", "ignore"}:
             raise ValueError("status must be keep, corrected, or ignore")
         if not isinstance(note, str) or len(note) > 500:
             raise ValueError("note must be a string of at most 500 characters")
-        candidate = next((item for item in self.fact_review(100) if item["candidate_id"] == candidate_id), None)
-        if candidate is None:
-            raise ValueError("review candidate no longer exists or was already handled")
         with self._connection() as db:
+            row = db.execute(
+                "SELECT facts_json FROM fact_review_candidates WHERE candidate_id = ?",
+                (candidate_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("review candidate snapshot does not exist")
+            if db.execute(
+                "SELECT 1 FROM fact_review_decisions WHERE candidate_id = ?",
+                (candidate_id,),
+            ).fetchone():
+                raise ValueError("review candidate was already handled")
+            candidate_facts = json.loads(row[0])
+            if status == "corrected":
+                changed = False
+                for fact in candidate_facts:
+                    current = db.execute(
+                        "SELECT content, category FROM facts WHERE key = ?",
+                        (fact["key"],),
+                    ).fetchone()
+                    if current != (fact["content"], fact["category"]):
+                        changed = True
+                        break
+                if not changed:
+                    raise ValueError(
+                        "cannot mark corrected: candidate facts are unchanged; "
+                        "use /fact-propose and /fact-approve first"
+                    )
             db.execute("""INSERT INTO fact_review_decisions(candidate_id, status, note)
                 VALUES (?, ?, ?) ON CONFLICT(candidate_id) DO UPDATE SET
                 status=excluded.status, note=excluded.note, reviewed_at=CURRENT_TIMESTAMP""",
