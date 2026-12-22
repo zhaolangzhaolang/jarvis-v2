@@ -163,6 +163,15 @@ def main() -> None:
         return
     task_store = TaskStore()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
+    unfinished_attempts = task_store.list_unfinished_attempts()
+    if unfinished_attempts:
+        print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
+        for item in unfinished_attempts:
+            print(
+                f"  任务 {item['task_id']} / 第 {item['step_index']} 步：{item['step_description']}；"
+                f"尝试 {item['id']}，开始于 {item['started_at']}"
+            )
+        print("  请先用 /task-show 或 /task-resume 核对状态和外部副作用，再决定如何处理。")
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
     print(f"运行模式：{brain.status()}")
     if not brain.is_configured:
