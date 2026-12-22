@@ -159,6 +159,37 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "执行尝试结果"):
             self.store.finish_step_attempt(task["id"], 1, attempt["id"], "completed", "不允许")
 
+    def test_unfinished_attempts_are_listed_without_mutation(self):
+        task = self.store.create("启动后检查遗留执行", ["核对外部副作用"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+
+        found = self.store.list_unfinished_attempts(task["id"])
+
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["attempt_id"] if "attempt_id" in found[0] else found[0]["id"], attempt["id"])
+        self.assertEqual(found[0]["status"], "running")
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["execution_attempts"][0]["status"], "running")
+
+    def test_interrupted_attempt_requires_explicit_resolution_before_retry(self):
+        task = self.store.create("显式处理意外退出", ["先核对再继续"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+
+        with self.assertRaisesRegex(ValueError, "已有未结束的执行尝试"):
+            self.store.start_step_attempt(task["id"], 1)
+
+        resolved = self.store.interrupt_step_attempt(
+            task["id"], 1, attempt["id"], "主人已核对外部状态，确认上次进程中断"
+        )
+        saved = resolved["steps"][0]["execution_attempts"][0]
+        self.assertEqual(saved["status"], "interrupted")
+        self.assertEqual(saved["summary"], "主人已核对外部状态，确认上次进程中断")
+        self.assertEqual(self.store.list_unfinished_attempts(task["id"]), [])
+
+        next_attempt = self.store.start_step_attempt(task["id"], 1)
+        self.assertEqual(next_attempt["status"], "running")
+
     def test_task_recovery_context_includes_block_reason_and_recent_report(self):
         details = format_task_step_context({
             "block_reason": "等待主人提供配置文件",
