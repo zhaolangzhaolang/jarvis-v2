@@ -129,11 +129,11 @@ def ask_jarvis(
     messages = [{"role": "system", "content": SYSTEM}, *memory.recent_context(max_messages=20, max_chars=12000)]
     try:
         available_specs = tools.model_tool_specs()
-        if tool_names is not None:
-            allowed = set(tool_names)
+        allowed_tool_names = set(tool_names) if tool_names is not None else None
+        if allowed_tool_names is not None:
             available_specs = [
                 item for item in available_specs
-                if item.get("function", {}).get("name") in allowed
+                if item.get("function", {}).get("name") in allowed_tool_names
             ]
         for _ in range(4):
             response = brain.complete(messages, available_specs)
@@ -151,6 +151,8 @@ def ask_jarvis(
                 name = function.get("name", "")
                 raw_args = function.get("arguments", "{}")
                 try:
+                    if allowed_tool_names is not None and name not in allowed_tool_names:
+                        raise ValueError(f"当前任务路由未开放工具：{name}")
                     arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
                     if not isinstance(arguments, dict):
                         raise ValueError("工具参数必须是 JSON 对象")
