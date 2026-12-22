@@ -49,7 +49,10 @@ def write_workspace_file(relative_path: str, content: str, expected_sha256: str)
         raise ValueError("仅允许工作区内的规范相对路径")
     if any(part.startswith(".") or part in IGNORED_DIRS for part in raw.parts):
         raise ValueError("不允许修改隐藏目录或依赖/构建目录中的文件")
-    target = (root / raw).resolve()
+    candidate = root / raw
+    if any((root.joinpath(*raw.parts[:index])).is_symlink() for index in range(1, len(raw.parts) + 1)):
+        raise ValueError("不允许通过符号链接修改文件")
+    target = candidate.resolve()
     try:
         target.relative_to(root)
     except ValueError:
