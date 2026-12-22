@@ -100,6 +100,34 @@ class TestCapabilityRegistry(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.registry.approve("windows_core", "1.0")
 
+    def test_link_proposal_creates_planned_entry_without_fake_acceptance_checks(self):
+        item = self.registry.link_proposal("browser", "浏览器能力", "proposal-abc")
+        self.assertEqual(item["status"], "planned")
+        self.assertEqual(item["acceptance_checks"], [])
+        self.assertEqual(item["proposal_id"], "proposal-abc")
+        with self.assertRaises(ValueError):
+            self.registry.record_verification(
+                "browser", "unplanned", target="tests/test_browser.py",
+                status="passed", exit_code=0, duration_seconds=1,
+            )
+        with self.assertRaises(ValueError):
+            self.registry.approve("browser", "unplanned")
+
+    def test_linking_new_proposal_preserves_existing_approval_and_contract(self):
+        self.register()
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="passed", exit_code=0, duration_seconds=1,
+        )
+        approved = self.registry.approve("windows_core", "1.0")
+        approved_at = approved["owner_approved_at"]
+        linked = self.registry.link_proposal("windows_core", "Different display name", "proposal-new")
+        self.assertEqual(linked["status"], "available")
+        self.assertEqual(linked["name"], "Windows Core")
+        self.assertEqual(linked["acceptance_checks"], ["tests/test_core.py"])
+        self.assertEqual(linked["owner_approved_at"], approved_at)
+        self.assertEqual(linked["proposal_history"], ["proposal-123", "proposal-new"])
+
     def test_rejects_unregistered_test_target_and_invalid_dependencies(self):
         with self.assertRaises(ValueError):
             self.registry.register("bad", "Bad", "1", ["all"], dependencies=["bad"])
