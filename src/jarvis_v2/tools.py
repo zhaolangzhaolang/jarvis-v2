@@ -6,7 +6,8 @@ from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file
 from .project_analysis import analyze_project
 from .test_runner import run_workspace_tests
-from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns\nfrom .repair_planner import build_repair_plan
+from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
+from .repair_planner import build_repair_plan
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
