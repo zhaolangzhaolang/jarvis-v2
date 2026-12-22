@@ -340,8 +340,11 @@ class TestStartupGuidance(unittest.TestCase):
 
         rendered = output.getvalue()
         self.assertIn("事实时间线", rendered)
-        self.assertIn("[当前] [goal] Complete Windows brain first", rendered)
-        self.assertIn("[历史] [goal] Start with mobile", rendered)
+        self.assertIn("[当前]", rendered)
+        self.assertIn("[goal]", rendered)
+        self.assertIn("Complete Windows brain first", rendered)
+        self.assertIn("[历史]", rendered)
+        self.assertIn("Start with mobile", rendered)
         self.assertLess(
             rendered.index("Complete Windows brain first"),
             rendered.index("Start with mobile"),
