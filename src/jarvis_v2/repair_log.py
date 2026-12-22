@@ -253,7 +253,7 @@ def find_repair_patterns(query: str, limit: int = 10) -> str:
             })
     for pattern in patterns.values():
         if pattern["open_occurrences"]:
-            pattern["lesson"] = "匹配历史中仍有未验证或未解决的故障记录；已验证方案只适用于各自原目标，必须检查当前源码并重新测试。"
+            pattern["lesson"] = "匹配历史中仍有未验证或未解决的故障记录；不得猜测或套用未经验证的步骤，已验证方案只适用于各自原目标，必须检查当前源码并重新测试。"
         elif pattern["verified_solutions"]:
             pattern["lesson"] = "匹配到的历史故障均有验证记录；历史方案仍只对原目标有效，应用前必须检查当前源码并重新测试。"
         else:
