@@ -64,6 +64,10 @@ class ToolRegistry:
         return preview_workspace_file_change(path, content, expected_sha256)
 
     @staticmethod
+    def prepare_repair_change(path: str, content: str, expected_sha256: str) -> str:
+        return prepare_repair_change(path, content, expected_sha256)
+
+    @staticmethod
     def write_file(path: str, content: str, expected_sha256: str) -> str:
         return write_workspace_file(path, content, expected_sha256)
 
@@ -182,11 +186,11 @@ class ToolRegistry:
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str):
                 raise ValueError("preview_file_change 需要 path、content 和 expected_sha256 文本参数")
             return self.call(name, {"path": path, "content": content, "expected_sha256": digest})
-        if name == "write_file":
+        if name == "prepare_repair_change":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
-            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
-                raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
-            return self.call("write_file", arguments)
+            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str):
+                raise ValueError("prepare_repair_change 需要 path、content 和 expected_sha256 文本参数")
+            return self.prepare_repair_change(path, content, digest)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
