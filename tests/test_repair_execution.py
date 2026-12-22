@@ -71,7 +71,7 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual([event["event"] for event in events], ["file_written", "tests_executed", "repair_execution_completed"])
         self.assertEqual(events[-1]["status"], "verified")
         self.assertEqual(events[-1]["test_target"], "test_sample.py::SampleTests::test_value")
-        self.assertEqual(events[-1]["previous_sha256"], hashlib.sha256(b"value = 1\n").hexdigest())
+        self.assertEqual(events[-1]["previous_sha256"], original_digest)
         self.assertEqual(events[-1]["new_sha256"], hashlib.sha256(b"value = 2\n").hexdigest())
         self.assertTrue(events[-1]["backup"].endswith("sample.py"))
         self.assertEqual(result["repair_record"]["status"], "saved")
