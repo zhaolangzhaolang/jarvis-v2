@@ -48,9 +48,9 @@ class TestRunnerTests(unittest.TestCase):
     def test_timeout_is_reported_as_anomaly_not_pass(self) -> None:
         with patch("jarvis_v2.test_runner.subprocess.run", side_effect=subprocess.TimeoutExpired("python", 300)):
             result = run_workspace_tests("test_sample.py")
-        self.assertIn("测试状态：timeout", result)
-        self.assertNotIn("测试状态：passed", result)
-        self.assertIn("300 秒（5 分钟）", result)
+        self.assertIn('"status": "timeout"', result)
+        self.assertNotIn('"status": "passed"', result)
+        self.assertIn('"timeout_seconds": 300', result)
 
     def test_failure_diagnostic_extracts_test_and_source_line(self) -> None:
         output = (
