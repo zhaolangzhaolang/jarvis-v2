@@ -24,8 +24,12 @@ class Memory:
             db.execute("""CREATE TABLE IF NOT EXISTS facts (
                 key TEXT PRIMARY KEY,
                 content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'other',
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(facts)")}
+            if "category" not in columns:
+                db.execute("ALTER TABLE facts ADD COLUMN category TEXT NOT NULL DEFAULT 'other'")
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
@@ -65,37 +69,45 @@ class Memory:
         ]
 
 
-    def remember_fact(self, key: str, content: str) -> None:
-        """Persist a concise, explicitly selected long-term fact."""
+    def remember_fact(self, key: str, content: str, category: str = "other") -> None:
+        """Persist a concise, categorized long-term fact."""
         if not isinstance(key, str) or not key.strip() or len(key) > 80:
             raise ValueError("key must contain 1 to 80 characters")
         if not isinstance(content, str) or not content.strip() or len(content) > 1000:
             raise ValueError("content must contain 1 to 1000 characters")
+        if category not in {"goal", "preference", "experience", "person", "other"}:
+            raise ValueError("category must be goal, preference, experience, person, or other")
         with self._connection() as db:
             db.execute(
-                """INSERT INTO facts(key, content) VALUES (?, ?)
+                """INSERT INTO facts(key, content, category) VALUES (?, ?, ?)
                    ON CONFLICT(key) DO UPDATE SET
-                   content=excluded.content, updated_at=CURRENT_TIMESTAMP""",
-                (key.strip(), content.strip()),
+                   content=excluded.content, category=excluded.category,
+                   updated_at=CURRENT_TIMESTAMP""",
+                (key.strip(), content.strip(), category),
             )
 
-    def search_facts(self, query: str, limit: int = 10) -> list[dict[str, str]]:
+    def search_facts(
+        self, query: str, limit: int = 10, category: str | None = None
+    ) -> list[dict[str, str]]:
         """Search durable facts by key or content."""
         if not isinstance(query, str) or not query.strip() or len(query) > 200:
             raise ValueError("query must contain 1 to 200 characters")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
             raise ValueError("limit must be an integer between 1 and 20")
+        if category is not None and category not in {"goal", "preference", "experience", "person", "other"}:
+            raise ValueError("unsupported fact category")
         with self._connection() as db:
             rows = db.execute(
-                """SELECT key, content, updated_at FROM facts
-                   WHERE instr(lower(key), lower(?)) > 0
-                      OR instr(lower(content), lower(?)) > 0
+                """SELECT key, content, category, updated_at FROM facts
+                   WHERE (instr(lower(key), lower(?)) > 0
+                      OR instr(lower(content), lower(?)) > 0)
+                      AND (? IS NULL OR category = ?)
                    ORDER BY updated_at DESC, key LIMIT ?""",
-                (query.strip(), query.strip(), limit),
+                (query.strip(), query.strip(), category, category, limit),
             ).fetchall()
         return [
-            {"key": key, "content": content, "updated_at": updated_at}
-            for key, content, updated_at in rows
+            {"key": key, "content": content, "category": category, "updated_at": updated_at}
+            for key, content, category, updated_at in rows
         ]
 
     def list_facts(self, limit: int = 20) -> list[dict[str, str]]:
@@ -104,13 +116,13 @@ class Memory:
             raise ValueError("limit must be an integer between 1 and 100")
         with self._connection() as db:
             rows = db.execute(
-                """SELECT key, content, updated_at FROM facts
+                """SELECT key, content, category, updated_at FROM facts
                    ORDER BY updated_at DESC, key LIMIT ?""",
                 (limit,),
             ).fetchall()
         return [
-            {"key": key, "content": content, "updated_at": updated_at}
-            for key, content, updated_at in rows
+            {"key": key, "content": content, "category": category, "updated_at": updated_at}
+            for key, content, category, updated_at in rows
         ]
 
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
