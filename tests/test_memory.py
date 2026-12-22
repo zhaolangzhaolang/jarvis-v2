@@ -55,6 +55,47 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(recent[-1]["content"], "message-24")
 
 
+    def test_search_finds_older_messages_after_they_leave_recent_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.add("user", "请记住项目代号 Phoenix")
+            for index in range(25):
+                memory.add("assistant", f"普通对话 {index}")
+
+            reopened = Memory(str(Path(directory) / "memory.sqlite3"))
+
+            self.assertEqual(
+                reopened.search("Phoenix"),
+                [{
+                    "role": "user",
+                    "content": "请记住项目代号 Phoenix",
+                    "created_at": reopened.search("Phoenix")[0]["created_at"],
+                }],
+            )
+
+    def test_search_returns_matching_messages_in_conversation_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.add("user", "Jarvis should remember this")
+            memory.add("assistant", "I will remember Jarvis")
+            memory.add("user", "unrelated message")
+
+            results = memory.search("jarvis")
+
+            self.assertEqual([item["role"] for item in results], ["user", "assistant"])
+
+    def test_search_rejects_empty_or_invalid_queries_and_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            for query in ("", "   ", "x" * 201, None):
+                with self.subTest(query=query):
+                    with self.assertRaises(ValueError):
+                        memory.search(query)
+            for limit in (0, 21, 1.5, "5", True):
+                with self.subTest(limit=limit):
+                    with self.assertRaises(ValueError):
+                        memory.search("memory", limit)
+
     def test_recent_accepts_zero_and_rejects_invalid_limits(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
