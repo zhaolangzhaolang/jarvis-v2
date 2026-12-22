@@ -1,6 +1,7 @@
 """Small, explicit tool registry callable by the model."""
 from __future__ import annotations
 import ast
+import json
 import operator
 from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
@@ -9,6 +10,7 @@ from .test_runner import run_workspace_tests
 from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
 from .repair_planner import build_repair_plan
 from .repair_execution import prepare_repair_change
+from .memory import Memory
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -28,8 +30,14 @@ def _calculate_node(node):
     raise ValueError("只支持数字及 + - * / // % ** 和括号")
 
 class ToolRegistry:
-    def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
+    def __init__(self, memory: Memory | None = None) -> None:
+        self.memory = memory
+        self._tools = {"search_memory": self.search_memory,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
+
+    def search_memory(self, query: str) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        return json.dumps(self.memory.search(query), ensure_ascii=False)
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -118,6 +126,7 @@ class ToolRegistry:
 
     def model_tool_specs(self) -> list[dict]:
         return [
+            {"type": "function", "function": {"name": "search_memory", "description": "搜索较早的持久化对话记忆，查找当前20条上下文之外的历史信息", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "要查找的关键词或短语，1到200个字符"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "time", "description": "获取当前本地时间", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "calc", "description": "计算简单数学表达式", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "analyze_project", "description": "扫描当前项目 Python 结构和静态问题，不执行代码", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
@@ -134,6 +143,11 @@ class ToolRegistry:
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
+        if name == "search_memory":
+            query = arguments.get("query")
+            if not isinstance(query, str):
+                raise ValueError("search_memory 参数 query 必须是文本")
+            return self.call("search_memory", query)
         if name == "time":
             return self.call("time")
         if name == "calc":
