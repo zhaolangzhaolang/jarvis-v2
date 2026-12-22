@@ -89,3 +89,21 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
         handle.flush()
         os.fsync(handle.fileno())
     return path
+
+
+def read_repair_history(limit: int = 20) -> str:
+    """Return the newest compact repair events without exposing source contents."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("记录条数必须在 1 到 100 之间")
+    path = _home() / _LOG_NAME
+    if not path.is_file():
+        return "暂无修复记录。"
+    with path.open("rb") as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        handle.seek(max(0, size - 256_000), os.SEEK_SET)
+        raw = handle.read().decode("utf-8", errors="replace")
+    lines = [line for line in raw.splitlines() if line.strip()]
+    if len(lines) > limit:
+        lines = lines[-limit:]
+    return "\\n".join(lines) if lines else "暂无修复记录。"
