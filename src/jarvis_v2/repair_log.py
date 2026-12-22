@@ -1,6 +1,7 @@
-"""Compact, evidence-based audit records for repair-related tool calls."""
+"""Compact, evidence-based repair history and reusable experiences."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _LOG_NAME = "repair-records.jsonl"
+_ACTIVE_NAME = "active-repair.json"
 _MAX_EVENT_BYTES = 16_000
 
 
@@ -18,6 +20,29 @@ def _home() -> Path:
 
 def _bounded(value: Any, limit: int = 500) -> str:
     return str(value)[:limit]
+
+
+def _read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _append(event: dict[str, Any]) -> Path:
+    event["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    encoded = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+    if len(encoded) > _MAX_EVENT_BYTES:
+        raise ValueError("修复记录超过大小限制")
+    root = _home()
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / _LOG_NAME
+    with path.open("ab") as handle:
+        handle.write(encoded)
+        handle.flush()
+        os.fsync(handle.fileno())
+    return path
 
 
 def _extract_test_report(result: str) -> dict[str, Any] | None:
@@ -36,10 +61,7 @@ def _extract_test_report(result: str) -> dict[str, Any] | None:
         "duration_seconds": report.get("duration_seconds"),
         "timeout_seconds": report.get("timeout_seconds"),
         "exit_code": report.get("exit_code"),
-        "failed_test_ids": [
-            _bounded(item, 300) for item in (report.get("failed_test_ids") or [])[:20]
-            if isinstance(item, str)
-        ],
+        "failed_test_ids": [_bounded(x, 300) for x in (report.get("failed_test_ids") or [])[:20] if isinstance(x, str)],
         "error_summary": _bounded(report.get("error_summary", "")),
     }
 
@@ -49,23 +71,16 @@ def build_repair_event(name: str, arguments: dict[str, Any], result: str) -> dic
     if name == "inspect_file":
         path = arguments.get("path")
         digest = re.search(r"^SHA-256：([0-9a-f]{64})$", result, re.MULTILINE)
-        if not isinstance(path, str) or not digest:
-            return None
-        return {"event": "file_inspected", "path": _bounded(path), "sha256": digest.group(1)}
-    if name == "write_file":
-        path = arguments.get("path")
-        old_digest = arguments.get("expected_sha256")
+        if isinstance(path, str) and digest:
+            return {"event": "file_inspected", "path": _bounded(path), "sha256": digest.group(1)}
+    elif name == "write_file":
+        path, old_digest = arguments.get("path"), arguments.get("expected_sha256")
         new_digest = re.search(r"新文件 SHA-256：([0-9a-f]{64})", result)
         backup = re.search(r"备份：(.+)", result)
-        if not isinstance(path, str) or not isinstance(old_digest, str) or not new_digest:
-            return None
-        return {
-            "event": "file_written", "path": _bounded(path),
-            "previous_sha256": _bounded(old_digest, 64),
-            "new_sha256": new_digest.group(1),
-            "backup": _bounded(backup.group(1)) if backup else None,
-        }
-    if name == "run_tests":
+        if isinstance(path, str) and isinstance(old_digest, str) and new_digest:
+            return {"event": "file_written", "path": _bounded(path), "previous_sha256": _bounded(old_digest, 64),
+                    "new_sha256": new_digest.group(1), "backup": _bounded(backup.group(1)) if backup else None}
+    elif name == "run_tests":
         report = _extract_test_report(result)
         if report is not None:
             return {"event": "tests_executed", **report}
@@ -73,37 +88,106 @@ def build_repair_event(name: str, arguments: dict[str, Any], result: str) -> dic
 
 
 def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) -> Path | None:
-    """Append a compact event after a successful tool result; return the log path."""
+    """Persist a tool event and maintain one restart-safe active repair context."""
     event = build_repair_event(name, arguments, result)
     if event is None:
         return None
-    event["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    encoded = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    if len(encoded) > _MAX_EVENT_BYTES:
-        raise ValueError("修复记录超过大小限制")
     root = _home()
     root.mkdir(parents=True, exist_ok=True)
-    path = root / _LOG_NAME
-    with path.open("ab") as handle:
-        handle.write(encoded)
-        handle.flush()
-        os.fsync(handle.fileno())
-    return path
+    active_path = root / _ACTIVE_NAME
+    active = _read_json(active_path) or None
+
+    if event["event"] == "tests_executed":
+        if event["status"] in {"failed", "timeout"}:
+            identity = json.dumps([event["target"], sorted(event["failed_test_ids"]), event["error_summary"]],
+                                  ensure_ascii=False, separators=(",", ":"))
+            fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+            session_id = fingerprint[:20]
+            event.update({"repair_session_id": session_id, "issue_fingerprint": fingerprint})
+            event["event"] = "issue_observed"
+            event["occurrence"] = _count_fingerprint(root / _LOG_NAME, fingerprint) + 1
+            active = {"repair_session_id": session_id, "issue_fingerprint": fingerprint,
+                      "target": event["target"], "failed_test_ids": event["failed_test_ids"]}
+            active_path.write_text(json.dumps(active, ensure_ascii=False), encoding="utf-8")
+        elif active and (event["target"] == active.get("target") or
+                         bool(set(event["failed_test_ids"]) & set(active.get("failed_test_ids", [])))):
+            event.update({"repair_session_id": active["repair_session_id"],
+                          "issue_fingerprint": active["issue_fingerprint"]})
+            if event["status"] == "passed":
+                event["event"] = "issue_resolved"
+                try:
+                    active_path.unlink()
+                except FileNotFoundError:
+                    pass
+    elif active:
+        event["repair_session_id"] = active.get("repair_session_id")
+        event["issue_fingerprint"] = active.get("issue_fingerprint")
+
+    return _append(event)
+
+
+def _count_fingerprint(path: Path, fingerprint: str) -> int:
+    if not path.is_file():
+        return 0
+    count = 0
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if item.get("issue_fingerprint") == fingerprint and item.get("event") == "issue_observed":
+                count += 1
+    return count
+
+
+def _events(limit: int = 2000) -> list[dict[str, Any]]:
+    path = _home() / _LOG_NAME
+    if not path.is_file():
+        return []
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        lines = handle.readlines()[-limit:]
+    result = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict):
+            result.append(item)
+    return result
 
 
 def read_repair_history(limit: int = 20) -> str:
-    """Return the newest compact repair events without exposing source contents."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("记录条数必须在 1 到 100 之间")
-    path = _home() / _LOG_NAME
-    if not path.is_file():
-        return "暂无修复记录。"
-    with path.open("rb") as handle:
-        handle.seek(0, os.SEEK_END)
-        size = handle.tell()
-        handle.seek(max(0, size - 256_000), os.SEEK_SET)
-        raw = handle.read().decode("utf-8", errors="replace")
-    lines = [line for line in raw.splitlines() if line.strip()]
-    if len(lines) > limit:
-        lines = lines[-limit:]
-    return "\n".join(lines) if lines else "暂无修复记录。"
+    events = _events(limit)
+    return "\\n".join(json.dumps(item, ensure_ascii=False) for item in events) if events else "暂无修复记录。"
+
+
+def find_repair_experience(query: str, limit: int = 10) -> str:
+    """Search prior issue fingerprints, outcomes, and associated repair steps."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("经验检索关键词不能为空")
+    terms = [term.casefold() for term in re.findall(r"[\\w.-]+", query) if term]
+    events = _events()
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for event in events:
+        fingerprint = event.get("issue_fingerprint")
+        if fingerprint:
+            grouped.setdefault(fingerprint, []).append(event)
+    matches = []
+    for fingerprint, items in grouped.items():
+        observed = next((x for x in items if x.get("event") == "issue_observed"), {})
+        haystack = " ".join([observed.get("target", ""), observed.get("error_summary", ""),
+                             *observed.get("failed_test_ids", [])]).casefold()
+        if not terms or any(term in haystack for term in terms):
+            resolved = any(x.get("event") == "issue_resolved" for x in items)
+            matches.append({"fingerprint": fingerprint[:12], "occurrences": sum(x.get("event") == "issue_observed" for x in items),
+                            "status": "resolved" if resolved else "unverified/open",
+                            "target": observed.get("target"), "error_summary": observed.get("error_summary"),
+                            "failed_test_ids": observed.get("failed_test_ids", []),
+                            "steps": [{"event": x.get("event"), "path": x.get("path")} for x in items
+                                      if x.get("event") in {"file_inspected", "file_written"}]})
+    matches.sort(key=lambda x: x["occurrences"], reverse=True)
+    return json.dumps(matches[:max(1, min(limit, 50))], ensure_ascii=False, indent=2) if matches else "没有找到匹配的历史修复经验。"
