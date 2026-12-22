@@ -106,6 +106,34 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_history_command_displays_archived_versions(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-history project_goal", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.fact_history.return_value = [{
+                "key": "project_goal",
+                "content": "Start with mobile",
+                "category": "goal",
+                "updated_at": "2026-12-21 00:00:00",
+                "archived_at": "2026-12-22 00:00:00",
+            }]
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("历史版本", rendered)
+        self.assertIn("Start with mobile", rendered)
+        memory_cls.return_value.fact_history.assert_called_once_with("project_goal")
+
+
     def test_fact_command_displays_one_persisted_fact(self):
         output = io.StringIO()
         with (
