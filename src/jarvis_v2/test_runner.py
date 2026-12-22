@@ -157,7 +157,7 @@ def build_test_failure_report(output: str, status: str, target: str,
 
     failed_test_ids = []
     for failure in failures:
-        match = re.search(r"\\(([^()]+)\\)$", failure)
+        match = re.search(r"\(([^()]+)\)$", failure)
         if match:
             failed_test_ids.append(match.group(1))
     parsed_test = failed_test_ids[0] if failed_test_ids else None
