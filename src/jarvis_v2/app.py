@@ -507,7 +507,10 @@ def main() -> None:
                 for item in items:
                     print(f"  {item['capability_id']} [{item['status']}] {item.get('name', '')} v{item.get('version', '?')}；验证={item.get('verification_status', 'not_verified')}")
                     if item.get("proposal_id"):
-                        print(f"    关联成长提案：{item['proposal_id']}")
+                        print(f"    当前关联成长提案：{item['proposal_id']}")
+                    history = item.get("proposal_history", [])
+                    if history:
+                        print("    提案关联历史：" + " -> ".join(str(value) for value in history))
                     if not item.get("acceptance_checks"):
                         print("    尚未定义验收测试；不得验证或启用。")
             except (ValueError, OSError, RuntimeError) as exc:
@@ -518,7 +521,7 @@ def main() -> None:
             try:
                 item = capability_registry.get(capability_id)
                 print(f"JARVIS: 能力详情：{item['capability_id']} / {item['name']}")
-                for key in ("status", "version", "proposal_id", "dependencies", "acceptance_checks", "verification_status", "verification", "last_verified_at", "owner_approved_at"):
+                for key in ("status", "version", "proposal_id", "proposal_history", "dependencies", "acceptance_checks", "verification_status", "verification", "last_verified_at", "owner_approved_at"):
                     print(f"  {key}: {item.get(key)}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力详情读取失败：{exc}")
