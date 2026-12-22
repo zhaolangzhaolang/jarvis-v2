@@ -2,15 +2,30 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 
 def _normalized(value: str) -> str:
-    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
+    return " ".join(re.findall(r"[^\\W_]+", value.casefold()))
+
+
+def _age_label(timestamp: str) -> str:
+    """Describe record age without treating age as proof of truth or falsehood."""
+    if not timestamp:
+        return "unknown"
+    try:
+        value = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        age_days = max(0, (datetime.now(timezone.utc) - value).days)
+    except (TypeError, ValueError):
+        return "unknown"
+    return "aged_over_180_days" if age_days > 180 else "recent_or_within_180_days"
 
 
 class KnowledgeReasoner:
-    """Surface related knowledge and possible conflicts without changing source records."""
+    """Surface provenance, chronology, and possible conflicts without source mutation."""
 
     def __init__(
         self,
@@ -36,6 +51,19 @@ class KnowledgeReasoner:
 
         fact_items = {item["key"]: item for item in facts}
         fact_items.update(related)
+        fact_evidence = []
+        for item in fact_items.values():
+            updated_at = item.get("updated_at", "")
+            fact_evidence.append({
+                **item,
+                "source_type": "owner_long_term_memory",
+                "evidence_class": "stored_fact_not_independently_verified",
+                "freshness": _age_label(updated_at),
+                "source_timestamp": updated_at,
+                "confidence_basis": "主人保存的结构化长期记忆；记录存在不等于当前仍然正确，需结合更新时间和当前上下文复核。",
+            })
+        fact_evidence.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+
         fact_conflicts = []
         values = list(fact_items.values())
         for index, first in enumerate(values):
@@ -48,10 +76,33 @@ class KnowledgeReasoner:
                     fact_conflicts.append({
                         "keys": [first["key"], second["key"]],
                         "category": first["category"],
+                        "evidence": [
+                            {"key": item["key"], "updated_at": item.get("updated_at", ""),
+                             "content": item.get("content", "")}
+                            for item in (first, second)
+                        ],
+                        "chronology": "按各条记忆更新时间比较；较新记录不自动证明其内容正确。",
                         "reason": "同主题、同类别的长期事实内容不同；可能是版本更新，也可能是真正冲突。",
                     })
 
         experiences = self.experience_store.search(query, limit=min(limit * 2, 20))
+        for item in experiences:
+            item["source_type"] = "task_execution_experience"
+            item["evidence_class"] = (
+                "owner_confirmed_historical_outcome" if item.get("status") == "verified"
+                else "historical_outcome_unverified"
+            )
+            item["freshness"] = (
+                "stale" if item.get("status") == "stale"
+                else _age_label(item.get("created_at") or item.get("timestamp", ""))
+            )
+            item["confidence_basis"] = (
+                "主人曾确认该次任务的reported结果；仅证明当次记录，不保证当前环境或未来执行仍适用。"
+                if item.get("status") == "verified"
+                else "未获得主人对该次结果的确认；只能作为待核对的历史线索。"
+            )
+        experiences.sort(key=lambda item: item.get("created_at") or item.get("timestamp", ""), reverse=True)
+
         grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for item in experiences:
             key = (_normalized(item.get("goal", "")), _normalized(item.get("step", "")))
@@ -69,6 +120,16 @@ class KnowledgeReasoner:
             if len(outcomes & {"reported", "failed"}) > 1 or len(feedback) > 1:
                 experience_conflicts.append({
                     "experience_ids": [item["experience_id"] for item in group],
+                    "evidence": [
+                        {"experience_id": item["experience_id"], "status": item.get("status"),
+                         "outcome": item.get("outcome"), "created_at": item.get("created_at", ""),
+                         "timestamp": item.get("timestamp", ""),
+                         "source_attempt_id": item.get("source_attempt_id"),
+                         "tool_names": [event.get("tool") for event in item.get("tool_events", [])],
+                         "feedback": item.get("feedback", [])}
+                        for item in group
+                    ],
+                    "chronology": "按经验创建时间排序；不同状态和时间的记录不可直接视为同等证据。",
                     "outcomes": sorted(str(value) for value in outcomes),
                     "feedback": sorted(feedback),
                     "reason": "相同目标和步骤出现不同执行结果或相反应用反馈；需比较当时环境、工具和证据，不能简单判定旧经验错误。",
@@ -83,14 +144,15 @@ class KnowledgeReasoner:
 
         return {
             "query": query.strip(),
-            "facts": list(fact_items.values())[:limit * 3],
+            "facts": fact_evidence[:limit * 3],
             "experiences": experiences,
             "fact_conflicts": fact_conflicts,
             "experience_conflicts": experience_conflicts,
             "engineering_knowledge": engineering_knowledge,
             "interpretation": (
-                "这是基于可检索记录生成的线索，不是事实裁决。不同结果可能来自环境变化；"
-                "verified 只代表主人确认过该次任务，不保证未来仍适用。"
+                "这是基于可检索记录生成的线索，不是事实裁决。长期记忆是主人保存的记录，"
+                "不等于独立验证的当前事实；verified 只代表主人确认过该次任务，不保证未来仍适用。"
+                "过时、未确认和工程模式记录均不得自动升级为当前事实。"
             ),
             "source_status": {
                 "long_term_memory": "available",
@@ -106,19 +168,24 @@ class KnowledgeReasoner:
             result["interpretation"],
         ]
         for fact in result["facts"]:
-            lines.append(f"- 长期记忆 [{fact['category']}] {fact['key']}: {fact['content']}")
+            lines.append(
+                f"- 主人长期记忆 [{fact['category']}] [{fact['freshness']}] "
+                f"{fact['key']}（更新时间={fact.get('updated_at', 'unknown')}）：{fact['content']}"
+            )
         for conflict in result["fact_conflicts"]:
             lines.append(f"- 潜在记忆冲突 {', '.join(conflict['keys'])}：{conflict['reason']}")
         for item in result["experiences"]:
             lines.append(
-                f"- 任务经验 [{item['status']}] {item['experience_id']} "
-                f"{item['goal']} / {item['step']}；结果={item['outcome']}"
+                f"- 历史任务经验 [{item['status']}/{item['freshness']}] "
+                f"{item['experience_id']} {item['goal']} / {item['step']}；"
+                f"结果={item['outcome']}；创建={item.get('created_at', 'unknown')}；"
+                f"核验={item['verification_status']}"
             )
         for conflict in result["experience_conflicts"]:
             lines.append(
                 f"- 经验结果分歧 {', '.join(conflict['experience_ids'])}：{conflict['reason']}"
             )
         if result["engineering_knowledge"]:
-            lines.append("工程知识参考（需回到原始证据核对）：")
+            lines.append("工程知识参考（来源于历史修复记录，验证状态需回到原始证据核对）：")
             lines.append(result["engineering_knowledge"])
-        return "\n".join(lines)
+        return "\\n".join(lines)
