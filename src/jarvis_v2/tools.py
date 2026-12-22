@@ -32,7 +32,7 @@ def _calculate_node(node):
 class ToolRegistry:
     def __init__(self, memory: Memory | None = None) -> None:
         self.memory = memory
-        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
@@ -52,6 +52,11 @@ class ToolRegistry:
             self.memory.search_facts(query, limit=limit, category=category),
             ensure_ascii=False,
         )
+
+    def related_facts(self, key: str, limit: int = 5) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        return json.dumps(self.memory.related_facts(key, limit=limit), ensure_ascii=False)
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -144,6 +149,7 @@ class ToolRegistry:
 
             {"type": "function", "function": {"name": "remember_fact", "description": "将主人明确表达的长期目标、稳定偏好或重要事实保存为可更新的长期记忆；使用简洁稳定的 key，避免保存临时信息或敏感信息", "parameters": {"type": "object", "properties": {"key": {"type": "string", "description": "稳定记忆标识，例如 project_goal"}, "content": {"type": "string", "description": "需要长期保留的事实，最多1000字符"}, "category": {"type": "string", "enum": ["goal", "preference", "experience", "person", "other"], "description": "记忆分类，默认 other"}}, "required": ["key", "content"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "search_facts", "description": "搜索已保存的结构化长期事实记忆；与原始对话记录搜索 search_memory 不同", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}, "category": {"type": "string", "enum": ["goal", "preference", "experience", "person", "other"]}}, "required": ["query"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "related_facts", "description": "按共享主题词检索与指定长期事实相关的记忆；只读启发式关联，返回共同词和分类关系，不代表事实矛盾或因果", "parameters": {"type": "object", "properties": {"key": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["key"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "time", "description": "获取当前本地时间", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "calc", "description": "计算简单数学表达式", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "analyze_project", "description": "扫描当前项目 Python 结构和静态问题，不执行代码", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
@@ -185,6 +191,13 @@ class ToolRegistry:
             if category is not None and not isinstance(category, str):
                 raise ValueError("search_facts 参数 category 必须是文本")
             return self.search_facts(query, limit=limit, category=category)
+        if name == "related_facts":
+            key, limit = arguments.get("key"), arguments.get("limit", 5)
+            if not isinstance(key, str):
+                raise ValueError("related_facts 参数 key 必须是文本")
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise ValueError("related_facts 参数 limit 必须是1到20之间的整数")
+            return self.related_facts(key, limit=limit)
         if name == "time":
             return self.call("time")
         if name == "calc":
