@@ -143,6 +143,31 @@ class TestStartupGuidance(unittest.TestCase):
         )
         memory_cls.return_value.approve_fact_update.assert_called_once_with("approval-code")
 
+    def test_fact_review_mark_command_records_owner_decision(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-review-mark abcdef123456 keep both valid", "/fact-review-history", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.record_fact_review_decision.return_value = {
+                "candidate_id": "abcdef123456", "status": "keep", "note": "both valid"}
+            memory_cls.return_value.fact_review_decisions.return_value = [{
+                "candidate_id": "abcdef123456", "status": "keep", "note": "both valid",
+                "reviewed_at": "2026-12-22 00:00:00"}]
+            app.main()
+        rendered = output.getvalue()
+        self.assertIn("已记录审查结果：保留", rendered)
+        self.assertIn("已处理 1 项", rendered)
+        memory_cls.return_value.record_fact_review_decision.assert_called_once_with(
+            "abcdef123456", "keep", "both valid")
+
     def test_fact_review_command_displays_candidates_read_only(self):
         output = io.StringIO()
         with (
