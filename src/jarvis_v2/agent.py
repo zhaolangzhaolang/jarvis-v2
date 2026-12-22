@@ -4,6 +4,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from .dynamic_planner import DynamicExecutionPlanner
+
 
 class AgentOrchestrator:
     """Coordinate plan selection, execution, observation, and persistence.
@@ -13,9 +15,10 @@ class AgentOrchestrator:
     verification and owner confirmation to the existing task workflow.
     """
 
-    def __init__(self, task_store: Any, planner: Any | None = None) -> None:
+    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None) -> None:
         self.task_store = task_store
         self.planner = planner
+        self.dynamic_planner = dynamic_planner or DynamicExecutionPlanner()
 
     def run_one_step(
         self,
@@ -82,11 +85,15 @@ class AgentOrchestrator:
                 "ready_for_owner_review": False,
                 "goal_completed": False,
             }
+        execution_review = self.dynamic_planner.review(
+            updated_task, updated_step, verification, capability_plan
+        )
         return {
             "status": "reported",
             "task": updated_task,
             "step": updated_step,
             "attempt": updated_step["execution_attempts"][-1],
             "verification": verification,
+            "execution_review": execution_review,
             "result": result,
         }
