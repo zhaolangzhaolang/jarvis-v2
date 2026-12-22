@@ -1,20 +1,52 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
-
+import json
 from . import __version__
 from .brain import Brain
 from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
 
-
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
     "你的目标是解决实际问题、逐步获得新能力并持续进化。"
-    "诚实说明能力边界；未经明确授权，不得声称或执行外部操作、修改代码、"
-    "部署升级、访问私人数据或产生费用。工具权限由 Core 控制。"
+    "当需要当前时间或数学计算时，优先调用提供的工具；不要编造工具结果。"
+    "只使用提供的工具，不要声称拥有其他电脑或网络操作能力。"
 )
 
+def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str) -> str:
+    """Run a short model -> tool -> model loop; tools stay in the local registry."""
+    memory.add("user", user_text)
+    messages = [{"role": "system", "content": SYSTEM}, *memory.recent(20)]
+    try:
+        for _ in range(4):
+            response = brain.complete(messages, tools.model_tool_specs())
+            calls = response.get("tool_calls") or []
+            if not calls:
+                answer = response.get("content") or ""
+                if not isinstance(answer, str):
+                    answer = str(answer)
+                memory.add("assistant", answer)
+                return answer
+            messages.append(response)
+            for call in calls:
+                call_id = call.get("id", "")
+                function = call.get("function") or {}
+                name = function.get("name", "")
+                raw_args = function.get("arguments", "{}")
+                try:
+                    arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                    if not isinstance(arguments, dict):
+                        raise ValueError("工具参数必须是 JSON 对象")
+                    result = tools.call_from_model(name, arguments)
+                except Exception as exc:
+                    result = f"工具执行失败：{exc}"
+                messages.append({"role": "tool", "tool_call_id": call_id, "content": str(result)})
+        answer = "工具调用次数已达到本轮上限，请把任务拆小后再试。"
+    except RuntimeError as exc:
+        answer = str(exc)
+    memory.add("assistant", answer)
+    return answer
 
 def main() -> None:
     brain, memory, tools, evolution = Brain(), Memory(), ToolRegistry(), Evolution()
@@ -57,16 +89,7 @@ def main() -> None:
             except Exception as exc:
                 print(f"提案生成失败：{exc}")
             continue
-
-        memory.add("user", user_text)
-        messages = [{"role": "system", "content": SYSTEM}, *memory.recent(20)]
-        try:
-            answer = brain.reply(messages)
-        except RuntimeError as exc:
-            answer = str(exc)
-        print("JARVIS:", answer)
-        memory.add("assistant", answer)
-
+        print("JARVIS:", ask_jarvis(brain, memory, tools, user_text))
 
 if __name__ == "__main__":
     main()
