@@ -29,10 +29,12 @@ def verify_execution_evidence(step: dict) -> dict:
     if not isinstance(attempts, list):
         raise ValueError("执行尝试必须是列表")
     if not attempts:
+        issues = ["没有可核验的执行尝试记录。"]
+        issues.extend(f"缺少必需证据：{kind}。" for kind in required)
         return {
             "status": "needs_review",
             "verified_checks": [],
-            "issues": ["没有可核验的执行尝试记录。"],
+            "issues": issues,
             "ready_for_owner_review": False,
             "goal_completed": False,
         }
@@ -41,10 +43,12 @@ def verify_execution_evidence(step: dict) -> dict:
     if not isinstance(attempt, dict):
         raise ValueError("最近执行尝试必须是对象")
     if attempt.get("status") != "reported":
+        issues = [f"最近执行尝试状态为 {attempt.get('status', 'unknown')}，不是正常报告。"]
+        issues.extend(f"尚未核验必需证据：{kind}。" for kind in required)
         return {
             "status": "needs_review",
             "verified_checks": [],
-            "issues": [f"最近执行尝试状态为 {attempt.get('status', 'unknown')}，不是正常报告。"],
+            "issues": issues,
             "ready_for_owner_review": False,
             "goal_completed": False,
         }
