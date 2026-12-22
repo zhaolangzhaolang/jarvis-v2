@@ -199,6 +199,38 @@ def format_tool_call_assessment(attempt: dict) -> str:
     )
 
 
+
+def format_tool_result_evidence(event: dict) -> str | None:
+    """Format only allowlisted metadata extracted from a tool's returned value."""
+    evidence = event.get("result_evidence")
+    if not isinstance(evidence, dict):
+        return None
+    kind = evidence.get("kind")
+    if kind == "test_report":
+        return (
+            f"测试结果：{evidence.get('result_status', 'unknown')}；"
+            f"目标：{evidence.get('target', 'unknown')}；"
+            f"退出码：{evidence.get('exit_code', 'unknown')}；"
+            f"耗时：{evidence.get('duration_seconds', 'unknown')} 秒"
+        )
+    if kind == "file_inspection":
+        return f"文件核验：{evidence.get('path', 'unknown')}；SHA-256：{evidence.get('sha256', 'unknown')}"
+    if kind == "file_write":
+        return (
+            f"文件写入结果：{evidence.get('path', 'unknown')}；"
+            f"写入前 SHA-256：{evidence.get('before_sha256', 'unknown')}；"
+            f"写入后 SHA-256：{evidence.get('after_sha256', 'unknown')}"
+        )
+    if kind == "file_change_preview":
+        return (
+            f"文件变更预览：{evidence.get('result_status', 'unknown')}；"
+            f"目标：{evidence.get('path', 'unknown')}；"
+            f"实际写入：{'是' if evidence.get('write_performed') else '否'}"
+        )
+    return f"工具返回类型：{kind or 'unknown'}；结果长度：{event.get('result_length', 0)}"
+
+
+
 def format_task_step_context(step: dict) -> list[str]:
     """Return concise recovery details shared by task-resume and task-work."""
     details = []
@@ -224,6 +256,10 @@ def format_task_step_context(step: dict) -> list[str]:
                 str(item.get("tool_name", "unknown")) for item in events
             ))
             details.append(f"涉及工具：{names}。")
+            for event in events:
+                evidence_text = format_tool_result_evidence(event)
+                if evidence_text:
+                    details.append(f"工具结果证据：{evidence_text}。")
     if step.get("last_result"):
         timestamp = step.get("result_updated_at")
         suffix = f"（记录于 {timestamp}）" if timestamp else ""
@@ -662,6 +698,9 @@ def main() -> None:
                                 f"        工具：{tool_event.get('tool_name')} [{label}]"
                                 + (f"；异常类型：{tool_event['error_type']}" if tool_event.get("error_type") else "")
                             )
+                            evidence_text = format_tool_result_evidence(tool_event)
+                            if evidence_text:
+                                print(f"          结果证据：{evidence_text}")
                     for event in step.get("status_history", []):
                         if event.get("type") == "status":
                             transition = f"{event.get('from')} → {event.get('to')}"
