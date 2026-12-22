@@ -238,6 +238,16 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertTrue(complete["ready_for_owner_review"])
         self.assertFalse(complete["goal_completed"])
 
+    def test_missing_requirements_are_reported_without_any_attempt(self):
+        result = verify_execution_evidence({
+            "required_evidence": ["test_report", "file_write"],
+            "execution_attempts": [],
+        })
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertTrue(any("test_report" in issue for issue in result["issues"]))
+        self.assertTrue(any("file_write" in issue for issue in result["issues"]))
+
     def test_invalid_persisted_evidence_requirements_are_rejected(self):
         with self.assertRaises(ValueError):
             verify_execution_evidence({
