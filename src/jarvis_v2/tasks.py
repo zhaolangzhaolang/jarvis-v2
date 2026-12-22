@@ -96,7 +96,10 @@ class TaskStore:
         if (
             not isinstance(required_evidence, list)
             or not required_evidence
-            or any(item not in allowed for item in required_evidence)
+            or any(
+                not isinstance(item, str) or item not in allowed
+                for item in required_evidence
+            )
             or len(set(required_evidence)) != len(required_evidence)
         ):
             raise ValueError("证据要求只能是去重后的 test_report、file_write 非空列表")
