@@ -1,7 +1,7 @@
 import io
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from jarvis_v2 import app
 
@@ -535,7 +535,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
     def test_prompt_includes_relevant_durable_facts(self):
         task = {"goal": "完成 Windows 大脑", "id": "task123"}
         step = {"index": 1, "description": "恢复任务上下文", "status": "pending"}
-        memory = unittest.mock.Mock()
+        memory = Mock()
         memory.search_facts.return_value = [{
             "key": "windows_first", "content": "优先支持 Windows",
             "category": "preference",
