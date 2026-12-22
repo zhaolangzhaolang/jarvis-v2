@@ -13,8 +13,22 @@ def _workspace_path(value: Any) -> str | None:
     raw_parts = value.split("/")
     if any(part in {"", ".", ".."} for part in raw_parts):
         return None
+    # Keep paths portable to Windows as well as POSIX workspaces. Reject drive
+    # and alternate-stream syntax, control characters, and reserved device names.
+    reserved = {"CON", "PRN", "AUX", "NUL"}
+    for index in range(1, 10):
+        reserved.update({f"COM{index}", f"LPT{index}"})
+    for part in raw_parts:
+        device_stem = part.split(".", 1)[0].upper()
+        if (
+            ":" in part
+            or part.endswith((".", " "))
+            or any(ord(char) < 32 for char in part)
+            or device_stem in reserved
+        ):
+            return None
     path = PurePosixPath(value)
-    if path.is_absolute() or ":" in raw_parts[0]:
+    if path.is_absolute():
         return None
     return path.as_posix()
 
