@@ -59,6 +59,22 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.store.start_step_attempt.assert_not_called()
         execute.assert_not_called()
 
+
+    def test_capability_plan_is_added_to_step_prompt(self):
+        planner = Mock()
+        planner.plan.return_value = {"status": "routed"}
+        planner.prompt_context.return_value = "优先考虑 run_tests"
+        agent = AgentOrchestrator(self.store, planner=planner)
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+        build_prompt = Mock(return_value="prompt")
+        agent.run_one_step(
+            "task123", prepare_step=Mock(return_value=prepared),
+            build_prompt=build_prompt, execute=Mock(return_value="done"),
+            verify_evidence=Mock(return_value={"status": "needs_review"}),
+        )
+        planner.plan.assert_called_once_with("完成一个目标 执行当前步骤")
+        self.assertEqual(build_prompt.call_args.args[1]["capability_plan_context"], "优先考虑 run_tests")
+
     def test_execution_failure_is_persisted_and_not_retried(self):
         prepare = Mock(return_value={"status": "ready", "task": self.task, "step": self.step})
         execute = Mock(side_effect=RuntimeError("model unavailable"))
