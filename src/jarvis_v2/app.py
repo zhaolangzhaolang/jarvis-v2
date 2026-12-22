@@ -63,6 +63,21 @@ def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str
     memory.add("assistant", answer)
     return answer
 
+def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
+    """Select one resumable task step without claiming it has been completed."""
+    task = task_store.resume(task_id)
+    step = task["next_step"]
+    if step is None:
+        return {"status": "completed", "task": task, "step": None}
+    if step["status"] == "blocked":
+        return {"status": "blocked", "task": task, "step": step}
+    if step["status"] == "pending":
+        task_store.update_step(task_id, step["index"], "in_progress")
+        task = task_store.resume(task_id)
+        step = task["next_step"]
+    return {"status": "ready", "task": task, "step": step}
+
+
 def create_upgrade_plan(
     brain: Brain, tools: ToolRegistry, evolution: Evolution, goal: str,
     memory: Memory | None = None,
@@ -147,7 +162,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-resume <任务ID>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-resume <任务ID>  /task-work <任务ID>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -424,6 +439,27 @@ def main() -> None:
                     print(f"JARVIS: 任务 {task['id']} 可从第 {step['index']} 步继续：{step['description']}（当前状态：{step['status']}）。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务恢复失败：{exc}")
+            continue
+        if user_text.startswith("/task-work "):
+            try:
+                task_id = user_text[len("/task-work "):].strip()
+                prepared = prepare_task_step(task_store, task_id)
+                task, step = prepared["task"], prepared["step"]
+                if prepared["status"] == "completed":
+                    print(f"JARVIS: 任务 {task_id} 已全部完成。")
+                elif prepared["status"] == "blocked":
+                    print(f"JARVIS: 任务当前被阻塞，不能自动越过第 {step['index']} 步：{step['description']}")
+                else:
+                    prompt = (
+                        f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
+                        f"{step['description']}。先检查现有工具能否安全完成；只执行当前这一步，"
+                        "不要擅自扩展到后续步骤。若需要主人批准、外部服务或当前工具不支持，"
+                        "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
+                        "不得把分析、计划或准备动作报告为完成。"
+                    )
+                    print("JARVIS:", ask_jarvis(brain, memory, tools, prompt))
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务执行准备失败：{exc}")
             continue
         if user_text.startswith("/task-step "):
             parts = user_text[len("/task-step "):].split()
