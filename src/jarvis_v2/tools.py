@@ -59,9 +59,20 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
-    def call(self, name: str, argument: str = "") -> str:
+    def call(self, name: str, argument: str | dict = "") -> str:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
+        if name == "write_file":
+            if not isinstance(argument, dict):
+                raise ValueError("write_file 必须提供包含 path、content、expected_sha256 的参数对象")
+            path = argument.get("path")
+            content = argument.get("content")
+            digest = argument.get("expected_sha256")
+            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
+                raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
+            return str(self.write_file(path, content, digest))
+        if not isinstance(argument, str):
+            raise ValueError(f"{name} 工具参数必须是文本")
         return str(self._tools[name](argument))
 
     def model_tool_specs(self) -> list[dict]:
@@ -113,7 +124,7 @@ class ToolRegistry:
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
                 raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
-            return write_workspace_file(path, content, digest)
+            return self.call("write_file", arguments)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
