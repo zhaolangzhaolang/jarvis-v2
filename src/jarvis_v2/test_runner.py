@@ -114,7 +114,7 @@ def _parse_unittest_test_id(test_id: str) -> dict[str, str] | None:
     if len(parts) < 3:
         return None
     module_parts, test_class, test_method = parts[:-2], parts[-2], parts[-1]
-    identifier = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\\Z")
+    identifier = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
     if not all(identifier.fullmatch(part) for part in parts):
         return None
     if not test_method.startswith("test_"):
