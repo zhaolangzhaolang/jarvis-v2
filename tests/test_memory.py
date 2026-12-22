@@ -305,6 +305,34 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertFalse(any("food_choice" in pair for pair in conflict_pairs))
             self.assertEqual(memory.get_fact("project_goal")["content"], "Finish Windows brain")
 
+    def test_owner_conflict_decision_matches_only_exact_current_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("windows_project_goal", "Build Windows brain", "goal")
+            memory.remember_fact("windows_project_goal_old", "Build Ubuntu brain", "goal")
+            candidate = next(
+                item for item in memory.fact_review()
+                if item["kind"] == "potential_conflict"
+            )
+            decision = memory.record_fact_review_decision(
+                candidate["candidate_id"], "keep", "Both entries describe distinct phases"
+            )
+            self.assertEqual(decision["status"], "keep")
+            self.assertEqual(
+                memory.fact_conflict_decision(
+                    "windows_project_goal", "windows_project_goal_old"
+                )["candidate_id"],
+                candidate["candidate_id"],
+            )
+            memory.remember_fact(
+                "windows_project_goal_old", "Build a cross-platform brain", "goal"
+            )
+            self.assertIsNone(
+                memory.fact_conflict_decision(
+                    "windows_project_goal", "windows_project_goal_old"
+                )
+            )
+
     def test_fact_update_requires_approval_and_archives_previous_version(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
