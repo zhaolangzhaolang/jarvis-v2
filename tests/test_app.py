@@ -645,7 +645,7 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         brain = Mock()
         brain.complete.side_effect = RuntimeError("模型服务暂时不可用")
         memory = Mock()
-        memory.recent.return_value = []
+        memory.recent_context.return_value = []
         tools = Mock()
 
         with self.assertRaisesRegex(RuntimeError, "模型服务暂时不可用"):
@@ -660,7 +660,7 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         brain = Mock()
         brain.complete.side_effect = RuntimeError("模型服务暂时不可用")
         memory = Mock()
-        memory.recent.return_value = []
+        memory.recent_context.return_value = []
         tools = Mock()
 
         answer = app.ask_jarvis(brain, memory, tools, "你好")
@@ -680,7 +680,7 @@ class TestTaskModelFailureClassification(unittest.TestCase):
             {"content": "已检查工具返回结果"},
         ]
         memory = Mock()
-        memory.recent.return_value = []
+        memory.recent_context.return_value = []
         tools = Mock()
         tools.call_from_model.side_effect = ["file contents", ValueError("sensitive path detail")]
         events = []
