@@ -17,6 +17,7 @@ class DynamicExecutionPlanner:
         step: dict,
         verification: dict,
         capability_plan: dict | None = None,
+        knowledge_analysis: dict | None = None,
     ) -> dict:
         attempts = step.get("execution_attempts", [])
         attempt = attempts[-1] if attempts else {}
@@ -59,8 +60,21 @@ class DynamicExecutionPlanner:
             ),
             None,
         )
+        knowledge_advisory = None
+        if knowledge_analysis is not None:
+            fact_conflicts = knowledge_analysis.get("fact_conflicts", [])
+            experience_conflicts = knowledge_analysis.get("experience_conflicts", [])
+            if fact_conflicts or experience_conflicts:
+                knowledge_advisory = {
+                    "status": "review_signal",
+                    "fact_conflict_count": len(fact_conflicts),
+                    "experience_conflict_count": len(experience_conflicts),
+                    "message": "知识来源存在潜在冲突；执行前应核对原始记录、时间和当前环境。该提示不改变任务状态或执行决策。",
+                }
+
         return {
             "decision": decision,
+            "knowledge_advisory": knowledge_advisory,
             "recommended_action": action,
             "reason": reason,
             "may_advance": False,
