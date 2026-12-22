@@ -28,6 +28,18 @@ class TestCapabilityRegistry(unittest.TestCase):
         self.assertEqual(restored["status"], "planned")
         self.assertEqual(self.registry.list_capabilities()[0]["capability_id"], item["capability_id"])
 
+    def test_development_task_link_is_persisted_and_keeps_history(self):
+        self.register()
+        first = self.registry.link_development_task("windows_core", "task-111")
+        self.assertEqual(first["development_task_id"], "task-111")
+        second = self.registry.link_development_task("windows_core", "task-222")
+        self.assertEqual(second["development_task_id"], "task-222")
+        self.assertEqual(second["development_task_history"], ["task-111", "task-222"])
+        restored = CapabilityRegistry(self.temp.name).get("windows_core")
+        self.assertEqual(restored["development_task_id"], "task-222")
+        self.assertEqual(restored["development_task_history"], ["task-111", "task-222"])
+        self.assertEqual(restored["status"], "planned")
+
     def test_passed_verification_requires_owner_approval(self):
         self.register()
         verified = self.registry.record_verification(
