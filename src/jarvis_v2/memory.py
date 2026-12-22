@@ -40,6 +40,11 @@ class Memory:
                 updated_at TEXT NOT NULL,
                 archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pending_fact_approvals (
+                approval_id TEXT PRIMARY KEY,
+                proposal_json TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS fact_review_decisions (
                 candidate_id TEXT PRIMARY KEY,
                 status TEXT NOT NULL CHECK(status IN ('keep', 'corrected', 'ignore')),
@@ -55,6 +60,16 @@ class Memory:
             columns = {row[1] for row in db.execute("PRAGMA table_info(facts)")}
             if "category" not in columns:
                 db.execute("ALTER TABLE facts ADD COLUMN category TEXT NOT NULL DEFAULT 'other'")
+            pending_rows = db.execute(
+                "SELECT approval_id, proposal_json FROM pending_fact_approvals ORDER BY created_at DESC"
+            ).fetchall()
+            for approval_id, proposal_json in pending_rows[:20]:
+                try:
+                    self._pending_fact_updates[approval_id] = json.loads(proposal_json)
+                except (TypeError, json.JSONDecodeError):
+                    db.execute("DELETE FROM pending_fact_approvals WHERE approval_id = ?", (approval_id,))
+            for approval_id, _ in pending_rows[20:]:
+                db.execute("DELETE FROM pending_fact_approvals WHERE approval_id = ?", (approval_id,))
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
@@ -122,6 +137,40 @@ class Memory:
                 (normalized_key, normalized_content, category),
             )
 
+    def _store_pending_fact_approval(self, approval_id: str, proposal: dict[str, object]) -> None:
+        """Persist a bounded owner-approval proposal so it survives application restarts."""
+        with self._connection() as db:
+            db.execute(
+                "INSERT INTO pending_fact_approvals(approval_id, proposal_json) VALUES (?, ?)",
+                (approval_id, json.dumps(proposal, ensure_ascii=False)),
+            )
+            db.execute(
+                """DELETE FROM pending_fact_approvals
+                   WHERE approval_id NOT IN (
+                       SELECT approval_id FROM pending_fact_approvals
+                       ORDER BY created_at DESC LIMIT 20
+                   )"""
+            )
+        self._pending_fact_updates[approval_id] = proposal
+        while len(self._pending_fact_updates) > 20:
+            self._pending_fact_updates.pop(next(iter(self._pending_fact_updates)))
+
+    def pending_fact_approvals(self) -> list[dict[str, object]]:
+        """List outstanding owner-review proposals without changing any fact."""
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT approval_id, proposal_json, created_at
+                   FROM pending_fact_approvals ORDER BY created_at DESC LIMIT 20"""
+            ).fetchall()
+        proposals = []
+        for approval_id, proposal_json, created_at in rows:
+            try:
+                proposal = json.loads(proposal_json)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            proposals.append({"approval_id": approval_id, **proposal, "created_at": created_at})
+        return proposals
+
     def prepare_fact_update(
         self, key: str, content: str, category: str | None = None
     ) -> dict[str, object]:
@@ -140,9 +189,7 @@ class Memory:
         if (proposed_content, proposed_category) == (current["content"], current["category"]):
             raise ValueError("proposed fact is identical to the current fact")
         approval_id = secrets.token_urlsafe(9)
-        if len(self._pending_fact_updates) >= 20:
-            self._pending_fact_updates.pop(next(iter(self._pending_fact_updates)))
-        self._pending_fact_updates[approval_id] = {
+        pending = {
             "key": current["key"],
             "expected_content": current["content"],
             "expected_category": current["category"],
@@ -150,6 +197,7 @@ class Memory:
             "content": proposed_content,
             "category": proposed_category,
         }
+        self._store_pending_fact_approval(approval_id, pending)
         return {
             "approval_id": approval_id,
             "current": current,
@@ -172,9 +220,7 @@ class Memory:
         if self.get_fact(normalized_key) is not None:
             raise ValueError("fact key already exists; use prepare_fact_update")
         approval_id = secrets.token_urlsafe(9)
-        if len(self._pending_fact_updates) >= 20:
-            self._pending_fact_updates.pop(next(iter(self._pending_fact_updates)))
-        self._pending_fact_updates[approval_id] = {
+        pending = {
             "key": normalized_key,
             "expected_content": None,
             "expected_category": None,
@@ -183,6 +229,7 @@ class Memory:
             "category": category,
             "operation": "create",
         }
+        self._store_pending_fact_approval(approval_id, pending)
         return {
             "approval_id": approval_id,
             "current": None,
@@ -193,9 +240,12 @@ class Memory:
         """Apply one staged update once, only if the original fact is unchanged."""
         if not isinstance(approval_id, str) or not approval_id.strip():
             raise ValueError("approval id is required")
-        pending = self._pending_fact_updates.pop(approval_id.strip(), None)
+        normalized_id = approval_id.strip()
+        pending = self._pending_fact_updates.pop(normalized_id, None)
         if pending is None:
             return {"status": "invalid_or_used"}
+        with self._connection() as db:
+            db.execute("DELETE FROM pending_fact_approvals WHERE approval_id = ?", (normalized_id,))
         with self._connection() as db:
             row = db.execute(
                 "SELECT content, category, updated_at FROM facts WHERE key = ?",
