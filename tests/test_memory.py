@@ -437,6 +437,15 @@ class MemoryPersistenceTests(unittest.TestCase):
                 reopened.get_fact("old_policy")["review_status"], "verified_current"
             )
 
+    def test_owner_flagged_fact_remains_in_immediate_stale_review_queue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("policy", "Policy needs checking")
+            memory.review_fact_freshness("policy", "needs_update", "Owner requested correction")
+            records = memory.stale_facts(days=180)
+            self.assertEqual([item["key"] for item in records], ["policy"])
+            self.assertEqual(records[0]["review_status"], "needs_update")
+
     def test_freshness_review_requires_an_active_fact_and_valid_status(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
