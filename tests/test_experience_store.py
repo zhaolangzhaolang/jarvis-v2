@@ -112,6 +112,27 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertTrue(result["experience_id"])
         self.assertEqual(len(self.store.search("Windows", 5)), 2)
 
+    def test_agent_exception_is_saved_as_failed_experience(self):
+        task_store = Mock()
+        task_store.start_step_attempt.return_value = {"id": "attempt-failed"}
+        agent = AgentOrchestrator(task_store, experience_store=self.store)
+        with self.assertRaises(RuntimeError):
+            agent.run_one_step(
+                "task-1",
+                prepare_step=Mock(return_value={
+                    "status": "ready",
+                    "task": {"id": "task-1", "goal": "Windows package install"},
+                    "step": {"index": 1, "description": "Run Windows tests"},
+                }),
+                build_prompt=Mock(return_value="prompt"),
+                execute=Mock(side_effect=RuntimeError("execution failed")),
+                verify_evidence=Mock(),
+            )
+        item = self.store.search("RuntimeError", 5)[0]
+        self.assertEqual(item["outcome"], "failed")
+        self.assertEqual(item["failure_categories"], ["RuntimeError"])
+        self.assertEqual(item["status"], "unverified")
+
     def test_search_and_limit_validation(self):
         self.record()
         self.assertEqual(self.store.search("unrelated"), [])
