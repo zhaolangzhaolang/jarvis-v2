@@ -249,11 +249,13 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertTrue(any("file_write" in issue for issue in result["issues"]))
 
     def test_invalid_persisted_evidence_requirements_are_rejected(self):
-        with self.assertRaises(ValueError):
-            verify_execution_evidence({
-                "required_evidence": ["unknown"],
-                "execution_attempts": [],
-            })
+        for required in (["unknown"], [{"unexpected": "object"}], [None], [1]):
+            with self.subTest(required=required):
+                with self.assertRaises(ValueError):
+                    verify_execution_evidence({
+                        "required_evidence": required,
+                        "execution_attempts": [],
+                    })
 
 if __name__ == "__main__":
     unittest.main()
