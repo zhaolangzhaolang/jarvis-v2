@@ -21,7 +21,7 @@ class RepairPlannerTests(unittest.TestCase):
         }
         history = [{"pattern": "AssertionError", "latest_status": "resolved",
                     "verified_solutions": [{"steps": [{"path": "src/old.py"}],
-                                            "verification": {"status": "passed", "target": "tests/test_old.py", "exit_code": 0}}],
+                                            "verification": {"status": "passed", "target": "tests/test_old.py", "exit_code": 0, "baseline_status": "not_run", "regression_assessment": "not_assessed"}}],
                     "lesson": "历史方案需重新验证"}]
         plan = json.loads(build_repair_plan(json.dumps(report), json.dumps(history)))
         self.assertEqual(plan["plan_status"], "investigation_required")
