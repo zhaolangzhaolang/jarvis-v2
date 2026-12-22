@@ -118,6 +118,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
 def ask_jarvis(
     brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str,
     *, raise_model_errors: bool = False, tool_events: list[dict] | None = None,
+    tool_names: list[str] | None = None,
 ) -> str:
     """Run a short model -> tool -> model loop; tools stay in the local registry.
 
@@ -127,8 +128,15 @@ def ask_jarvis(
     memory.add("user", user_text)
     messages = [{"role": "system", "content": SYSTEM}, *memory.recent_context(max_messages=20, max_chars=12000)]
     try:
+        available_specs = tools.model_tool_specs()
+        if tool_names is not None:
+            allowed = set(tool_names)
+            available_specs = [
+                item for item in available_specs
+                if item.get("function", {}).get("name") in allowed
+            ]
         for _ in range(4):
-            response = brain.complete(messages, tools.model_tool_specs())
+            response = brain.complete(messages, available_specs)
             calls = response.get("tool_calls") or []
             if not calls:
                 answer = response.get("content") or ""
@@ -844,9 +852,10 @@ def main() -> None:
                         task_id,
                         prepare_step=prepare_task_step,
                         build_prompt=lambda current_task, current_step: build_task_step_prompt(current_task, current_step, memory),
-                        execute=lambda prompt, events: ask_jarvis(
+                        execute=lambda prompt, events, plan: ask_jarvis(
                             brain, memory, tools, prompt, raise_model_errors=True,
                             tool_events=events,
+                            tool_names=CapabilityPlanner.selected_tool_names(plan) if plan else None,
                         ),
                         verify_evidence=verify_execution_evidence,
                     )
