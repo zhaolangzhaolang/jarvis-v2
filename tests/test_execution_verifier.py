@@ -194,6 +194,24 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertFalse(result["goal_completed"])
 
 
+    def test_extreme_test_duration_is_rejected_without_crashing(self):
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "run_tests",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "test_report", "result_status": "passed",
+                        "target": "all", "exit_code": 0,
+                        "duration_seconds": 10 ** 1000,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["ready_for_owner_review"])
+
     def test_boolean_exit_code_and_wrong_tool_name_are_rejected(self):
         base = {
             "execution_attempts": [{
