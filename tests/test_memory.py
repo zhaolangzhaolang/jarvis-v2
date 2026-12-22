@@ -132,6 +132,25 @@ class MemoryPersistenceTests(unittest.TestCase):
                         memory.recent(invalid)
 
 
+    def test_fact_history_preserves_changed_versions_but_not_identical_updates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Start with mobile", category="goal")
+            memory.remember_fact("project_goal", "Start with Windows", category="goal")
+            memory.remember_fact("project_goal", "Start with Windows", category="goal")
+
+            history = memory.fact_history("project_goal")
+
+            self.assertEqual(len(history), 1)
+            self.assertEqual(history[0]["content"], "Start with mobile")
+            self.assertEqual(history[0]["category"], "goal")
+            self.assertTrue(history[0]["updated_at"])
+            self.assertTrue(history[0]["archived_at"])
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Start with Windows")
+            self.assertEqual(memory.fact_history("missing"), [])
+            with self.assertRaises(ValueError):
+                memory.fact_history("")
+
     def test_get_fact_returns_exact_fact_and_missing_key(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
