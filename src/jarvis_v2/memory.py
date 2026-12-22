@@ -41,6 +41,24 @@ class Memory:
         with self._connection() as db:
             db.execute("INSERT INTO messages(role, content) VALUES (?, ?)", (role, content))
 
+    def search(self, query: str, limit: int = 5) -> list[dict[str, str]]:
+        """Find older conversation messages by exact text fragment."""
+        if not isinstance(query, str) or not query.strip() or len(query) > 200:
+            raise ValueError("query must contain 1 to 200 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+            raise ValueError("limit must be an integer between 1 and 20")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT role, content, created_at FROM messages
+                   WHERE instr(lower(content), lower(?)) > 0
+                   ORDER BY id DESC LIMIT ?""",
+                (query.strip(), limit),
+            ).fetchall()
+        return [
+            {"role": role, "content": content, "created_at": created_at}
+            for role, content, created_at in reversed(rows)
+        ]
+
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise ValueError("limit must be an integer between 0 and 100")
