@@ -594,7 +594,7 @@ class Memory:
                        SELECT 1 FROM fact_revocations r
                        WHERE r.key = facts.key AND r.restored_at IS NULL
                    )
-                   ORDER BY updated_at DESC, key LIMIT ?""",
+                   ORDER BY facts.updated_at DESC, facts.key LIMIT ?""",
                 (category, category, limit),
             ).fetchall()
         return [
