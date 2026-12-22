@@ -603,6 +603,22 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("不能视为当前完成证据", prompt)
         self.assertIn("只处理第 2 步", prompt)
 
+    def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
+        task = {"goal": "验证文件修改", "id": "task123"}
+        step = {
+            "index": 1,
+            "description": "修改并验证配置文件",
+            "status": "pending",
+            "required_evidence": ["test_report", "file_write"],
+        }
+
+        prompt = app.build_task_step_prompt(task, step)
+
+        self.assertIn("test_report、file_write", prompt)
+        self.assertIn("真实工具调用", prompt)
+        self.assertIn("不能用模型自述", prompt)
+        self.assertIn("不得伪造或降低要求", prompt)
+
     def test_prompt_includes_relevant_durable_facts(self):
         task = {"goal": "完成 Windows 大脑", "id": "task123"}
         step = {"index": 1, "description": "恢复任务上下文", "status": "pending"}
