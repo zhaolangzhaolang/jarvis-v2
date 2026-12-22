@@ -414,7 +414,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -698,6 +698,20 @@ def main() -> None:
                 print(f"JARVIS: {task['goal']} [{task['status']}]")
                 for step in task["steps"]:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
+                    if step.get("required_evidence"):
+                        print("      必需证据：" + "、".join(step["required_evidence"]))
+                    try:
+                        verification = verify_execution_evidence(step)
+                        verification_label = (
+                            "证据已核验，可交主人复核"
+                            if verification["ready_for_owner_review"]
+                            else "证据不足，需要复核"
+                        )
+                        print(f"      当前证据核验：{verification_label}")
+                        for issue in verification["issues"]:
+                            print(f"        待处理：{issue}")
+                    except ValueError as exc:
+                        print(f"      当前证据核验：数据无效（{exc}）")
                     if step.get("last_result"):
                         print(f"      最近执行报告：{step['last_result']}")
                     if step.get("completion_evidence"):
