@@ -81,10 +81,12 @@ class ToolRegistry:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
         if name == "preview_file_change":
-            path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
-            if not isinstance(path, str) or not isinstance(content, str) or not isinstance(digest, str):
+            if not isinstance(argument, dict):
+                raise ValueError("preview_file_change 必须提供参数对象")
+            path, content, digest = argument.get("path"), argument.get("content"), argument.get("expected_sha256")
+            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str):
                 raise ValueError("preview_file_change 需要 path、content 和 expected_sha256 文本参数")
-            return self.preview_file_change(path, content, digest)
+            return str(self.preview_file_change(path, content, digest))
         if name == "write_file":
             if not isinstance(argument, dict):
                 raise ValueError("write_file 必须提供包含 path、content、expected_sha256 的参数对象")
@@ -174,6 +176,11 @@ class ToolRegistry:
             if not isinstance(report, str) or not isinstance(history, str):
                 raise ValueError("create_repair_plan 需要文本格式的 failure_report 和 historical_knowledge")
             return self.create_repair_plan(report, history)
+        if name == "preview_file_change":
+            path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
+            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str):
+                raise ValueError("preview_file_change 需要 path、content 和 expected_sha256 文本参数")
+            return self.call(name, {"path": path, "content": content, "expected_sha256": digest})
         if name == "write_file":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
