@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file
+from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -36,6 +36,27 @@ class WorkspaceTests(unittest.TestCase):
         result = inspect_workspace_file("src/sample.py")
         self.assertIn(hashlib.sha256(content).hexdigest(), result)
         self.assertIn("JARVIS workspace test", result)
+
+    def test_preview_returns_diff_without_modifying_file(self) -> None:
+        target = self.root / "src" / "sample.py"
+        original = target.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        preview = json.loads(preview_workspace_file_change(
+            "src/sample.py", "updated = True\\n", digest
+        ))
+        self.assertEqual(preview["status"], "preview_ready")
+        self.assertTrue(preview["approval_required"])
+        self.assertFalse(preview["write_performed"])
+        self.assertIn("-JARVIS workspace test", preview["diff"])
+        self.assertEqual(target.read_bytes(), original)
+
+    def test_preview_rejects_stale_hash(self) -> None:
+        with self.assertRaisesRegex(ValueError, "文件已变化"):
+            preview_workspace_file_change("src/sample.py", "changed", "0" * 64)
+
+    def test_preview_rejects_unsafe_path(self) -> None:
+        with self.assertRaises(ValueError):
+            preview_workspace_file_change("../outside.py", "changed", "0" * 64)
 
     def test_write_requires_matching_hash_and_creates_backup(self) -> None:
         target = self.root / "src" / "sample.py"
