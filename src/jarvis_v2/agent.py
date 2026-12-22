@@ -15,12 +15,13 @@ class AgentOrchestrator:
     verification and owner confirmation to the existing task workflow.
     """
 
-    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None, experience_store: Any | None = None) -> None:
+    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None, experience_store: Any | None = None, knowledge_reasoner: Any | None = None) -> None:
         self.task_store = task_store
         self.planner = planner
         self.dynamic_planner = dynamic_planner or DynamicExecutionPlanner()
         self.growth_engine = growth_engine
         self.experience_store = experience_store
+        self.knowledge_reasoner = knowledge_reasoner
 
     def run_one_step(
         self,
@@ -48,6 +49,13 @@ class AgentOrchestrator:
         if self.planner is not None:
             capability_plan = self.planner.plan(f"{task.get('goal', '')} {step.get('description', '')}")
             prompt_step["capability_plan_context"] = self.planner.prompt_context(capability_plan)
+        if self.knowledge_reasoner is not None:
+            try:
+                prompt_step["knowledge_context"] = self.knowledge_reasoner.prompt_context(
+                    f"{task.get('goal', '')} {step.get('description', '')}"
+                )
+            except (OSError, ValueError, TypeError):
+                prompt_step["knowledge_context"] = "知识关联分析暂不可用；请独立核对长期记忆和当前证据。"
         related_experience_ids: list[str] = []
         if self.experience_store is not None:
             try:
