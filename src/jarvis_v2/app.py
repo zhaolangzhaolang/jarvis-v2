@@ -426,6 +426,8 @@ def main() -> None:
                 print(f"JARVIS: {task['goal']} [{task['status']}]")
                 for step in task["steps"]:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
+                    if step.get("last_result"):
+                        print(f"      最近执行报告：{step['last_result']}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
             continue
@@ -437,6 +439,8 @@ def main() -> None:
                     print(f"JARVIS: 任务 {task['id']} 已全部完成。")
                 else:
                     print(f"JARVIS: 任务 {task['id']} 可从第 {step['index']} 步继续：{step['description']}（当前状态：{step['status']}）。")
+                    if step.get("last_result"):
+                        print(f"JARVIS: 上次执行报告：{step['last_result']}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务恢复失败：{exc}")
             continue
