@@ -337,12 +337,34 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
             issue_indexes = [i for i, x in enumerate(items) if x.get("event") == "issue_observed"]
             latest_issue_index = issue_indexes[-1] if issue_indexes else 0
             latest_issue = items[latest_issue_index] if items else observed
-            latest_lifecycle = [x for x in items[latest_issue_index:] if x.get("event") in {"issue_observed", "issue_resolved"}]
-            resolved_event = next((x for x in reversed(latest_lifecycle) if x.get("event") == "issue_resolved"), None)
-            resolved = resolved_event is not None and latest_lifecycle[-1].get("event") == "issue_resolved"
-            repair_steps = [{"event": x.get("event"), "path": x.get("path"),
-                             "previous_sha256": x.get("previous_sha256"), "new_sha256": x.get("new_sha256")}
-                            for x in items[latest_issue_index:] if x.get("event") in {"file_inspected", "file_written"}]
+            latest_lifecycle = [
+                x for x in items[latest_issue_index:]
+                if x.get("event") in {"issue_observed", "issue_resolved", "repair_execution_completed"}
+            ]
+            terminal_event = latest_lifecycle[-1] if latest_lifecycle else latest_issue
+            execution_verified = (
+                terminal_event.get("event") == "repair_execution_completed"
+                and terminal_event.get("status") == "verified"
+                and terminal_event.get("test_status") == "passed"
+                and terminal_event.get("test_exit_code") == 0
+            )
+            resolved = terminal_event.get("event") == "issue_resolved" or execution_verified
+            resolved_event = terminal_event if resolved else None
+            repair_steps = [
+                {"event": "file_written" if x.get("event") == "repair_execution_completed" else x.get("event"),
+                 "path": x.get("path"), "previous_sha256": x.get("previous_sha256"),
+                 "new_sha256": x.get("new_sha256")}
+                for x in items[latest_issue_index:]
+                if x.get("event") in {"file_inspected", "file_written", "repair_execution_completed"}
+            ]
+            resolved_target = (
+                resolved_event.get("test_target") if execution_verified
+                else resolved_event.get("target") if resolved_event else None
+            )
+            resolved_exit_code = (
+                resolved_event.get("test_exit_code") if execution_verified
+                else resolved_event.get("exit_code") if resolved_event else None
+            )
             match = {"fingerprint": fingerprint[:12], "occurrences": len(issue_indexes),
                      "status": "resolved" if resolved else "unverified/open",
                      "target": latest_issue.get("target"), "error_summary": latest_issue.get("error_summary"),
@@ -351,9 +373,9 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
             if resolved and any(step["event"] == "file_written" for step in repair_steps):
                 match["verified_solution"] = {
                     "steps": repair_steps,
-                    "verification": {"status": resolved_event.get("status"),
-                                     "target": resolved_event.get("target"),
-                                     "exit_code": resolved_event.get("exit_code"),
+                    "verification": {"status": "verified" if execution_verified else resolved_event.get("status"),
+                                     "target": resolved_target,
+                                     "exit_code": resolved_exit_code,
                                      "verification_scope": resolved_event.get("verification_scope", "targeted"),
                                      "full_suite_verified": bool(resolved_event.get("full_suite_verified", False)),
                                      "baseline_status": resolved_event.get("baseline_status", "not_run"),
