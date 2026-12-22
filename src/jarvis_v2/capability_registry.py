@@ -144,9 +144,12 @@ class CapabilityRegistry:
             items.append(item)
         else:
             history = item.setdefault("proposal_history", [])
+            previous_proposal = item.get("proposal_id")
+            if previous_proposal and previous_proposal not in history:
+                history.append(previous_proposal)
             if proposal_id.strip() not in history:
                 history.append(proposal_id.strip())
-                item["proposal_history"] = history[-50:]
+            item["proposal_history"] = history[-50:]
             item["proposal_id"] = proposal_id.strip()
             # Proposal linking must not alter an existing version, contract, verification, or approval.
             item["updated_at"] = now
