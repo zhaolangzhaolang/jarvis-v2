@@ -373,7 +373,15 @@ class Memory:
         with self._connection() as db:
             rows = db.execute(
                 """SELECT approval_id, operation, key, content, category, outcome, reviewed_at
-                   FROM fact_approval_history ORDER BY id DESC LIMIT ?""",
+                   FROM (
+                       SELECT approval_id, operation, key, content, category, outcome, reviewed_at, id AS sort_id
+                       FROM fact_approval_history
+                       UNION ALL
+                       SELECT approval_id, 'reject' AS operation, key, content, category,
+                              'rejected' AS outcome, reviewed_at, id AS sort_id
+                       FROM fact_rejection_history
+                   )
+                   ORDER BY reviewed_at DESC, sort_id DESC LIMIT ?""",
                 (limit,),
             ).fetchall()
         return [

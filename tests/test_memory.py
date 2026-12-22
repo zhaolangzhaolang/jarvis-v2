@@ -787,5 +787,22 @@ class MemoryPersistenceTests(unittest.TestCase):
             )
 
 
+    def test_fact_approval_history_includes_rejections_after_reopen(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            accepted = memory.prepare_fact_create("accepted_fact", "Keep this", "other")
+            memory.approve_fact_update(accepted["approval_id"])
+            rejected = memory.prepare_fact_create("rejected_fact", "Discard this", "other")
+            memory.reject_fact_approval(rejected["approval_id"])
+            history = Memory(database).fact_approval_history()
+            outcomes = {item["approval_id"]: item["outcome"] for item in history}
+            self.assertEqual(outcomes[accepted["approval_id"]], "created")
+            self.assertEqual(outcomes[rejected["approval_id"]], "rejected")
+            rejected_item = next(item for item in history if item["approval_id"] == rejected["approval_id"])
+            self.assertEqual(rejected_item["operation"], "reject")
+            self.assertEqual(rejected_item["key"], "rejected_fact")
+
+
 if __name__ == "__main__":
     unittest.main()

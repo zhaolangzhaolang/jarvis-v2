@@ -104,6 +104,25 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertEqual(rendered["tasks"], "暂无持久化任务")
         self.assertIn("REGISTERED 0", rendered["capabilities"])
         self.assertIn("LONG-TERM FACTS  0", rendered["memory"])
+        self.assertIn("OWNER REVIEW QUEUE  0", rendered["owner_queue"])
+
+
+
+
+    def test_snapshot_shows_live_owner_review_queue_counts(self):
+        tasks = Mock()
+        tasks.list_tasks.return_value = []
+        capabilities = Mock()
+        capabilities.list_capabilities.side_effect = [[], []]
+        memory = Mock()
+        memory.fact_stats.return_value = {"total": 2, "history_total": 1}
+        memory.pending_fact_approvals.return_value = [{"approval_id": "memory-1"}]
+        with patch.object(desktop, "list_pending_repair_approvals",
+                          return_value=[{"approval_id": "repair-1"}, {"approval_id": "repair-2"}]):
+            rendered = desktop.dashboard_snapshot(tasks, capabilities, memory)
+        self.assertIn("OWNER REVIEW QUEUE  3", rendered["owner_queue"])
+        self.assertIn("MEMORY 1", rendered["owner_queue"])
+        self.assertIn("REPAIR 2", rendered["owner_queue"])
 
 
 class TestDesktopDetailSnapshots(unittest.TestCase):

@@ -111,7 +111,22 @@ def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[
     except Exception as exc:
         memory_text = f"记忆统计暂不可读：{type(exc).__name__}"
 
-    return {"tasks": task_text, "capabilities": capability_text, "memory": memory_text}
+    try:
+        memory_pending = len(memory.pending_fact_approvals())
+    except Exception:
+        memory_pending = 0
+    try:
+        repair_pending = len(list_pending_repair_approvals())
+    except Exception:
+        repair_pending = 0
+    owner_queue_text = (
+        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending}\n"
+        f"MEMORY {memory_pending}   REPAIR {repair_pending}"
+    )
+    return {
+        "tasks": task_text, "capabilities": capability_text,
+        "memory": memory_text, "owner_queue": owner_queue_text,
+    }
 
 
 def task_detail_snapshot(task: dict) -> str:
@@ -392,6 +407,9 @@ class JarvisDesktop:
         self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))
         self.memory_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel")
         self.memory_value.pack(anchor="w", pady=(5, 0))
+        self.owner_queue_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel",
+                                           font=("Consolas", 9, "bold"))
+        self.owner_queue_value.pack(anchor="w", pady=(5, 0))
         self._refresh_dashboard()
 
         self._hud_state = "STANDBY"
@@ -431,6 +449,7 @@ class JarvisDesktop:
         self.tasks_value.configure(text=snapshot["tasks"])
         self.capabilities_value.configure(text=snapshot["capabilities"])
         self.memory_value.configure(text=snapshot["memory"])
+        self.owner_queue_value.configure(text=snapshot["owner_queue"])
 
 
     def _show_detail_window(self, title: str, content: str) -> None:
