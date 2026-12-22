@@ -566,6 +566,25 @@ def main() -> None:
                     print("  暂无登记能力。可用 /capability-add 登记能力及验收测试。")
                 for item in items:
                     print(f"  {item['capability_id']} [{item['status']}] {item.get('name', '')} v{item.get('version', '?')}；验证={item.get('verification_status', 'not_verified')}")
+                    verification = item.get("verification") or {}
+                    if verification:
+                        print(
+                            f"    最近验收：{verification.get('target')} -> "
+                            f"{verification.get('status')}；耗时 {verification.get('duration_seconds')} 秒"
+                        )
+                        if verification.get("task_id"):
+                            print(
+                                f"    关联任务：{verification['task_id']} / "
+                                f"第 {verification.get('step_index')} 步"
+                            )
+                        if verification.get("follow_up"):
+                            print(
+                                "    后续调查："
+                                + verification["follow_up"].get("next_action", "需要检查失败证据")
+                            )
+                            print("    根因已核实：否（需基于当前源码与测试证据确认）")
+                        elif verification.get("summary"):
+                            print(f"    验收摘要：{str(verification['summary'])[:240]}")
                     if item.get("proposal_id"):
                         print(f"    当前关联成长提案：{item['proposal_id']}")
                     if item.get("development_task_id"):
@@ -647,6 +666,23 @@ def main() -> None:
                         print(
                             f"  验收关联开发任务：{verification['task_id']} / "
                             f"第 {verification.get('step_index')} 步"
+                        )
+                    if verification.get("follow_up"):
+                        print("  后续调查建议：" + verification["follow_up"].get("next_action", "检查失败证据"))
+                        print("  根因已核实：否；该建议不是根因结论。")
+                    elif verification.get("summary"):
+                        print("  验收摘要：" + str(verification["summary"])[:500])
+                history = item.get("verification_history", [])
+                if history:
+                    print("  最近验收历史：")
+                    for record in history[-5:]:
+                        relation = (
+                            f"；任务 {record['task_id']} 第 {record.get('step_index')} 步"
+                            if record.get("task_id") else ""
+                        )
+                        print(
+                            f"    {record.get('verified_at')} | {record.get('target')} | "
+                            f"{record.get('status')}{relation}"
                         )
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力详情读取失败：{exc}")

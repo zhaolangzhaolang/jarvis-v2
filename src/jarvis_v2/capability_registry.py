@@ -218,6 +218,17 @@ class CapabilityRegistry:
         if task_id is not None and step_index is not None:
             report["task_id"] = task_id.strip()
             report["step_index"] = step_index
+        if status in {"failed", "timeout"}:
+            report["follow_up"] = {
+                "status": "investigation_required",
+                "next_action": (
+                    "检查本次测试输出、失败测试标识和相关源码；"
+                    "先复现并确认根因，再制定最小修复。"
+                    if status == "failed" else
+                    "检查测试最后进度与耗时瓶颈；先定位超时原因，不得将超时视为通过。"
+                ),
+                "root_cause_verified": False,
+            }
         stored.setdefault("verification_history", []).append(report)
         stored["verification_history"] = stored["verification_history"][-50:]
         stored["verification"] = report

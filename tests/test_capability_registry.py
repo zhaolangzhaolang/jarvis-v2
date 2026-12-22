@@ -5,6 +5,23 @@ from pathlib import Path
 from jarvis_v2.capability_registry import CapabilityRegistry
 
 
+class TestCapabilityVerificationFollowUp(unittest.TestCase):
+    def test_timeout_records_investigation_guidance_without_claiming_root_cause(self):
+        self.register()
+        result = self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="timeout", exit_code=None, duration_seconds=301,
+            summary="test stalled near integration setup",
+            task_id="task-123", step_index=4,
+        )
+        follow_up = result["verification"]["follow_up"]
+        self.assertEqual(follow_up["status"], "investigation_required")
+        self.assertFalse(follow_up["root_cause_verified"])
+        self.assertIn("最后进度", follow_up["next_action"])
+        self.assertEqual(result["verification"]["task_id"], "task-123")
+        self.assertEqual(result["verification_status"], "timeout")
+
+
 class TestCapabilityRegistry(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -128,6 +145,9 @@ class TestCapabilityRegistry(unittest.TestCase):
             status="passed", exit_code=False, duration_seconds=1,
         )
         self.assertEqual(result["verification_status"], "failed")
+        self.assertEqual(result["verification"]["follow_up"]["status"], "investigation_required")
+        self.assertFalse(result["verification"]["follow_up"]["root_cause_verified"])
+        self.assertIn("复现并确认根因", result["verification"]["follow_up"]["next_action"])
         with self.assertRaises(ValueError):
             self.registry.approve("windows_core", "1.0")
 
