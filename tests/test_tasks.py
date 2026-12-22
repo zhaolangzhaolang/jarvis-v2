@@ -178,5 +178,29 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(resumed["steps"][2]["status"], "pending")
 
 
+    def test_step_status_history_records_transitions_and_completion_evidence(self):
+        task = self.store.create("保留步骤轨迹", ["执行并核验"])
+        step = task["steps"][0]
+        self.assertEqual(step["status_history"][0]["to"], "pending")
+
+        self.store.update_step(task["id"], 1, "in_progress")
+        completed = self.store.confirm_step(task["id"], 1, "已核验执行产物")
+        history = completed["steps"][0]["status_history"]
+
+        self.assertEqual([event["to"] for event in history if event["type"] == "status"],
+                         ["pending", "in_progress", "completed"])
+        self.assertEqual(history[-1]["evidence"], "已核验执行产物")
+        self.assertTrue(history[-1]["at"])
+
+    def test_execution_report_is_recorded_in_step_history(self):
+        task = self.store.create("记录执行过程", ["执行一步"])
+        updated = self.store.record_step_result(task["id"], 1, "已完成检查，等待主人确认")
+
+        history = updated["steps"][0]["status_history"]
+        self.assertEqual(history[-1]["type"], "execution_report")
+        self.assertTrue(history[-1]["at"])
+        self.assertEqual(updated["steps"][0]["status"], "pending")
+
+
 if __name__ == "__main__":
     unittest.main()
