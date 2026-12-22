@@ -56,7 +56,7 @@ class RepairLogTests(unittest.TestCase):
                 for index in range(3):
                     record_repair_tool_event(
                         "inspect_file", {"path": f"src/file{index}.py"},
-                        f"文件：src/file{index}.py\\nSHA-256：{'d' * 64}\\n",
+                        f"文件：src/file{index}.py\nSHA-256：{'d' * 64}\n",
                     )
                 history = read_repair_history(2)
                 self.assertIn("file1.py", history)
