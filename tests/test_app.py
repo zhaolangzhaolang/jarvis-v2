@@ -605,6 +605,68 @@ class TestTaskEvidenceRequirementCommand(unittest.TestCase):
         )
         self.assertIn("已为第 1 步设置必需证据", output.getvalue())
 
+class TestTaskPlanCommand(unittest.TestCase):
+    def test_task_plan_command_saves_model_plan_without_executing_it(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        task_store.create.return_value = {
+            "id": "planned-123", "priority": "high",
+            "steps": [
+                {"index": 1, "description": "检查现状", "depends_on": []},
+                {"index": 2, "description": "制定方案", "depends_on": [1]},
+            ],
+        }
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=[
+                "/task-plan 完成 Windows 桌面端任务规划能力", EOFError,
+            ]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "模型已连接"
+            brain.is_configured = True
+            brain.reply.return_value = (
+                '{"priority":"high","steps":['
+                '{"description":"检查现状","depends_on":[]},'
+                '{"description":"制定方案","depends_on":[1]}]}'
+            )
+            app.main()
+        task_store.create.assert_called_once_with(
+            "完成 Windows 桌面端任务规划能力",
+            ["检查现状", "制定方案"],
+            priority="high",
+            step_dependencies={2: [1]},
+        )
+        self.assertIn("尚未执行任何步骤", output.getvalue())
+        self.assertIn("依赖步骤 1", output.getvalue())
+
+    def test_task_plan_command_rejects_blank_goal(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/task-plan   ", EOFError]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+        task_store.create.assert_not_called()
+        self.assertIn("用法：/task-plan", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -14,6 +14,7 @@ from .repair_log import read_repair_history, read_repair_recovery, find_repair_e
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .tasks import TaskStore
+from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
 from .agent import AgentOrchestrator
 from .capability_planner import CapabilityPlanner
@@ -545,7 +546,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -1147,6 +1148,22 @@ def main() -> None:
                     print(f"  {task['id']} [{task['status']}] {task['goal']} ({done}/{len(task['steps'])})")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
+            continue
+        if user_text.startswith("/task-plan "):
+            goal = user_text[len("/task-plan "):].strip()
+            if not goal:
+                print("用法：/task-plan <自然语言目标>")
+                continue
+            try:
+                task = create_task_plan(brain, task_store, goal)
+                print(f"JARVIS: 已生成并保存任务计划 {task['id']}，优先级 {task.get('priority', 'normal')}，共 {len(task['steps'])} 步：")
+                for step in task["steps"]:
+                    dependencies = step.get("depends_on", [])
+                    dependency_text = f"（依赖步骤 {', '.join(str(value) for value in dependencies)}）" if dependencies else ""
+                    print(f"  {step['index']}. {step['description']}{dependency_text}")
+                print("JARVIS: 计划已保存，尚未执行任何步骤；使用 /task-show 查看，主人决定后再用 /task-step 和 /task-work 推进。")
+            except (ValueError, OSError, RuntimeError, TypeError) as exc:
+                print(f"任务规划失败：{exc}")
             continue
         if user_text.startswith("/task-create "):
             parts = user_text[len("/task-create "):].split("|")
