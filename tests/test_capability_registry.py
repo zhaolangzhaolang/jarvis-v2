@@ -6,6 +6,19 @@ from jarvis_v2.capability_registry import CapabilityRegistry
 
 
 class TestCapabilityVerificationFollowUp(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.registry = CapabilityRegistry(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def register(self):
+        return self.registry.register(
+            "windows_core", "Windows Core", "1.0", ["tests/test_core.py"],
+            proposal_id="proposal-123", dependencies=["memory"],
+        )
+
     def test_timeout_records_investigation_guidance_without_claiming_root_cause(self):
         self.register()
         result = self.registry.record_verification(
