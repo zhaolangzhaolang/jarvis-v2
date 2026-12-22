@@ -372,6 +372,38 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsupported"):
                 memory.prepare_fact_create("new_key", "Another value", "unknown")
 
+    def test_pending_fact_approvals_survive_memory_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("project_goal", "Start mobile", category="goal")
+            update_proposal = memory.prepare_fact_update(
+                "project_goal", "Finish Windows brain", "goal"
+            )
+            create_proposal = memory.prepare_fact_create(
+                "windows_first", "Windows is primary", "preference"
+            )
+
+            reopened = Memory(database)
+            pending = reopened.pending_fact_approvals()
+            self.assertEqual(len(pending), 2)
+            self.assertEqual(
+                {item["approval_id"] for item in pending},
+                {update_proposal["approval_id"], create_proposal["approval_id"]},
+            )
+            self.assertIsNone(reopened.get_fact("windows_first"))
+            self.assertEqual(
+                reopened.approve_fact_update(update_proposal["approval_id"])["status"],
+                "updated",
+            )
+            self.assertEqual(
+                reopened.approve_fact_update(create_proposal["approval_id"])["status"],
+                "created",
+            )
+            self.assertEqual(reopened.pending_fact_approvals(), [])
+            self.assertEqual(reopened.get_fact("project_goal")["content"], "Finish Windows brain")
+            self.assertEqual(reopened.get_fact("windows_first")["content"], "Windows is primary")
+
     def test_fact_update_only_targets_existing_facts(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
