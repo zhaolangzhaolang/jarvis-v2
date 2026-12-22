@@ -49,12 +49,14 @@ class AgentOrchestrator:
         if self.planner is not None:
             capability_plan = self.planner.plan(f"{task.get('goal', '')} {step.get('description', '')}")
             prompt_step["capability_plan_context"] = self.planner.prompt_context(capability_plan)
+        knowledge_analysis = None
         if self.knowledge_reasoner is not None:
             try:
-                prompt_step["knowledge_context"] = self.knowledge_reasoner.prompt_context(
-                    f"{task.get('goal', '')} {step.get('description', '')}"
-                )
+                knowledge_query = f"{task.get('goal', '')} {step.get('description', '')}"
+                knowledge_analysis = self.knowledge_reasoner.analyze(knowledge_query)
+                prompt_step["knowledge_context"] = self.knowledge_reasoner.prompt_context(knowledge_query)
             except (OSError, ValueError, TypeError):
+                knowledge_analysis = None
                 prompt_step["knowledge_context"] = "知识关联分析暂不可用；请独立核对长期记忆和当前证据。"
         related_experience_ids: list[str] = []
         if self.experience_store is not None:
@@ -135,7 +137,7 @@ class AgentOrchestrator:
             except (OSError, ValueError):
                 experience_id = None
         execution_review = self.dynamic_planner.review(
-            updated_task, updated_step, verification, capability_plan
+            updated_task, updated_step, verification, capability_plan, knowledge_analysis
         )
         growth_proposal = None
         if self.growth_engine is not None:
