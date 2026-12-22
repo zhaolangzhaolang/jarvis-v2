@@ -29,8 +29,15 @@ SYSTEM = (
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
-def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str) -> str:
-    """Run a short model -> tool -> model loop; tools stay in the local registry."""
+def ask_jarvis(
+    brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str,
+    *, raise_model_errors: bool = False,
+) -> str:
+    """Run a short model -> tool -> model loop; tools stay in the local registry.
+
+    Interactive chat keeps its friendly error text; task execution can opt to
+    propagate model failures so the persisted attempt is correctly marked failed.
+    """
     memory.add("user", user_text)
     messages = [{"role": "system", "content": SYSTEM}, *memory.recent(20)]
     try:
@@ -59,6 +66,8 @@ def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": str(result)})
         answer = "工具调用次数已达到本轮上限，请把任务拆小后再试。"
     except RuntimeError as exc:
+        if raise_model_errors:
+            raise
         answer = str(exc)
     memory.add("assistant", answer)
     return answer
@@ -556,7 +565,9 @@ def main() -> None:
                     prompt = build_task_step_prompt(task, step, memory)
                     attempt = task_store.start_step_attempt(task_id, step["index"])
                     try:
-                        result = ask_jarvis(brain, memory, tools, prompt)
+                        result = ask_jarvis(
+                            brain, memory, tools, prompt, raise_model_errors=True
+                        )
                         task_store.record_step_result(task_id, step["index"], result)
                         task_store.finish_step_attempt(
                             task_id, step["index"], attempt["id"], "reported", result
