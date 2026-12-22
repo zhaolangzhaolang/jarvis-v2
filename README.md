@@ -8,7 +8,7 @@
 
 - **Brain**：可插拔 OpenAI-compatible Chat Completions 模型接口。
 - **Memory**：SQLite 持久化对话记忆。
-- **Body**：模型可按需调用时间和计算器工具。
+- **Body**：模型可按需调用时间、计算器，以及项目文件只读查看和搜索工具。
 - **Evolution**：生成升级提案，逐步发展为自主研究、编码和升级。
 - **Core**：负责把模型请求交给本地已注册工具，再把结果交回模型。
 
@@ -55,6 +55,9 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
+- `/workspace`：查看项目工作区目录
+- `/read src/jarvis_v2/app.py`：只读查看项目文件
+- `/search Brain`：搜索项目文本
 - `/time`：直接查看时间
 - `/calc 1 + 2 * 3`：直接计算
 - `/upgrade 希望增加网页搜索能力`：生成升级提案
@@ -65,3 +68,14 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 ## 当前阶段说明
 
 模型目前只能调用 JARVIS 明确提供的时间和计算器工具；它不能因此直接操作 Windows、运行任意命令或修改文件。先把交流、记忆和工具调用跑通，再逐步增加真正有用的电脑操作与自我升级能力。
+
+## 项目代码理解
+
+默认把启动 JARVIS 时所在目录作为工作区；也可以在 PowerShell 中指定：
+
+```powershell
+$env:JARVIS_WORKSPACE="D:\Projects\MyApp"
+py -3.11 -m jarvis_v2
+```
+
+JARVIS 可以查看工作区顶层结构、读取 UTF-8 文本文件和搜索代码。文件工具为只读，不会执行项目代码或修改文件；会跳过常见依赖/构建目录，并限制单文件读取大小。建议在项目根目录启动，或设置 JARVIS_WORKSPACE。
