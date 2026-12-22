@@ -9,6 +9,22 @@ _HASH = re.compile(r"^[0-9a-f]{64}$")
 _MAX_TEST_SECONDS = 300.0
 
 
+def _duration_exceeds_limit(value: object) -> bool:
+    try:
+        return math.isfinite(value) and value > _MAX_TEST_SECONDS
+    except (OverflowError, TypeError, ValueError):
+        return True
+
+
+def _valid_test_duration(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value) and 0 <= value <= _MAX_TEST_SECONDS
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
 def verify_execution_evidence(step: dict) -> dict:
     """Verify evidence consistency; never infer that the task goal is complete.
 
@@ -89,12 +105,7 @@ def verify_execution_evidence(step: dict) -> dict:
             exit_code = evidence.get("exit_code")
             target = evidence.get("target")
             duration = evidence.get("duration_seconds")
-            valid_duration = (
-                isinstance(duration, (int, float))
-                and not isinstance(duration, bool)
-                and math.isfinite(duration)
-                and 0 <= duration <= _MAX_TEST_SECONDS
-            )
+            valid_duration = _valid_test_duration(duration)
             if (
                 status == "passed"
                 and isinstance(target, str) and bool(target.strip())
@@ -110,7 +121,7 @@ def verify_execution_evidence(step: dict) -> dict:
                 })
             elif status == "timeout" or (
                 isinstance(duration, (int, float)) and not isinstance(duration, bool)
-                and math.isfinite(duration) and duration > _MAX_TEST_SECONDS
+                and _duration_exceeds_limit(duration)
             ):
                 issues.append("测试运行超过 5 分钟或报告为 timeout，不能作为通过证据。")
             elif status == "failed" or (exit_code is not None and exit_code != 0):
