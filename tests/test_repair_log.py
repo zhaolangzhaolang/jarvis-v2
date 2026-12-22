@@ -360,7 +360,7 @@ class RepairLogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"JARVIS_HOME": directory}):
             record_repair_approval_decision("approval-1", "src/app.py", "all", "rejected",
                                             {"task_id": "task-1", "step_index": 2})
-            events = [json.loads(line) for line in (Path(directory) / _LOG_NAME).read_text(encoding="utf-8").splitlines()]
+            events = [json.loads(line) for line in (Path(directory) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual(events[0]["event"], "owner_repair_approval_decision")
             self.assertEqual(events[0]["decision"], "rejected")
             self.assertEqual(events[0]["task_context"], {"task_id": "task-1", "step_index": 2})
