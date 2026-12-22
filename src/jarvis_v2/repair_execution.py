@@ -3,14 +3,31 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 
 from .repair_log import record_repair_tool_event
 from .test_runner import run_workspace_tests
-from .workspace import preview_workspace_file_change, write_workspace_file
+from .workspace import preview_workspace_file_change, write_workspace_file, workspace_root
 
 _PENDING: dict[str, dict[str, str]] = {}
 _MAX_PENDING = 20
+_TEST_FILE_RE = re.compile(r"test_[A-Za-z0-9_]+\\.py\\Z")
+_TEST_METHOD_RE = re.compile(r"(test_[A-Za-z0-9_]+\\.py)::([A-Za-z_][A-Za-z0-9_]*)::(test_[A-Za-z0-9_]*)\\Z")
+
+
+def _validate_test_target(target: str) -> None:
+    if target == "all":
+        if not (workspace_root() / "tests").is_dir():
+            raise ValueError("工作区中不存在 tests 目录，无法验证修复")
+        return
+    match = _TEST_METHOD_RE.fullmatch(target)
+    file_name = match.group(1) if match else target
+    if not _TEST_FILE_RE.fullmatch(file_name):
+        raise ValueError("test_target 仅允许 all、单个 test_*.py 或 test_file.py::TestClass::test_method")
+    candidate = workspace_root() / "tests" / file_name
+    if candidate.is_symlink() or not candidate.is_file():
+        raise ValueError(f"测试文件不存在或不是普通文件：{file_name}")
 
 
 def prepare_repair_change(
@@ -19,6 +36,8 @@ def prepare_repair_change(
     """Create a read-only preview bound to the exact change and verification target."""
     if not isinstance(test_target, str) or not test_target.strip():
         raise ValueError("test_target 必须是有效的测试目标")
+    test_target = test_target.strip()
+    _validate_test_target(test_target)
     preview = json.loads(preview_workspace_file_change(path, content, expected_sha256))
     if not preview.get("changed"):
         raise ValueError("拟议内容与当前文件完全相同，无需执行")
