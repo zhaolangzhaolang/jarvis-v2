@@ -42,6 +42,25 @@ class RepairWorkflowTests(unittest.TestCase):
         self.assertEqual(plan["test_status"], "timeout")
         self.assertEqual(plan["plan_status"], "investigation_required")
 
+    def test_parser_ignores_braces_in_logs_and_trailing_text(self) -> None:
+        report = {"status": "failed", "target": "test_x.py",
+                  "error_summary": "AssertionError: {expected: 2}"}
+        tools = Mock()
+        tools.call.side_effect = [
+            "startup log {not-json}\\n结构化测试故障报告（JSON）：\\n"
+            + json.dumps(report) + "\\ntrailing log {also-not-json}",
+            "[]",
+        ]
+        plan = json.loads(create_repair_plan_from_test_run(tools, "test_x.py"))
+        self.assertEqual(plan["test_status"], "failed")
+        self.assertEqual(plan["error_summary"], "AssertionError: {expected: 2}")
+
+    def test_parser_rejects_output_without_structured_report(self) -> None:
+        tools = Mock()
+        tools.call.return_value = "startup failed: {not-json}"
+        with self.assertRaisesRegex(ValueError, "结构化 JSON 测试报告"):
+            create_repair_plan_from_test_run(tools)
+
 
 if __name__ == "__main__":
     unittest.main()
