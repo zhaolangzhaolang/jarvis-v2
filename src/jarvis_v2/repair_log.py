@@ -32,7 +32,7 @@ def _read_json(path: Path) -> dict[str, Any] | None:
 
 def _append(event: dict[str, Any]) -> Path:
     event["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    encoded = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+    encoded = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     if len(encoded) > _MAX_EVENT_BYTES:
         raise ValueError("修复记录超过大小限制")
     root = _home()
@@ -162,7 +162,7 @@ def read_repair_history(limit: int = 20) -> str:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("记录条数必须在 1 到 100 之间")
     events = _events(limit)
-    return "\\n".join(json.dumps(item, ensure_ascii=False) for item in events) if events else "暂无修复记录。"
+    return "\n".join(json.dumps(item, ensure_ascii=False) for item in events) if events else "暂无修复记录。"
 
 
 def find_repair_experience(query: str, limit: int = 10) -> str:
