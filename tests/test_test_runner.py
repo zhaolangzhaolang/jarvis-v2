@@ -51,7 +51,7 @@ class TestRunnerTests(unittest.TestCase):
         self.assertIn('"status": "passed"', result)
 
     def test_unknown_method_does_not_report_empty_run_as_passed(self) -> None:
-        completed = subprocess.CompletedProcess([], 0, "", "Ran 0 tests in 0.000s\\n\\nOK\\n")
+        completed = subprocess.CompletedProcess([], 0, "", "Ran 0 tests in 0.000s\n\nOK\n")
         with patch("jarvis_v2.test_runner.subprocess.run", return_value=completed):
             result = run_workspace_tests("test_sample.py::Sample::test_missing")
         self.assertIn('"status": "failed"', result)
@@ -82,12 +82,12 @@ class TestRunnerTests(unittest.TestCase):
         source = self.root / "src"
         source.mkdir()
         (source / "sample.py").write_text(
-            "def run():\\n    raise RuntimeError()\\n", encoding="utf-8"
+            "def run():\n    raise RuntimeError()\n", encoding="utf-8"
         )
         output = (
-            "ERROR: test_broken (test_sample.Sample.test_broken)\\n"
-            '  File "src/sample.py", line 2, in run\\n'
-            "    raise RuntimeError()\\n"
+            "ERROR: test_broken (test_sample.Sample.test_broken)\n"
+            '  File "src/sample.py", line 2, in run\n'
+            "    raise RuntimeError()\n"
         )
         diagnosis = diagnose_test_output(output, "failed", self.root)
         self.assertIn("test_broken", diagnosis)
