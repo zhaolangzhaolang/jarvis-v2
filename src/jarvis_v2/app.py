@@ -68,6 +68,13 @@ def format_task_step_context(step: dict) -> list[str]:
     details = []
     if step.get("block_reason"):
         details.append(f"当前阻塞原因：{step['block_reason']}")
+    for attempt in step.get("execution_attempts", []):
+        if attempt.get("status") == "running":
+            details.append(
+                f"发现未结束的执行尝试 {attempt.get('id')}（开始于 {attempt.get('started_at')}）。"
+                "上次进程可能意外中断；先核对文件、网络请求等外部副作用，"
+                "确认后再用 /task-attempt-interrupt 显式结案，禁止直接重复执行。"
+            )
     if step.get("last_result"):
         timestamp = step.get("result_updated_at")
         suffix = f"（记录于 {timestamp}）" if timestamp else ""
@@ -83,6 +90,8 @@ def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
         return {"status": "completed", "task": task, "step": None}
     if step["status"] == "blocked":
         return {"status": "blocked", "task": task, "step": step}
+    if any(item.get("status") == "running" for item in step.get("execution_attempts", [])):
+        return {"status": "needs_review", "task": task, "step": step}
     if step["status"] == "pending":
         task_store.update_step(task_id, step["index"], "in_progress")
         task = task_store.resume(task_id)
@@ -174,7 +183,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -444,6 +453,13 @@ def main() -> None:
                         print(f"      完成确认依据：{step['completion_evidence']}")
                     if step.get("block_reason"):
                         print(f"      当前阻塞原因：{step['block_reason']}")
+                    for attempt in step.get("execution_attempts", []):
+                        print(
+                            f"      执行尝试：{attempt.get('id')} [{attempt.get('status')}] "
+                            f"开始于 {attempt.get('started_at')}"
+                        )
+                        if attempt.get("summary"):
+                            print(f"        摘要：{attempt['summary']}")
                     for event in step.get("status_history", []):
                         if event.get("type") == "status":
                             transition = f"{event.get('from')} → {event.get('to')}"
@@ -451,6 +467,8 @@ def main() -> None:
                             print(f"      历史：{event.get('at')} {transition}" + (f"；{detail}" if detail else ""))
                         elif event.get("type") == "execution_report":
                             print(f"      历史：{event.get('at')} 已保存执行报告")
+                        elif event.get("type") in {"attempt_started", "attempt_finished"}:
+                            print(f"      历史：{event.get('at')} {event.get('type')} {event.get('attempt_id')}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
             continue
@@ -478,6 +496,11 @@ def main() -> None:
                     print(f"JARVIS: 任务当前被阻塞，不能自动越过第 {step['index']} 步：{step['description']}")
                     for detail in format_task_step_context(step):
                         print(f"JARVIS: {detail}")
+                elif prepared["status"] == "needs_review":
+                    print("JARVIS: 检测到上次遗留的 running 执行尝试，已停止自动执行，避免重复产生副作用。")
+                    for detail in format_task_step_context(step):
+                        print(f"JARVIS: {detail}")
+                    print("JARVIS: 核对外部状态后，使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
                     prompt = (
                         f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
@@ -503,6 +526,22 @@ def main() -> None:
                     print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress，需依据实际证据确认完成或阻塞。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
+            continue
+        if user_text.startswith("/task-attempt-interrupt "):
+            payload = user_text[len("/task-attempt-interrupt "):]
+            parts = payload.split("|", 1)
+            identifiers = parts[0].split()
+            if len(identifiers) != 3 or len(parts) != 2 or not parts[1].strip():
+                print("用法：/task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>")
+                continue
+            try:
+                task = task_store.interrupt_step_attempt(
+                    identifiers[0], int(identifiers[1]), identifiers[2], parts[1].strip()
+                )
+                print(f"JARVIS: 已将执行尝试 {identifiers[2]} 标记为 interrupted；步骤仍为 {task['steps'][int(identifiers[1]) - 1]['status']}。")
+                print("JARVIS: 这只关闭遗留尝试记录，不代表步骤完成。核对无误后可用 /task-work 继续。")
+            except (ValueError, OSError, RuntimeError, IndexError) as exc:
+                print(f"执行尝试恢复处理失败：{exc}")
             continue
         if user_text.startswith("/task-confirm "):
             payload = user_text[len("/task-confirm "):]
