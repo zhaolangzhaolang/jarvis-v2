@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -137,6 +137,22 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text.startswith("/fact-history "):
+            key = user_text[len("/fact-history "):].strip()
+            try:
+                history = memory.fact_history(key)
+                if not history:
+                    print(f"JARVIS: key 为 {key!r} 的长期事实没有历史版本。")
+                else:
+                    print(f"JARVIS: {key!r} 的历史版本（只读）：")
+                    for version in history:
+                        print(
+                            f"  [{version['category']}] {version['content']} "
+                            f"(原更新时间 {version['updated_at']}，归档时间 {version['archived_at']})"
+                        )
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"长期事实历史读取失败：{exc}")
             continue
         if user_text.startswith("/fact "):
             key = user_text[6:].strip()
