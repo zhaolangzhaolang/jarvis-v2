@@ -132,6 +132,24 @@ class MemoryPersistenceTests(unittest.TestCase):
                         memory.recent(invalid)
 
 
+    def test_get_fact_returns_exact_fact_and_missing_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Finish Windows brain", category="goal")
+
+            fact = memory.get_fact("project_goal")
+
+            self.assertEqual(fact["key"], "project_goal")
+            self.assertEqual(fact["content"], "Finish Windows brain")
+            self.assertEqual(fact["category"], "goal")
+            self.assertTrue(fact["updated_at"])
+            self.assertIsNone(memory.get_fact("missing"))
+            for invalid in ("", " " * 2, "x" * 81, None):
+                with self.subTest(key=invalid):
+                    with self.assertRaises(ValueError):
+                        memory.get_fact(invalid)
+
+
     def test_list_facts_returns_saved_facts_and_validates_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
