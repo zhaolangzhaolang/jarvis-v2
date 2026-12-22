@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience, find_repair_experience
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience
 
 
 class RepairLogTests(unittest.TestCase):
@@ -87,7 +87,7 @@ class RepairLogTests(unittest.TestCase):
                 record_repair_tool_event("run_tests", {"target": failed["target"]}, "report: " + json.dumps(failed))
                 record_repair_tool_event("inspect_file", {"path": "src/app.py"}, f"SHA-256：{'a' * 64}")
                 record_repair_tool_event("write_file", {"path": "src/app.py", "expected_sha256": "a" * 64},
-                                         f"备份：backup.py\\n新文件 SHA-256：{'b' * 64}")
+                                         f"备份：backup.py\n新文件 SHA-256：{'b' * 64}")
                 passed = {"status": "passed", "target": failed["target"], "failed_test_ids": []}
                 record_repair_tool_event("run_tests", {"target": passed["target"]}, "report: " + json.dumps(passed))
                 events = [json.loads(line) for line in (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
