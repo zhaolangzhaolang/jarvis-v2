@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from jarvis_v2.tasks import TaskStore
+from jarvis_v2.tools import ToolRegistry
 
 
 class TaskStoreTests(unittest.TestCase):
@@ -35,6 +36,24 @@ class TaskStoreTests(unittest.TestCase):
             self.store.update_step(task["id"], 2, "completed")
         with self.assertRaises(ValueError):
             self.store.update_step(task["id"], 1, "running")
+
+
+    def test_brain_tools_create_list_and_update_persistent_tasks(self):
+        registry = ToolRegistry(task_store=self.store)
+        created = registry.call_from_model("create_task", {
+            "goal": "完成主循环",
+            "steps": ["拆解目标", "验证结果"],
+        })
+        import json
+        task = json.loads(created)
+        listed = json.loads(registry.call_from_model("list_tasks", {"limit": 5}))
+        self.assertEqual(listed[0]["id"], task["id"])
+        updated = json.loads(registry.call_from_model("update_task_step", {
+            "task_id": task["id"], "step_index": 1, "status": "in_progress",
+        }))
+        self.assertEqual(updated["steps"][0]["status"], "in_progress")
+        names = {item["function"]["name"] for item in registry.model_tool_specs()}
+        self.assertTrue({"create_task", "update_task_step", "list_tasks"}.issubset(names))
 
     def test_empty_goal_and_steps_are_rejected(self):
         with self.assertRaises(ValueError):
