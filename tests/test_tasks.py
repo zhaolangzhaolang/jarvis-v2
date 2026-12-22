@@ -17,7 +17,7 @@ class TaskStoreTests(unittest.TestCase):
 
     def test_task_persists_and_resumes_after_reopening(self):
         task = self.store.create("完成Windows版大脑", ["整理任务", "实现状态保存"])
-        self.store.update_step(task["id"], 1, "completed")
+        self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
         reopened = TaskStore(Path(self.temp.name))
         resumed = reopened.resume(task["id"])
         self.assertEqual(resumed["status"], "in_progress")
@@ -26,9 +26,9 @@ class TaskStoreTests(unittest.TestCase):
 
     def test_task_becomes_completed_only_when_all_steps_complete(self):
         task = self.store.create("交付功能", ["实现", "验证"])
-        self.store.update_step(task["id"], 1, "completed")
+        self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
         self.assertEqual(self.store.get(task["id"])["status"], "in_progress")
-        result = self.store.update_step(task["id"], 2, "completed")
+        result = self.store.confirm_step(task["id"], 2, "第二步测试核验完成")
         self.assertEqual(result["status"], "completed")
 
     def test_invalid_step_and_status_are_rejected(self):
@@ -56,6 +56,14 @@ class TaskStoreTests(unittest.TestCase):
         names = {item["function"]["name"] for item in registry.model_tool_specs()}
         self.assertTrue({"create_task", "update_task_step", "list_tasks"}.issubset(names))
 
+    def test_update_step_cannot_mark_completed_without_evidence(self):
+        task = self.store.create("禁止无证据完成", ["执行步骤"])
+
+        with self.assertRaisesRegex(ValueError, "步骤完成必须通过 confirm_step"):
+            self.store.update_step(task["id"], 1, "completed")
+
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
+
     def test_owner_confirmation_requires_and_persists_completion_evidence(self):
         task = self.store.create("核验后完成", ["执行并检查"])
 
@@ -82,7 +90,7 @@ class TaskStoreTests(unittest.TestCase):
 
     def test_prepare_task_step_marks_only_next_pending_step_in_progress(self):
         task = self.store.create("继续任务", ["已完成步骤", "当前步骤", "后续步骤"])
-        self.store.update_step(task["id"], 1, "completed")
+        self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
 
         prepared = prepare_task_step(self.store, task["id"])
 
@@ -104,7 +112,7 @@ class TaskStoreTests(unittest.TestCase):
 
     def test_prepare_task_step_reports_fully_completed_task(self):
         task = self.store.create("已完成任务", ["唯一步骤"])
-        self.store.update_step(task["id"], 1, "completed")
+        self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
 
         prepared = prepare_task_step(self.store, task["id"])
 
