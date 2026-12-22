@@ -106,6 +106,7 @@ def main() -> None:
             except (ValueError, OSError) as exc:
                 print(f"经验检索失败：{exc}")
             continue
+        if user_text == "/test" or user_text.startswith("/test "):
             target = user_text[6:].strip() if user_text.startswith("/test ") else "all"
             try:
                 print("JARVIS:", tools.call("run_tests", target))
