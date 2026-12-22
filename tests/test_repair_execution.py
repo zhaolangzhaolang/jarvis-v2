@@ -48,7 +48,7 @@ class RepairExecutionTests(unittest.TestCase):
 
     @staticmethod
     def _report(status: str, exit_code: int | None) -> str:
-        return json.dumps({
+        return "结构化测试故障报告（JSON）：\\n" + json.dumps({
             "status": status, "target": "test_sample.py::SampleTests::test_value",
             "exit_code": exit_code, "duration_seconds": 0.1, "timeout_seconds": 300,
             "failed_test_ids": [], "error_summary": "",
@@ -66,6 +66,10 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertTrue(result["approval_consumed"])
         self.assertTrue(result["write_performed"])
         self.assertEqual(result["verification"]["status"], "passed")
+        journal = self.root / ".jarvis-home" / "repair-records.jsonl"
+        events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([event["event"] for event in events], ["file_written", "tests_executed"])
+        self.assertEqual(events[-1]["status"], "passed")
         run_tests.assert_called_once_with("test_sample.py::SampleTests::test_value")
         self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 2\\n")
         backups = list((self.root / ".jarvis-home" / "backups").rglob("sample.py"))
