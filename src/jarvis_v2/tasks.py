@@ -88,9 +88,15 @@ class TaskStore:
                 return task
         raise ValueError("没有找到该任务")
 
-    def update_step(self, task_id: str, step_index: int, status: str) -> dict:
+    def update_step(
+        self, task_id: str, step_index: int, status: str, completion_evidence: str | None = None
+    ) -> dict:
         if status not in STATUSES:
             raise ValueError("状态仅允许 pending、in_progress、completed、blocked")
+        if completion_evidence is not None and (
+            not isinstance(completion_evidence, str) or not completion_evidence.strip()
+        ):
+            raise ValueError("完成确认必须提供非空的执行证据")
         tasks = self._read()
         for task in tasks:
             if task["id"] != task_id:
@@ -99,6 +105,9 @@ class TaskStore:
             if step is None:
                 raise ValueError("步骤编号不存在")
             step["status"] = status
+            if status == "completed" and completion_evidence is not None:
+                step["completion_evidence"] = completion_evidence.strip()[:2000]
+                step["completion_confirmed_at"] = self._now()
             task["updated_at"] = self._now()
             statuses = [item["status"] for item in task["steps"]]
             if all(value == "completed" for value in statuses):
@@ -112,6 +121,14 @@ class TaskStore:
             self._write(tasks)
             return task
         raise ValueError("没有找到该任务")
+
+    def confirm_step(self, task_id: str, step_index: int, evidence: str) -> dict:
+        """Mark a step complete while preserving the owner's completion evidence."""
+        if not isinstance(evidence, str) or not evidence.strip():
+            raise ValueError("完成确认必须提供非空的执行证据")
+        return self.update_step(
+            task_id, step_index, "completed", completion_evidence=evidence.strip()
+        )
 
     def record_step_result(self, task_id: str, step_index: int, result: str) -> dict:
         """Persist the latest execution report without changing the step status."""
