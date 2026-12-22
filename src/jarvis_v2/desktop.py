@@ -154,6 +154,74 @@ def task_detail_snapshot(task: dict) -> str:
     return "\n".join(lines)[:16000]
 
 
+def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
+    """Summarize persisted task, step, attempt, and evidence states without mutations."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
+        raise ValueError("任务数量必须在 1 到 50 之间")
+    from collections import Counter
+    from .execution_verifier import verify_execution_evidence
+
+    try:
+        tasks = task_store.list_tasks(limit=limit)
+    except Exception as exc:
+        return f"任务生命周期暂不可读：{type(exc).__name__}"
+    if not tasks:
+        return "暂无持久化任务。"
+
+    task_counts = Counter(str(task.get("status", "unknown")) for task in tasks)
+    step_counts: Counter[str] = Counter()
+    attempt_counts: Counter[str] = Counter()
+    review_ready = 0
+    lines = [
+        "JARVIS / TASK LIFECYCLE",
+        f"TASKS  {len(tasks)}  " + "  ".join(f"{key.upper()} {value}" for key, value in sorted(task_counts.items())),
+    ]
+    for task in tasks:
+        steps = task.get("steps", [])
+        next_step = next((step for step in steps if step.get("status") != "completed"), None)
+        lines.extend(["", f"TASK  {str(task.get('goal', '未命名任务'))[:100]}",
+                      f"ID  {task.get('id', 'unknown')}  /  {str(task.get('status', 'unknown')).upper()}"])
+        for step in steps[:50]:
+            status = str(step.get("status", "unknown"))
+            step_counts[status] += 1
+            lines.append(f"  STEP {step.get('index', '?')}  {status.upper()}  {str(step.get('description', ''))[:100]}")
+            if step.get("block_reason"):
+                lines.append(f"    BLOCKED: {str(step['block_reason'])[:240]}")
+            attempts = step.get("execution_attempts", [])
+            for attempt in attempts[-5:]:
+                outcome = str(attempt.get("status", "unknown"))
+                attempt_counts[outcome] += 1
+                lines.append(f"    ATTEMPT {attempt.get('id', '?')}  {outcome.upper()}: {str(attempt.get('summary', ''))[:180]}")
+                for event in attempt.get("tool_events", [])[:10]:
+                    lines.append(f"      TOOL {event.get('tool_name', '?')} / {event.get('status', '?')}")
+            if attempts:
+                try:
+                    checked = verify_execution_evidence(step)
+                    if checked.get("ready_for_owner_review"):
+                        review_ready += 1
+                    lines.append(
+                        f"    EVIDENCE {checked.get('status', 'needs_review')}  "
+                        f"OWNER_REVIEW={bool(checked.get('ready_for_owner_review'))}  "
+                        f"GOAL_COMPLETED={bool(checked.get('goal_completed', False))}"
+                    )
+                    for issue in checked.get("issues", [])[:3]:
+                        lines.append(f"      REVIEW: {str(issue)[:180]}")
+                except (TypeError, ValueError):
+                    lines.append("    EVIDENCE needs_review")
+            elif step.get("completion_evidence"):
+                lines.append(f"    OWNER CONFIRMATION: {str(step['completion_evidence'])[:240]}")
+        if next_step:
+            lines.append(f"  NEXT STEP: {str(next_step.get('description', '待确定'))[:120]}")
+        else:
+            lines.append("  NEXT STEP: 无未完成步骤")
+    lines.insert(2, "STEPS  " + ("  ".join(f"{key.upper()} {value}" for key, value in sorted(step_counts.items())) or "0"))
+    lines.insert(3, "ATTEMPTS  " + ("  ".join(f"{key.upper()} {value}" for key, value in sorted(attempt_counts.items())) or "0"))
+    lines.insert(4, f"READY FOR OWNER REVIEW  {review_ready}")
+    lines.append("")
+    lines.append("说明：执行报告和证据核验不会自动把任务标记为完成；最终完成仍需主人确认。")
+    return "\\n".join(lines)[:18000]
+
+
 def capability_detail_snapshot(item: dict) -> str:
     lines = [f"CAPABILITY  {item.get('name') or item.get('capability_id', 'unknown')}",
              f"ID  {item.get('capability_id', 'unknown')}", f"VERSION  {item.get('version', '未登记')}",
@@ -383,6 +451,8 @@ class JarvisDesktop:
         task_heading.pack(fill="x")
         ttk.Label(task_heading, text="RECENT TASKS  /  PERSISTENT", font=("Consolas", 9, "bold"),
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(task_heading, text="任务生命周期", style="Jarvis.TButton",
+                   command=self._show_task_lifecycle).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="最近任务详情", style="Jarvis.TButton",
                    command=self._show_latest_task_detail).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="刷新", style="Jarvis.TButton",
@@ -464,6 +534,10 @@ class JarvisDesktop:
         view.insert("1.0", content)
         view.configure(state="disabled")
         ttk.Button(window, text="关闭", command=window.destroy).pack(anchor="e", padx=12, pady=(0, 12))
+
+    def _show_task_lifecycle(self) -> None:
+        content = task_lifecycle_snapshot(self.tools.task_store)
+        self._show_detail_window("JARVIS / TASK LIFECYCLE", content)
 
     def _show_latest_task_detail(self) -> None:
         try:

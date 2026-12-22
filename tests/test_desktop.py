@@ -125,6 +125,42 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("REPAIR 2", rendered["owner_queue"])
 
 
+class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
+    def test_lifecycle_snapshot_aggregates_tasks_steps_attempts_and_evidence(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "task-1", "goal": "Windows HUD", "status": "in_progress", "steps": [
+                {"index": 1, "description": "检查架构", "status": "completed",
+                 "completion_evidence": "主人核验完成"},
+                {"index": 2, "description": "运行测试", "status": "blocked",
+                 "block_reason": "等待修复CI", "execution_attempts": [
+                     {"id": "attempt-1", "status": "failed", "summary": "测试断言失败",
+                      "tool_events": [{"tool_name": "run_tests", "status": "failed"}]}
+                 ]},
+            ]},
+            {"id": "task-2", "goal": "记忆中心", "status": "pending", "steps": [
+                {"index": 1, "description": "增加检索", "status": "pending"},
+            ]},
+        ]
+        rendered = desktop.task_lifecycle_snapshot(task_store)
+        self.assertIn("TASKS  2", rendered)
+        self.assertIn("IN_PROGRESS 1", rendered)
+        self.assertIn("BLOCKED 1", rendered)
+        self.assertIn("ATTEMPT attempt-1  FAILED", rendered)
+        self.assertIn("TOOL run_tests / failed", rendered)
+        self.assertIn("等待修复CI", rendered)
+        self.assertIn("NEXT STEP: 运行测试", rendered)
+        self.assertIn("最终完成仍需主人确认", rendered)
+        task_store.list_tasks.assert_called_once_with(limit=10)
+
+    def test_lifecycle_snapshot_handles_empty_store_and_rejects_bad_limit(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = []
+        self.assertEqual(desktop.task_lifecycle_snapshot(task_store), "暂无持久化任务。")
+        with self.assertRaises(ValueError):
+            desktop.task_lifecycle_snapshot(task_store, limit=0)
+
+
 class TestDesktopDetailSnapshots(unittest.TestCase):
     def test_task_detail_shows_attempts_evidence_and_owner_confirmation(self):
         task = {"id": "task-1", "goal": "HUD操作中枢", "status": "in_progress", "steps": [{
