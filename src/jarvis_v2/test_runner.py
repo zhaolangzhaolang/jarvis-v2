@@ -10,7 +10,7 @@ from pathlib import Path
 
 TEST_TIMEOUT_SECONDS = 5 * 60
 MAX_OUTPUT_CHARS = 20_000
-_TARGET_RE = re.compile(r"test_[A-Za-z0-9_]+\\.py\\Z")
+_TARGET_RE = re.compile(r"test_[A-Za-z0-9_]+\.py\Z")
 
 
 def run_workspace_tests(target: str = "all") -> str:
