@@ -118,7 +118,7 @@ class TaskStore:
         if not isinstance(result, str) or not result.strip():
             raise ValueError("步骤结果不能为空")
         if len(result) > 4000:
-            result = result[:4000] + "\\n[结果已截断]"
+            result = result[:4000] + "\n[结果已截断]"
         tasks = self._read()
         for task in tasks:
             if task["id"] != task_id:
