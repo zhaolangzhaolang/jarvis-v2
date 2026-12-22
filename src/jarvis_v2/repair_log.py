@@ -1,7 +1,6 @@
 """Compact, evidence-based audit records for repair-related tool calls."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -38,7 +37,7 @@ def _extract_test_report(result: str) -> dict[str, Any] | None:
         "timeout_seconds": report.get("timeout_seconds"),
         "exit_code": report.get("exit_code"),
         "failed_test_ids": [
-            _bounded(item, 300) for item in report.get("failed_test_ids", [])[:20]
+            _bounded(item, 300) for item in (report.get("failed_test_ids") or [])[:20]
             if isinstance(item, str)
         ],
         "error_summary": _bounded(report.get("error_summary", "")),
