@@ -153,7 +153,7 @@ def main() -> None:
                     print(f"  [{first['category']}] {first['key']}: {first['content']}")
                     print(f"  [{second['category']}] {second['key']}: {second['content']}")
                     if comparison["potential_conflict"]:
-                        print("  结果：同一分类下内容不同，属于潜在冲突候选；需要主人确认是否描述同一主题。")
+                        print("  结果：key 有共同主题词且同分类内容不同，属于潜在冲突候选；仍需主人确认。")
                     else:
                         print("  结果：未发现同分类内容冲突，或两条内容等价。")
             except (ValueError, OSError, sqlite3.Error) as exc:
