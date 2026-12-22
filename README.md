@@ -55,7 +55,8 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
-- `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；重启后可继续调查，不自动修改文件；可用 `/recovery 20` 指定展示数量（1–50）\n- `/repairs`：查看最近 20 条修复证据记录；可用 `/repairs 50` 指定 1–100 条
+- `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；重启后可继续调查，不自动修改文件；可用 `/recovery 20` 指定展示数量（1–50）
+- `/repairs`：查看最近 20 条修复证据记录；可用 `/repairs 50` 指定 1–100 条
 - `/experience AssertionError`：检索历史相似故障和解决状态；只有匹配目标复测通过的历史记录才提供 `verified_solution` 修复步骤，同时保留 `verification_scope`、`full_suite_verified`、`baseline_status` 和 `regression_assessment`，避免把局部测试通过说成完整回归通过；复用前仍须检查当前代码并重新测试
 - `/knowledge AssertionError`：按故障摘要聚合历史模式、发生次数和已验证修复知识；只有存在实际文件修改且目标复测退出码为 0 的记录才会提供方案，方案同时标明验证范围；未验证故障只显示排查教训，不推导修复步骤
 - 模型工具 `create_repair_plan`：根据 `run_tests` 的 failed/timeout JSON 报告及可选历史知识生成只读调查计划，整理失败测试、源码位置、证据和验证顺序；不修改文件、不执行命令，也不把候选原因当作根因
