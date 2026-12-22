@@ -158,7 +158,7 @@ class RepairLogTests(unittest.TestCase):
                 active = json.loads((Path(temp) / "active-repair.json").read_text(encoding="utf-8"))
                 record_repair_execution(
                     "src/module.py", "a" * 64,
-                    f"备份：backup/module.py\\n新文件 SHA-256：{'b' * 64}",
+                    f"备份：backup/module.py\n新文件 SHA-256：{'b' * 64}",
                     failed["target"], {"status": "failed", "exit_code": 1},
                     "verification_failed",
                 )
