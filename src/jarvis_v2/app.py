@@ -672,6 +672,26 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务创建失败：{exc}")
             continue
+        if user_text.startswith("/task-require "):
+            try:
+                command, separator, raw_requirements = user_text[len("/task-require "):].partition("|")
+                parts = command.split()
+                if not separator or len(parts) != 2:
+                    print("用法：/task-require <任务ID> <步骤编号> | test_report,file_write")
+                    continue
+                task_id = parts[0]
+                step_index = int(parts[1])
+                requirements = [item.strip() for item in raw_requirements.split(",")]
+                task = task_store.set_step_requirements(task_id, step_index, requirements)
+                step = next(item for item in task["steps"] if item["index"] == step_index)
+                print(
+                    f"JARVIS: 已为第 {step_index} 步设置必需证据："
+                    + "、".join(step["required_evidence"])
+                    + "。可用 /task-verify 逐项核验。"
+                )
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"设置步骤证据要求失败：{exc}")
+            continue
         if user_text.startswith("/task-show "):
             try:
                 task = task_store.get(user_text[len("/task-show "):].strip())
