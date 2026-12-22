@@ -17,6 +17,7 @@ from .execution_verifier import verify_execution_evidence
 from .agent import AgentOrchestrator
 from .capability_planner import CapabilityPlanner
 from .dynamic_planner import DynamicExecutionPlanner
+from .capability_growth import CapabilityGrowthEngine
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -417,7 +418,7 @@ def main() -> None:
         return
     task_store = TaskStore()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
-    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner())
+    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution))
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
@@ -877,6 +878,10 @@ def main() -> None:
                     next_step = review.get("next_step_after_owner_confirmation")
                     if next_step:
                         print(f"JARVIS: 主人确认当前步骤后，可进入第 {next_step['index']} 步：{next_step['description']}。")
+                    proposal = outcome.get("growth_proposal")
+                    if proposal:
+                        print(f"JARVIS: 已生成能力成长提案：{proposal['path']}。")
+                        print("JARVIS: 提案仅供主人审阅，不会自动安装能力或连接外部服务。")
                     print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress。动态规划不会自动确认目标完成或执行下一步，仍需主人复核并使用 /task-confirm。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
