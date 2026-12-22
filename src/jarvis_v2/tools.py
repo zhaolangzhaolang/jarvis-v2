@@ -290,6 +290,23 @@ class ToolRegistry:
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not isinstance(target, str):
                 raise ValueError("prepare_repair_change 需要文本 path、content、expected_sha256 和 test_target 参数")
             return self.prepare_repair_change(path, content, digest, target)
+        if name == "create_task":
+            goal, steps = arguments.get("goal"), arguments.get("steps")
+            if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(item, str) for item in steps):
+                raise ValueError("create_task 需要文本 goal 和字符串数组 steps")
+            return self.create_task(goal, steps)
+        if name == "update_task_step":
+            task_id = arguments.get("task_id")
+            step_index = arguments.get("step_index")
+            status = arguments.get("status")
+            if not isinstance(task_id, str) or isinstance(step_index, bool) or not isinstance(step_index, int) or not isinstance(status, str):
+                raise ValueError("update_task_step 参数类型无效")
+            return self.update_task_step(task_id, step_index, status)
+        if name == "list_tasks":
+            limit = arguments.get("limit", 20)
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise ValueError("list_tasks 参数 limit 必须是整数")
+            return self.list_tasks(limit)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
