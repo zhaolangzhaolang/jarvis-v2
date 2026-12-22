@@ -61,6 +61,30 @@ class RepairExecutionTests(unittest.TestCase):
             result = json.loads(repair_execution.execute_approved_repair(approval_id))
         self.assertEqual(result["task_context"], {"task_id": "task-123", "step_index": 2})
 
+
+    def test_pending_repair_preview_is_listed_and_owner_can_reject_without_writing(self) -> None:
+        approval_id, _ = self._prepare()
+        pending = repair_execution.list_pending_repair_approvals()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["approval_id"], approval_id)
+        self.assertIn("-value = 1", pending[0]["diff"])
+        self.assertEqual(pending[0]["approval_command"], f"/approve-repair {approval_id}")
+        rejected = repair_execution.reject_pending_repair_approval(approval_id)
+        self.assertEqual(rejected["status"], "rejected")
+        self.assertEqual(repair_execution.list_pending_repair_approvals(), [])
+        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\\n")
+        journal = self.root / ".jarvis-home" / "repair-records.jsonl"
+        event = json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(event["event"], "owner_repair_approval_decision")
+        self.assertEqual(event["decision"], "rejected")
+
+    def test_stale_repair_preview_is_visible_but_not_executable_from_snapshot(self) -> None:
+        approval_id, _ = self._prepare()
+        (self.root / "sample.py").write_text("value = 9\\n", encoding="utf-8")
+        pending = repair_execution.list_pending_repair_approvals()
+        self.assertEqual(pending[0]["approval_id"], approval_id)
+        self.assertEqual(pending[0]["status"], "stale_or_unavailable")
+
     def test_preview_does_not_write_without_owner_approval(self) -> None:
         self._prepare()
         self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\n")

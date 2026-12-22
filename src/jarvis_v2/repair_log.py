@@ -88,6 +88,32 @@ def build_repair_event(name: str, arguments: dict[str, Any], result: str) -> dic
     return None
 
 
+
+def record_repair_approval_decision(
+    approval_id: str, path: str, test_target: str, decision: str,
+    task_context: dict[str, Any] | None = None,
+) -> Path:
+    """Persist a bounded owner decision for a staged repair preview."""
+    if decision not in {"approved_for_execution", "rejected"}:
+        raise ValueError("未知修复审批决定")
+    if not all(isinstance(value, str) and value.strip() for value in (approval_id, path, test_target)):
+        raise ValueError("修复审批记录缺少必要字段")
+    context = None
+    if isinstance(task_context, dict):
+        task_id = task_context.get("task_id")
+        step_index = task_context.get("step_index")
+        if isinstance(task_id, str) and task_id.strip() and isinstance(step_index, int) and not isinstance(step_index, bool) and step_index > 0:
+            context = {"task_id": _bounded(task_id, 100), "step_index": step_index}
+    return _append({
+        "event": "owner_repair_approval_decision",
+        "approval_id": _bounded(approval_id, 80),
+        "path": _bounded(path, 300),
+        "test_target": _bounded(test_target, 300),
+        "decision": decision,
+        "task_context": context,
+    })
+
+
 def record_repair_execution(
     path: str,
     previous_sha256: str,

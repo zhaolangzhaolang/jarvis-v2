@@ -177,5 +177,32 @@ class TestDesktopOwnerApprovalSnapshot(unittest.TestCase):
         self.assertIn("Start mobile", rendered)
 
 
+class TestDesktopRepairApprovalSnapshot(unittest.TestCase):
+    def test_repair_snapshot_shows_diff_and_keeps_terminal_approval_boundary(self):
+        rendered = desktop.repair_approval_snapshot([{
+            "approval_id": "repair-1", "path": "src/app.py", "status": "awaiting_owner_approval",
+            "test_target": "all", "approval_command": "/approve-repair repair-1",
+            "diff": "-old\n+new",
+        }])
+        self.assertIn("repair-1", rendered)
+        self.assertIn("-old", rendered)
+        self.assertIn("/approve-repair repair-1", rendered)
+        self.assertIn("不会直接执行修复", rendered)
+
+    def test_owner_approval_history_combines_memory_and_repair_decisions(self):
+        memory = Mock()
+        memory.fact_approval_history.return_value = [{
+            "reviewed_at": "2026-12-22", "outcome": "updated",
+            "key": "project_goal", "approval_id": "memory-1",
+        }]
+        rendered = desktop.owner_approval_history_snapshot(memory, [{
+            "event": "owner_repair_approval_decision", "timestamp": "2026-12-22",
+            "decision": "rejected", "path": "src/app.py", "approval_id": "repair-1",
+        }])
+        self.assertIn("memory-1", rendered)
+        self.assertIn("repair-1", rendered)
+        self.assertIn("rejected", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,8 @@ from .evolution import Evolution
 from .memory import Memory
 from .tasks import TaskStore
 from .tools import ToolRegistry
+from .repair_execution import list_pending_repair_approvals, reject_pending_repair_approval
+from .repair_log import read_repair_history
 
 
 def startup_message(brain: Any, memory: Any) -> str:
@@ -238,6 +240,54 @@ def owner_approval_snapshot(proposals: list[dict[str, Any]]) -> str:
     return "\n".join(lines)[:16000]
 
 
+def repair_approval_snapshot(repairs: list[dict[str, Any]]) -> str:
+    """Render staged repair previews without exposing an execution action."""
+    if not repairs:
+        return "当前没有等待主人审阅的文件修复预览。"
+    lines = [f"PENDING REPAIR REVIEWS  {len(repairs)}"]
+    for item in repairs[:20]:
+        lines.extend([
+            "",
+            f"REPAIR  {item.get('path', 'unknown')}  [{item.get('status', 'unknown')}]",
+            f"APPROVAL ID  {item.get('approval_id', 'unknown')}",
+            f"TEST TARGET  {item.get('test_target', 'unknown')}",
+            f"OWNER COMMAND  {item.get('approval_command', 'not available')}",
+            f"TASK CONTEXT  {item.get('task_context') or 'not linked'}",
+            "",
+            str(item.get("diff", "Diff unavailable"))[:12000],
+            "",
+            "注意：桌面端不会直接执行修复。只有完整审阅 diff 后，在本地终端输入 OWNER COMMAND 才会进入现有复核流程。",
+        ])
+    return "\n".join(lines)[:16000]
+
+
+def owner_approval_history_snapshot(memory: Any, repair_events: list[dict[str, Any]]) -> str:
+    """Combine durable memory decisions and repair decisions in chronological display."""
+    lines = ["OWNER DECISION HISTORY"]
+    try:
+        for item in memory.fact_approval_history(limit=20):
+            lines.append(
+                f"MEMORY  {item.get('reviewed_at', 'unknown')}  {item.get('outcome', 'unknown')}  "
+                f"{item.get('key', 'unknown')}  [{item.get('approval_id', 'unknown')}]"
+            )
+    except Exception as exc:
+        lines.append(f"MEMORY HISTORY UNAVAILABLE  {type(exc).__name__}")
+    for item in repair_events[-20:]:
+        event = item.get("event")
+        if event == "owner_repair_approval_decision":
+            lines.append(
+                f"REPAIR  {item.get('timestamp', 'unknown')}  {item.get('decision', 'unknown')}  "
+                f"{item.get('path', 'unknown')}  [{item.get('approval_id', 'unknown')}]"
+            )
+        elif event == "repair_execution_completed":
+            lines.append(
+                f"REPAIR RESULT  {item.get('timestamp', 'unknown')}  {item.get('status', 'unknown')}  "
+                f"{item.get('path', 'unknown')}"
+            )
+    return "\n".join(lines[:42])
+
+
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
@@ -426,25 +476,25 @@ class JarvisDesktop:
 
         window = self._tk.Toplevel(self.root)
         window.title("JARVIS / OWNER CONTROL CENTER")
-        window.geometry("820x640")
+        window.geometry("900x680")
         window.configure(bg="#07111f")
         shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
         shell.pack(fill="both", expand=True)
-        ttk.Label(shell, text="OWNER CONTROL / MEMORY PROPOSALS",
+        ttk.Label(shell, text="OWNER CONTROL / DECISION QUEUE",
                   style="Jarvis.TLabel", font=("Consolas", 11, "bold")).pack(anchor="w")
-        ttk.Label(shell, text="所有变更都需要主人逐项确认；打开此窗口不会执行任何变更。",
+        ttk.Label(shell, text="记忆提案可在此批准或拒绝；文件修复只展示预览，执行仍须本地终端审批。",
                   style="Jarvis.TLabel").pack(anchor="w", pady=(5, 12))
         body = ttk.Frame(shell, style="Jarvis.TFrame")
         body.pack(fill="both", expand=True)
-        listing = self._tk.Listbox(body, width=34, bg="#081827", fg="#d8f3ff",
+        listing = self._tk.Listbox(body, width=38, bg="#081827", fg="#d8f3ff",
                                    selectbackground="#155e75", relief="flat",
                                    font=("Consolas", 9), exportselection=False)
         listing.pack(side="left", fill="y", padx=(0, 12))
         detail = self._tk.Text(body, wrap="word", bg="#081827", fg="#d8f3ff",
-                               relief="flat", padx=12, pady=12, font=("Consolas", 10))
+                               relief="flat", padx=12, pady=12, font=("Consolas", 9))
         detail.pack(side="left", fill="both", expand=True)
         detail.configure(state="disabled")
-        state = {"proposals": []}
+        state: dict[str, Any] = {"items": []}
 
         def set_detail(content: str) -> None:
             detail.configure(state="normal")
@@ -454,42 +504,66 @@ class JarvisDesktop:
 
         def show_selected(_event: Any = None) -> None:
             selected = listing.curselection()
-            if selected:
-                set_detail(owner_approval_snapshot([state["proposals"][selected[0]]]))
+            if not selected:
+                return
+            kind, item = state["items"][selected[0]]
+            if kind == "memory":
+                content = owner_approval_snapshot([item])
+            else:
+                content = repair_approval_snapshot([item])
+            set_detail(content)
 
         def refresh(select_first: bool = True) -> None:
+            items: list[tuple[str, dict[str, Any]]] = []
             try:
-                proposals = self.memory.pending_fact_approvals()
-            except Exception as exc:
-                proposals = []
-                set_detail(f"审批队列暂不可读：{type(exc).__name__}")
-            state["proposals"] = proposals
+                items.extend(("memory", item) for item in self.memory.pending_fact_approvals())
+            except Exception:
+                pass
+            try:
+                items.extend(("repair", item) for item in list_pending_repair_approvals())
+            except Exception:
+                pass
+            state["items"] = items
             listing.delete(0, "end")
-            for proposal in proposals:
-                operation = "新增" if proposal.get("operation") == "create" else "更新"
-                listing.insert("end", f"{operation} / {proposal.get('key', 'unknown')}")
-            if proposals and select_first:
+            for kind, item in items:
+                if kind == "memory":
+                    operation = "新增记忆" if item.get("operation") == "create" else "更新记忆"
+                    listing.insert("end", f"MEMORY / {operation} / {item.get('key', 'unknown')}")
+                else:
+                    listing.insert("end", f"REPAIR / {item.get('path', 'unknown')} / {item.get('status', 'unknown')}")
+            if items and select_first:
                 listing.selection_set(0)
                 show_selected()
-            elif not proposals:
-                set_detail("当前没有等待主人处理的记忆提案。")
+            elif not items:
+                set_detail("当前没有待处理的记忆提案或文件修复预览。")
 
         def decide(approved: bool) -> None:
             selected = listing.curselection()
             if not selected:
-                messagebox.showinfo("JARVIS", "请先选择一项待处理提案。", parent=window)
+                messagebox.showinfo("JARVIS", "请先选择一项待处理事项。", parent=window)
                 return
-            proposal = state["proposals"][selected[0]]
-            action = "批准并写入记忆" if approved else "拒绝并记录决定"
-            if not messagebox.askyesno(
-                "主人确认",
-                f"确定要{action}？\n\n{proposal.get('key')}\n{str(proposal.get('content', ''))[:500]}",
-                parent=window,
-            ):
+            kind, item = state["items"][selected[0]]
+            if kind == "repair" and approved:
+                messagebox.showinfo(
+                    "JARVIS / OWNER APPROVAL",
+                    f"请先审阅完整差异。文件修复仍通过本地终端执行：\n\n{item.get('approval_command')}\n\n桌面端不会绕过现有审批流程。",
+                    parent=window,
+                )
+                return
+            if kind == "repair":
+                action = "丢弃此修复预览"
+                target = item.get("path", "unknown")
+            else:
+                action = "批准并写入记忆" if approved else "拒绝并记录决定"
+                target = item.get("key", "unknown")
+            if not messagebox.askyesno("主人确认", f"确定要{action}？\n\n{target}", parent=window):
                 return
             try:
-                result = (self.memory.approve_fact_update(proposal["approval_id"]) if approved
-                          else self.memory.reject_fact_approval(proposal["approval_id"]))
+                if kind == "repair":
+                    result = reject_pending_repair_approval(item["approval_id"])
+                else:
+                    result = (self.memory.approve_fact_update(item["approval_id"]) if approved
+                              else self.memory.reject_fact_approval(item["approval_id"]))
             except Exception as exc:
                 messagebox.showerror("JARVIS", f"处理失败：{type(exc).__name__}", parent=window)
                 return
@@ -500,13 +574,32 @@ class JarvisDesktop:
         listing.bind("<<ListboxSelect>>", show_selected)
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(12, 0))
-        ttk.Button(actions, text="批准并写入", style="Jarvis.TButton",
+        ttk.Button(actions, text="批准记忆 / 查看修复命令", style="Jarvis.TButton",
                    command=lambda: decide(True)).pack(side="left")
-        ttk.Button(actions, text="拒绝提案", style="Jarvis.TButton",
+        ttk.Button(actions, text="拒绝 / 丢弃", style="Jarvis.TButton",
                    command=lambda: decide(False)).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="审批历史", style="Jarvis.TButton",
+                   command=self._show_owner_approval_history).pack(side="right", padx=(8, 0))
         ttk.Button(actions, text="刷新队列", style="Jarvis.TButton",
                    command=lambda: refresh(False)).pack(side="right")
         refresh()
+
+    def _show_owner_approval_history(self) -> None:
+        try:
+            raw = read_repair_history(100)
+            events = []
+            if raw and raw != "暂无修复记录。":
+                for line in raw.splitlines():
+                    try:
+                        item = __import__("json").loads(line)
+                    except (ValueError, TypeError):
+                        continue
+                    if isinstance(item, dict):
+                        events.append(item)
+            content = owner_approval_history_snapshot(self.memory, events)
+        except Exception as exc:
+            content = f"审批历史暂不可读：{type(exc).__name__}"
+        self._show_detail_window("JARVIS / OWNER DECISION HISTORY", content)
 
     def _draw_hud(self) -> None:
         """Draw a restrained sci-fi HUD tied to the actual interaction state."""

@@ -6,12 +6,12 @@ import json
 import re
 import secrets
 
-from .repair_log import record_repair_tool_event, record_repair_execution, find_repair_patterns
+from .repair_log import record_repair_tool_event, record_repair_execution, find_repair_patterns, record_repair_approval_decision
 from .repair_planner import build_repair_plan
 from .test_runner import run_workspace_tests
 from .workspace import preview_workspace_file_change, write_workspace_file, workspace_root
 
-_PENDING: dict[str, dict[str, str]] = {}
+_PENDING: dict[str, dict[str, object]] = {}
 _MAX_PENDING = 20
 _TEST_FILE_RE = re.compile(r"test_[A-Za-z0-9_]+[.]py$")
 _TEST_METHOD_RE = re.compile(r"(test_[A-Za-z0-9_]+[.]py)::([A-Za-z_][A-Za-z0-9_]*)::(test_[A-Za-z0-9_]*)$")
@@ -70,6 +70,49 @@ def prepare_repair_change(
     }, ensure_ascii=False, indent=2)
 
 
+
+def list_pending_repair_approvals() -> list[dict[str, object]]:
+    """Return read-only previews for the owner center; never authorizes a write."""
+    results: list[dict[str, object]] = []
+    for approval_id, pending in list(_PENDING.items())[-_MAX_PENDING:]:
+        item: dict[str, object] = {
+            "approval_id": approval_id,
+            "path": pending["path"],
+            "test_target": pending["test_target"],
+            "task_context": pending.get("task_context"),
+            "approval_command": f"/approve-repair {approval_id}",
+        }
+        try:
+            preview = json.loads(preview_workspace_file_change(
+                str(pending["path"]), str(pending["content"]), str(pending["expected_sha256"])
+            ))
+            item.update({
+                "status": "awaiting_owner_approval" if preview.get("changed") else "no_change",
+                "current_sha256": preview.get("current_sha256"),
+                "proposed_sha256": preview.get("proposed_sha256"),
+                "diff": str(preview.get("diff", ""))[:12000],
+            })
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            item.update({"status": "stale_or_unavailable", "diff": "当前文件已变化或预览不可用；请重新检查后再生成预览。"})
+        results.append(item)
+    return results
+
+
+def reject_pending_repair_approval(approval_id: str) -> dict[str, object]:
+    """Discard one staged repair after explicit owner rejection; no file is written."""
+    if not isinstance(approval_id, str) or not approval_id.strip():
+        raise ValueError("必须提供有效 approval_id")
+    normalized = approval_id.strip()
+    pending = _PENDING.pop(normalized, None)
+    if pending is None:
+        return {"status": "invalid_or_used"}
+    record_repair_approval_decision(
+        normalized, str(pending["path"]), str(pending["test_target"]),
+        "rejected", pending.get("task_context") if isinstance(pending.get("task_context"), dict) else None,
+    )
+    return {"status": "rejected", "path": str(pending["path"]), "test_target": str(pending["test_target"])}
+
+
 def attach_repair_task_context(approval_id: str, task_id: str, step_index: int) -> None:
     """Attach origin metadata to a pending approval without exposing it to the model."""
     pending = _PENDING.get(approval_id)
@@ -89,6 +132,15 @@ def execute_approved_repair(approval_id: str) -> str:
     pending = _PENDING.pop(approval_id, None)
     if pending is None:
         raise ValueError("授权不存在、已使用或已过期；请重新检查并生成预览")
+
+    try:
+        record_repair_approval_decision(
+            approval_id, str(pending["path"]), str(pending["test_target"]),
+            "approved_for_execution",
+            pending.get("task_context") if isinstance(pending.get("task_context"), dict) else None,
+        )
+    except (OSError, ValueError):
+        pass
 
     preview = json.loads(preview_workspace_file_change(
         pending["path"], pending["content"], pending["expected_sha256"]
