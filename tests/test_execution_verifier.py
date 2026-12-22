@@ -54,6 +54,33 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
             for item in result["verified_checks"]
         ))
 
+    def test_latest_pass_clears_issue_from_older_failed_report_for_same_target(self):
+        def report(status, exit_code):
+            return {
+                "tool_name": "run_tests",
+                "status": "success",
+                "result_evidence": {
+                    "kind": "test_report", "result_status": status,
+                    "target": "all", "exit_code": exit_code,
+                    "duration_seconds": 10,
+                },
+            }
+
+        result = verify_execution_evidence({
+            "required_evidence": ["test_report"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [
+                    report("passed", 0),
+                    report("failed", 1),
+                    report("passed", 0),
+                ],
+            }],
+        })
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(any("测试报告显示失败" in issue for issue in result["issues"]))
+
     def test_test_timeout_never_counts_as_verified(self):
         for status, duration in (("timeout", 301), ("passed", 301), ("failed", 2)):
             with self.subTest(status=status, duration=duration):
