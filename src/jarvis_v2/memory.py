@@ -21,6 +21,11 @@ class Memory:
                 content TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS facts (
+                key TEXT PRIMARY KEY,
+                content TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
@@ -57,6 +62,40 @@ class Memory:
         return [
             {"role": role, "content": content, "created_at": created_at}
             for role, content, created_at in reversed(rows)
+        ]
+
+
+    def remember_fact(self, key: str, content: str) -> None:
+        """Persist a concise, explicitly selected long-term fact."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if not isinstance(content, str) or not content.strip() or len(content) > 1000:
+            raise ValueError("content must contain 1 to 1000 characters")
+        with self._connection() as db:
+            db.execute(
+                """INSERT INTO facts(key, content) VALUES (?, ?)
+                   ON CONFLICT(key) DO UPDATE SET
+                   content=excluded.content, updated_at=CURRENT_TIMESTAMP""",
+                (key.strip(), content.strip()),
+            )
+
+    def search_facts(self, query: str, limit: int = 10) -> list[dict[str, str]]:
+        """Search durable facts by key or content."""
+        if not isinstance(query, str) or not query.strip() or len(query) > 200:
+            raise ValueError("query must contain 1 to 200 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
+            raise ValueError("limit must be an integer between 1 and 20")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT key, content, updated_at FROM facts
+                   WHERE instr(lower(key), lower(?)) > 0
+                      OR instr(lower(content), lower(?)) > 0
+                   ORDER BY updated_at DESC, key LIMIT ?""",
+                (query.strip(), query.strip(), limit),
+            ).fetchall()
+        return [
+            {"key": key, "content": content, "updated_at": updated_at}
+            for key, content, updated_at in rows
         ]
 
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
