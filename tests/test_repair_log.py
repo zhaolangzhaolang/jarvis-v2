@@ -302,9 +302,6 @@ class RepairLogTests(unittest.TestCase):
                 self.assertNotIn("verified_solution", experience)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_experience_feedback_uses_recorded_current_test_result(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             with patch.dict(os.environ, {"JARVIS_HOME": temp}):
@@ -334,3 +331,7 @@ if __name__ == "__main__":
                     record_experience_feedback(fingerprint, "test_other.py::Other::test_case", "applied")
                 with self.assertRaises(ValueError):
                     record_experience_feedback("bad", failed["target"], "applied")
+
+
+if __name__ == "__main__":
+    unittest.main()
