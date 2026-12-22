@@ -234,7 +234,7 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     except Exception as exc:
         return f"任务调度暂不可读：{type(exc).__name__}"
     if not tasks:
-        return "JARVIS / TASK SCHEDULER\\n暂无持久化任务。"
+        return "JARVIS / TASK SCHEDULER\n暂无持久化任务。"
 
     lines = ["JARVIS / TASK SCHEDULER", "MODE  READ-ONLY / OWNER-DIRECTED"]
     for task in tasks:
@@ -282,7 +282,7 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     lines.append("")
     lines.append("GUARDRAILS  不自动重试遗留执行、不自动执行工具、不批准修复、不确认任务完成。")
     lines.append("所有真实执行沿用持久化 attempt 记录；完成仍需主人核验。")
-    return "\\n".join(lines)[:16000]
+    return "\n".join(lines)[:16000]
 
 
 
