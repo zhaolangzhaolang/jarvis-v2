@@ -106,6 +106,32 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_stats_command_displays_category_counts(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-stats", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.fact_stats.return_value = {
+                "total": 3, "goal": 1, "preference": 1, "experience": 1,
+                "person": 0, "other": 0, "history_total": 2,
+            }
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("长期事实统计", rendered)
+        self.assertIn("当前事实总数：3", rendered)
+        self.assertIn("goal: 1", rendered)
+        self.assertIn("已归档历史版本：2", rendered)
+        memory_cls.return_value.fact_stats.assert_called_once_with()
+
     def test_fact_search_command_displays_matching_facts(self):
         output = io.StringIO()
         with (
