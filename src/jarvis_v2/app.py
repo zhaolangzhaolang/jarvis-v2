@@ -14,6 +14,7 @@ from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair
 from .tasks import TaskStore
 from .execution_verifier import verify_execution_evidence
+from .agent import AgentOrchestrator
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -401,6 +402,7 @@ def main() -> None:
         return
     task_store = TaskStore()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
+    agent = AgentOrchestrator(task_store)
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
@@ -834,30 +836,17 @@ def main() -> None:
                     print("JARVIS: 若上次尝试已结束但尚未核验，先检查实际结果；确认允许重试后，可用 /task-step <任务ID> <步骤编号> pending 显式重置，再运行 /task-work。")
                     print("JARVIS: 若仍有 running 尝试，核对外部状态后使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
-                    prompt = build_task_step_prompt(task, step, memory)
-                    attempt = task_store.start_step_attempt(task_id, step["index"])
-                    tool_events = []
-                    try:
-                        result = ask_jarvis(
+                    outcome = agent.run_one_step(
+                        task_id,
+                        prepare_step=prepare_task_step,
+                        build_prompt=lambda current_task, current_step: build_task_step_prompt(current_task, current_step, memory),
+                        execute=lambda prompt, events: ask_jarvis(
                             brain, memory, tools, prompt, raise_model_errors=True,
-                            tool_events=tool_events,
-                        )
-                        task_store.record_step_result(task_id, step["index"], result)
-                        finished_task = task_store.finish_step_attempt(
-                            task_id, step["index"], attempt["id"], "reported", result,
-                            tool_events=tool_events,
-                        )
-                        finished_step = next(
-                            item for item in finished_task["steps"]
-                            if item["index"] == step["index"]
-                        )
-                        finished_attempt = finished_step["execution_attempts"][-1]
-                    except Exception as exc:
-                        task_store.finish_step_attempt(
-                            task_id, step["index"], attempt["id"], "failed",
-                            f"{type(exc).__name__}: {exc}", tool_events=tool_events,
-                        )
-                        raise
+                            tool_events=events,
+                        ),
+                    )
+                    result = outcome["result"]
+                    finished_attempt = outcome["attempt"]
                     print("JARVIS:", result)
                     print("JARVIS:", format_tool_call_assessment(finished_attempt))
                     print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress，需依据实际证据确认完成或阻塞。")
