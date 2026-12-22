@@ -12,6 +12,7 @@ from typing import Any
 from . import __version__
 from .app import ask_jarvis
 from .brain import Brain
+from .capability_registry import CapabilityRegistry
 from .evolution import Evolution
 from .memory import Memory
 from .tasks import TaskStore
@@ -47,6 +48,62 @@ def create_runtime():
     return brain, memory, tools
 
 
+def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[str, str]:
+    """Build a read-only dashboard from the same persistent stores used by JARVIS."""
+    try:
+        tasks = task_store.list_tasks(limit=5)
+        if tasks:
+            task_lines = []
+            for task in tasks:
+                steps = task.get("steps", [])
+                completed = sum(step.get("status") == "completed" for step in steps)
+                task_lines.append(
+                    f"{task.get('status', 'unknown').upper()}  {task.get('goal', '未命名任务')[:54]}\n"
+                    f"      STEPS {completed}/{len(steps)}"
+                )
+                blocked = next((step for step in steps if step.get("status") == "blocked"), None)
+                if blocked:
+                    reason = blocked.get("block_reason") or "等待处理"
+                    task_lines.append(f"      BLOCKED: {str(reason)[:64]}")
+            task_text = "\n".join(task_lines)
+        else:
+            task_text = "暂无持久化任务"
+    except Exception as exc:
+        task_text = f"任务数据暂不可读：{type(exc).__name__}"
+
+    try:
+        items = capabilities.list_capabilities(limit=5)
+        all_items = capabilities.list_capabilities(limit=200)
+        counts = {
+            status: sum(item.get("status") == status for item in all_items)
+            for status in ("available", "planned", "degraded", "retired")
+        }
+        cap_lines = [
+            f"REGISTERED {len(all_items)}   AVAILABLE {counts['available']}",
+            f"PLANNED {counts['planned']}   DEGRADED {counts['degraded']}",
+        ]
+        for item in items:
+            cap_lines.append(
+                f"{item.get('status', 'unknown').upper()}  "
+                f"{item.get('name') or item.get('capability_id', '未命名能力')} "
+                f"[{item.get('verification_status', 'not_verified')}]"
+            )
+        capability_text = "\n".join(cap_lines)
+    except Exception as exc:
+        capability_text = f"能力数据暂不可读：{type(exc).__name__}"
+
+    try:
+        stats = memory.fact_stats()
+        memory_text = (
+            f"LONG-TERM FACTS  {stats.get('total', 0)}\n"
+            f"HISTORY VERSIONS  {stats.get('history_total', 0)}"
+        )
+    except Exception as exc:
+        memory_text = f"记忆统计暂不可读：{type(exc).__name__}"
+
+    return {"tasks": task_text, "capabilities": capability_text, "memory": memory_text}
+
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
@@ -58,6 +115,7 @@ class JarvisDesktop:
         self.brain = brain
         self.memory = memory
         self.tools = tools
+        self.capabilities = CapabilityRegistry()
         self._tk = tk
         self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._busy = False
@@ -117,6 +175,27 @@ class JarvisDesktop:
         self.status = ttk.Label(shell, text=startup_message(brain, memory),
                                 style="Jarvis.TLabel", justify="left")
         self.status.pack(fill="x", pady=(0, 10))
+
+        dashboard = ttk.Frame(shell, style="Jarvis.TFrame")
+        dashboard.pack(fill="x", pady=(0, 10))
+        task_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
+        task_card.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        ttk.Label(task_card, text="ACTIVE TASKS  /  PERSISTENT", font=("Consolas", 9, "bold"),
+                  style="Jarvis.TLabel").pack(anchor="w")
+        self.tasks_value = ttk.Label(task_card, text="读取任务…", style="Jarvis.TLabel",
+                                     justify="left", wraplength=460)
+        self.tasks_value.pack(anchor="w", fill="x", pady=(5, 0))
+        intelligence_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
+        intelligence_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        ttk.Label(intelligence_card, text="CAPABILITIES  /  MEMORY", font=("Consolas", 9, "bold"),
+                  style="Jarvis.TLabel").pack(anchor="w")
+        self.capabilities_value = ttk.Label(intelligence_card, text="读取能力…", style="Jarvis.TLabel",
+                                            justify="left", wraplength=460)
+        self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))
+        self.memory_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel")
+        self.memory_value.pack(anchor="w", pady=(5, 0))
+        self._refresh_dashboard()
+
         self._hud_state = "STANDBY"
         self._draw_hud()
 
@@ -147,6 +226,13 @@ class JarvisDesktop:
         self.input.focus_set()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._poll_queue()
+
+    def _refresh_dashboard(self) -> None:
+        """Refresh local read-only panels; never perform model or tool work here."""
+        snapshot = dashboard_snapshot(self.tools.task_store, self.capabilities, self.memory)
+        self.tasks_value.configure(text=snapshot["tasks"])
+        self.capabilities_value.configure(text=snapshot["capabilities"])
+        self.memory_value.configure(text=snapshot["memory"])
 
     def _draw_hud(self) -> None:
         """Draw a restrained sci-fi HUD tied to the actual interaction state."""
@@ -224,6 +310,7 @@ class JarvisDesktop:
                 self._busy = False
                 self.send_button.configure(state="normal")
                 self.status.configure(text=f"运行模式：{self.brain.status()}  |  记忆：{self.memory.path}")
+                self._refresh_dashboard()
                 self._hud_state = "STANDBY"
                 self.mode_value.configure(text=self._hud_state)
                 self._draw_hud()
