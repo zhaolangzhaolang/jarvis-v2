@@ -304,9 +304,12 @@ class ToolRegistry:
             task_id = arguments.get("task_id")
             step_index = arguments.get("step_index")
             status = arguments.get("status")
+            reason = arguments.get("reason")
             if not isinstance(task_id, str) or isinstance(step_index, bool) or not isinstance(step_index, int) or not isinstance(status, str):
                 raise ValueError("update_task_step 参数类型无效")
-            return self.update_task_step(task_id, step_index, status)
+            if reason is not None and not isinstance(reason, str):
+                raise ValueError("update_task_step 参数 reason 必须是文本")
+            return self.update_task_step(task_id, step_index, status, reason=reason)
         if name == "list_tasks":
             limit = arguments.get("limit", 20)
             if isinstance(limit, bool) or not isinstance(limit, int):
