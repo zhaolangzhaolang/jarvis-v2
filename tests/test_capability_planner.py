@@ -21,12 +21,14 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("run_tests", names)
         self.assertIn("inspect_file", names)
         self.assertNotIn("write_file", names)
+        self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "run_tests"})
 
     def test_reports_known_capability_gap_without_inventing_tool(self):
         result = self.planner.plan("请帮我发一封邮件并查看日历会议")
         self.assertEqual(result["status"], "no_match")
         self.assertEqual(set(result["capability_gaps"]), {"email", "calendar"})
         self.assertEqual(result["routes"], [])
+        self.assertIsNone(CapabilityPlanner.selected_tool_names(result))
 
     def test_unknown_goal_returns_no_match_and_prompt_explains_gap(self):
         result = self.planner.plan("帮我设计一个全新的实体机器人动作")
