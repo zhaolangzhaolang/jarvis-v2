@@ -11,6 +11,7 @@ from unittest.mock import patch
 from jarvis_v2.test_runner import (
     TEST_TIMEOUT_SECONDS,
     _source_context,
+    build_test_failure_report,
     diagnose_test_output,
     run_workspace_tests,
 )
@@ -61,6 +62,31 @@ class TestRunnerTests(unittest.TestCase):
         self.assertIn("test_broken", diagnosis)
         self.assertIn("tests/test_sample.py:2", diagnosis)
         self.assertIn("class Sample", diagnosis)
+
+    def test_structured_failure_report_contains_evidence_and_hypotheses(self) -> None:
+        output = (
+            "ERROR: test_broken (test_sample.Sample.test_broken)\\n"
+            '  File "tests/test_sample.py", line 3, in test_broken\\n'
+            "ModuleNotFoundError: No module named 'missing'\\n"
+        )
+        report = build_test_failure_report(output, "failed", "test_sample.py", 1.25, 1, self.root)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["failed_tests"], ["test_broken (test_sample.Sample.test_broken)"])
+        self.assertEqual(report["source_locations"][0]["path"], "tests/test_sample.py")
+        self.assertIn("导入或依赖缺失", report["possible_causes"][0])
+        self.assertTrue(report["evidence"])
+        import json
+        self.assertEqual(json.loads(json.dumps(report, ensure_ascii=False))["status"], "failed")
+
+    def test_timeout_report_labels_cause_as_unconfirmed(self) -> None:
+        report = build_test_failure_report(
+            "test_wait (test_sample.Sample.test_wait) ...\\n", "timeout",
+            "all", 300.0, None, self.root,
+        )
+        self.assertEqual(report["timeout_seconds"], 300)
+        self.assertIsNone(report["exit_code"])
+        self.assertIn("尚未证实具体根因", report["possible_causes"][0])
+        self.assertEqual(report["last_progress"], "test_wait (test_sample.Sample.test_wait) ...")
 
     def test_source_context_ignores_paths_outside_workspace(self) -> None:
         outside = Path(self.temp.name).parent / "not_in_workspace.py"
