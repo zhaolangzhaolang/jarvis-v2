@@ -58,9 +58,11 @@ class TestStartupGuidance(unittest.TestCase):
 
     def test_memory_initialization_error_shows_recovery_guidance(self):
         output = io.StringIO()
-        with patch.object(app, "Brain") as brain_cls, \\
-             patch.object(app, "Memory", side_effect=OSError("access denied")), \\
-             redirect_stdout(output):
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory", side_effect=OSError("access denied")),
+            redirect_stdout(output),
+        ):
             brain = brain_cls.return_value
             brain.status.return_value = "本地演示模式（尚未配置模型）"
             brain.is_configured = False
