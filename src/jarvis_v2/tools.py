@@ -6,7 +6,7 @@ from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file
 from .project_analysis import analyze_project
 from .test_runner import run_workspace_tests
-from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
+from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns\nfrom .repair_planner import build_repair_plan
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -27,7 +27,7 @@ def _calculate_node(node):
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns}
+        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan}
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -40,6 +40,10 @@ class ToolRegistry:
     @staticmethod
     def find_repair_patterns(query: str) -> str:
         return find_repair_patterns(query)
+
+    @staticmethod
+    def create_repair_plan(failure_report: str, historical_knowledge: str = "") -> str:
+        return build_repair_plan(failure_report, historical_knowledge)
 
     @staticmethod
     def describe_workspace(_: str = "") -> str:
@@ -107,6 +111,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "run_tests", "description": "运行工作区 unittest；单次 5 分钟超时，超时绝不算通过。target 允许 all、单个 test_*.py 文件，或 test_file.py::TestClass::test_method 精确定位", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "find_repair_experience", "description": "检索历史故障、解决状态和修复步骤；经验仅作为参考，不能代替当前证据", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
@@ -152,6 +157,12 @@ class ToolRegistry:
             if not isinstance(query, str):
                 raise ValueError("find_repair_patterns 参数 query 必须是文本")
             return self.call(name, query)
+        if name == "create_repair_plan":
+            report = arguments.get("failure_report")
+            history = arguments.get("historical_knowledge", "")
+            if not isinstance(report, str) or not isinstance(history, str):
+                raise ValueError("create_repair_plan 需要文本格式的 failure_report 和 historical_knowledge")
+            return self.create_repair_plan(report, history)
         if name == "write_file":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
