@@ -93,6 +93,35 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertNotIn("confidence", observation)
         self.assertFalse(plan["write_authorized"])
 
+    def test_preserves_typed_test_runner_evidence_and_error_summary(self) -> None:
+        report = {
+            "status": "failed",
+            "target": "test_sample.py",
+            "error_summary": "AssertionError: expected 2",
+            "evidence": [
+                {"type": "failed_tests", "items": ["test_sample.Sample.test_bad"]},
+                {"type": "error_summary", "value": "AssertionError: expected 2"},
+                {"type": "traceback_locations", "items": [{"path": "src/sample.py", "line": 8}]},
+            ],
+            "possible_causes": ["断言结果与预期不一致"],
+        }
+        feedback = {"summary": {"feedback_records": 3}, "experiences": []}
+
+        plan = json.loads(build_repair_plan(
+            json.dumps(report), historical_feedback=json.dumps(feedback)
+        ))
+
+        self.assertEqual(plan["error_summary"], "AssertionError: expected 2")
+        self.assertEqual(plan["evidence"], report["evidence"])
+        self.assertEqual(plan["historical_feedback_summary"]["feedback_records"], 3)
+        self.assertEqual(plan["possible_causes_are_hypotheses"], report["possible_causes"])
+
+    def test_ignores_malformed_evidence_container(self) -> None:
+        report = {"status": "failed", "evidence": "not-a-list", "possible_causes": None}
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertEqual(plan["evidence"], [])
+        self.assertEqual(plan["possible_causes_are_hypotheses"], [])
+
     def test_timeout_plan_keeps_timeout_as_unresolved(self) -> None:
         report = {"status": "timeout", "target": "test_slow.py", "timeout_seconds": 300,
                   "last_progress": "test_slow.Slow.test_wait"}
