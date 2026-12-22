@@ -86,6 +86,25 @@ class Memory:
                 (key.strip(), content.strip(), category),
             )
 
+    def get_fact(self, key: str) -> dict[str, str] | None:
+        """Return one durable fact by its exact key, without modifying memory."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT key, content, category, updated_at FROM facts WHERE key = ?",
+                (key.strip(),),
+            ).fetchone()
+        if row is None:
+            return None
+        fact_key, content, category, updated_at = row
+        return {
+            "key": fact_key,
+            "content": content,
+            "category": category,
+            "updated_at": updated_at,
+        }
+
     def search_facts(
         self, query: str, limit: int = 10, category: str | None = None
     ) -> list[dict[str, str]]:
