@@ -54,6 +54,15 @@ class ToolRegistryTests(unittest.TestCase):
         )
         self.assertFalse(spec["parameters"]["additionalProperties"])
 
+    def test_experience_search_is_registered_for_model_calls(self) -> None:
+        self.assertIn("find_repair_experience", self.tools.names())
+        with patch("jarvis_v2.tools.find_repair_experience", return_value="[]") as search:
+            self.assertEqual(
+                self.tools.call_from_model("find_repair_experience", {"query": "AssertionError"}),
+                "[]",
+            )
+        search.assert_called_once_with("AssertionError")
+
 
 if __name__ == "__main__":
     unittest.main()
