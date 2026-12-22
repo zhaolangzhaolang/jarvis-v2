@@ -567,8 +567,7 @@ class TestTaskModelFailureClassification(unittest.TestCase):
                 raise_model_errors=True,
             )
 
-        memory.add.assert_any_call("user", "继续任务")
-        memory.add.assert_not_called_with("assistant", "模型服务暂时不可用")
+        memory.add.assert_called_once_with("user", "继续任务")
 
     def test_interactive_mode_keeps_friendly_model_error_text(self):
         brain = Mock()
