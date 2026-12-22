@@ -216,6 +216,23 @@ class MemoryPersistenceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 memory.search_facts("Windows", category="unknown")
 
+    def test_fact_stats_counts_current_categories_and_archived_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("goal", "Build Windows brain", category="goal")
+            memory.remember_fact("preference", "Keep setup simple", category="preference")
+            memory.remember_fact("goal", "Finish Windows brain first", category="goal")
+
+            stats = memory.fact_stats()
+
+            self.assertEqual(stats["total"], 2)
+            self.assertEqual(stats["goal"], 1)
+            self.assertEqual(stats["preference"], 1)
+            self.assertEqual(stats["experience"], 0)
+            self.assertEqual(stats["person"], 0)
+            self.assertEqual(stats["other"], 0)
+            self.assertEqual(stats["history_total"], 1)
+
     def test_existing_facts_database_is_migrated_without_losing_data(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "memory.sqlite3"
