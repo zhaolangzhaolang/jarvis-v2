@@ -106,5 +106,33 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("LONG-TERM FACTS  0", rendered["memory"])
 
 
+class TestDesktopDetailSnapshots(unittest.TestCase):
+    def test_task_detail_shows_attempts_evidence_and_owner_confirmation(self):
+        task = {"id": "task-1", "goal": "HUD操作中枢", "status": "in_progress", "steps": [{
+            "index": 1, "description": "实现详情", "status": "in_progress",
+            "execution_attempts": [{"id": "attempt-1", "status": "reported", "summary": "检查完成",
+                "tool_events": [{"tool_name": "run_tests", "status": "success"}]}],
+            "completion_evidence": "主人核验通过",
+        }]}
+        rendered = desktop.task_detail_snapshot(task)
+        self.assertIn("HUD操作中枢", rendered)
+        self.assertIn("attempt-1", rendered)
+        self.assertIn("run_tests", rendered)
+        self.assertIn("主人核验通过", rendered)
+        self.assertIn("goal_completed=False", rendered)
+
+    def test_capability_detail_shows_acceptance_and_history(self):
+        item = {"capability_id": "memory-search", "name": "记忆检索", "version": "0.2",
+            "status": "planned", "verification_status": "failed", "proposal_id": "proposal-1",
+            "development_task_id": "task-9", "acceptance_checks": ["检索结果可解释"],
+            "verification_history": [{"status": "failed", "version": "0.2", "target": "tests",
+                "exit_code": 1, "duration_seconds": 12, "summary": "断言失败"}]}
+        rendered = desktop.capability_detail_snapshot(item)
+        self.assertIn("记忆检索", rendered)
+        self.assertIn("检索结果可解释", rendered)
+        self.assertIn("proposal-1", rendered)
+        self.assertIn("断言失败", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()

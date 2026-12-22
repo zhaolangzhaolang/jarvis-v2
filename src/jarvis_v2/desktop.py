@@ -112,6 +112,52 @@ def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[
     return {"tasks": task_text, "capabilities": capability_text, "memory": memory_text}
 
 
+def task_detail_snapshot(task: dict) -> str:
+    lines = [f"TASK  {task.get('goal', '未命名任务')}", f"ID  {task.get('id', 'unknown')}",
+             f"STATUS  {task.get('status', 'unknown')}", ""]
+    for step in task.get("steps", [])[:50]:
+        lines.append(f"[{step.get('index', '?')}] {step.get('status', '?')}  {step.get('description', '')}")
+        for key, label in (("block_reason", "BLOCKED"), ("last_result", "REPORT"),
+                           ("completion_evidence", "OWNER CONFIRMATION")):
+            if step.get(key):
+                lines.append(f"  {label}: {str(step[key])[:1000]}")
+        for attempt in step.get("execution_attempts", [])[-5:]:
+            lines.append(f"  ATTEMPT {attempt.get('id', '?')} / {attempt.get('status', '?')}")
+            lines.append(f"    {str(attempt.get('summary', ''))[:500]}")
+            for event in attempt.get("tool_events", [])[:20]:
+                lines.append(f"    TOOL {event.get('tool_name', '?')} / {event.get('status', '?')}")
+        from .execution_verifier import verify_execution_evidence
+        try:
+            checked = verify_execution_evidence(step)
+            lines.append(f"  EVIDENCE CHECK: {checked.get('status')} / goal_completed={checked.get('goal_completed', False)}")
+            lines.extend(f"    REVIEW: {str(issue)[:250]}" for issue in checked.get("issues", [])[:6])
+        except (TypeError, ValueError):
+            lines.append("  EVIDENCE CHECK: needs_review")
+        lines.append("")
+    return "\n".join(lines)[:16000]
+
+
+def capability_detail_snapshot(item: dict) -> str:
+    lines = [f"CAPABILITY  {item.get('name') or item.get('capability_id', 'unknown')}",
+             f"ID  {item.get('capability_id', 'unknown')}", f"VERSION  {item.get('version', '未登记')}",
+             f"STATUS  {item.get('status', 'unknown')}", f"VERIFICATION  {item.get('verification_status', 'not_verified')}",
+             f"PROPOSAL  {item.get('proposal_id') or '无关联提案'}",
+             f"DEVELOPMENT TASK  {item.get('development_task_id') or '无关联开发任务'}",
+             f"DEPENDENCIES  {', '.join(item.get('dependencies', [])) or '无'}", "",
+             "ACCEPTANCE CHECKS"]
+    lines.extend("  - " + str(check)[:240] for check in item.get("acceptance_checks", [])[:20])
+    lines.append("VERIFICATION HISTORY")
+    history = item.get("verification_history", [])
+    if not history:
+        lines.append("  暂无验收记录")
+    for record in history[-10:]:
+        lines.append(f"  {record.get('status', '?')} | {record.get('version', '?')} | {record.get('target', '?')} | exit={record.get('exit_code', '?')} | {record.get('duration_seconds', '?')}s")
+        if record.get("summary"):
+            lines.append("    " + str(record["summary"])[:400])
+    lines.extend("DEVELOPMENT TASK HISTORY: " + str(x) for x in item.get("development_task_history", [])[-10:])
+    return "\n".join(lines)[:12000]
+
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
@@ -192,6 +238,8 @@ class JarvisDesktop:
         task_heading.pack(fill="x")
         ttk.Label(task_heading, text="RECENT TASKS  /  PERSISTENT", font=("Consolas", 9, "bold"),
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(task_heading, text="最近任务详情", style="Jarvis.TButton",
+                   command=self._show_latest_task_detail).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="刷新", style="Jarvis.TButton",
                    command=self._refresh_dashboard).pack(side="right")
         self.tasks_value = ttk.Label(task_card, text="读取任务…", style="Jarvis.TLabel",
@@ -199,8 +247,12 @@ class JarvisDesktop:
         self.tasks_value.pack(anchor="w", fill="x", pady=(5, 0))
         intelligence_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
         intelligence_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
-        ttk.Label(intelligence_card, text="CAPABILITIES  /  MEMORY", font=("Consolas", 9, "bold"),
-                  style="Jarvis.TLabel").pack(anchor="w")
+        intelligence_heading = ttk.Frame(intelligence_card, style="Jarvis.TFrame")
+        intelligence_heading.pack(fill="x")
+        ttk.Label(intelligence_heading, text="CAPABILITIES  /  MEMORY", font=("Consolas", 9, "bold"),
+                  style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(intelligence_heading, text="能力详情", style="Jarvis.TButton",
+                   command=self._show_latest_capability_detail).pack(side="right")
         self.capabilities_value = ttk.Label(intelligence_card, text="读取能力…", style="Jarvis.TLabel",
                                             justify="left", wraplength=460)
         self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))
@@ -245,6 +297,36 @@ class JarvisDesktop:
         self.tasks_value.configure(text=snapshot["tasks"])
         self.capabilities_value.configure(text=snapshot["capabilities"])
         self.memory_value.configure(text=snapshot["memory"])
+
+
+    def _show_detail_window(self, title: str, content: str) -> None:
+        from tkinter import scrolledtext, ttk
+        window = self._tk.Toplevel(self.root)
+        window.title(title)
+        window.geometry("760x620")
+        window.configure(bg="#07111f")
+        view = scrolledtext.ScrolledText(window, wrap="word", bg="#081827", fg="#d8f3ff",
+            insertbackground="#ffffff", relief="flat", padx=16, pady=14, font=("Consolas", 10))
+        view.pack(fill="both", expand=True, padx=12, pady=12)
+        view.insert("1.0", content)
+        view.configure(state="disabled")
+        ttk.Button(window, text="关闭", command=window.destroy).pack(anchor="e", padx=12, pady=(0, 12))
+
+    def _show_latest_task_detail(self) -> None:
+        try:
+            tasks = self.tools.task_store.list_tasks(limit=1)
+            content = task_detail_snapshot(self.tools.task_store.get(tasks[0]["id"])) if tasks else "暂无持久化任务。"
+        except Exception as exc:
+            content = f"任务详情暂不可读：{type(exc).__name__}"
+        self._show_detail_window("JARVIS / TASK DETAIL", content)
+
+    def _show_latest_capability_detail(self) -> None:
+        try:
+            items = self.capabilities.list_capabilities(limit=1)
+            content = capability_detail_snapshot(self.capabilities.get(items[0]["capability_id"])) if items else "暂无已登记能力。"
+        except Exception as exc:
+            content = f"能力详情暂不可读：{type(exc).__name__}"
+        self._show_detail_window("JARVIS / CAPABILITY DETAIL", content)
 
     def _draw_hud(self) -> None:
         """Draw a restrained sci-fi HUD tied to the actual interaction state."""
