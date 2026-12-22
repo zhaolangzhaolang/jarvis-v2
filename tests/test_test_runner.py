@@ -86,11 +86,18 @@ class TestRunnerTests(unittest.TestCase):
         self.assertEqual(report["timeout_seconds"], 300)
         self.assertIsNone(report["exit_code"])
         self.assertIn("尚未证实具体根因", report["possible_causes"][0])
-        self.assertEqual(report["last_progress"], "test_wait (test_sample.Sample.test_wait) ...")
+        self.assertEqual(report["last_visible_test"], "test_wait (test_sample.Sample.test_wait) ...")
+        self.assertEqual(report["last_visible_test_state"], "running_or_output_truncated")
 
     def test_source_context_ignores_paths_outside_workspace(self) -> None:
         outside = Path(self.temp.name).parent / "not_in_workspace.py"
         self.assertEqual(_source_context(self.root, [(str(outside), "1", "run")]), "")
+
+    def test_timeout_detects_unterminated_running_test_marker(self) -> None:
+        output = "test_stuck (test_sample.Sample.test_stuck) ... "
+        report = build_test_failure_report(output, "timeout", "all", 300.0, None, self.root)
+        self.assertEqual(report["last_visible_test"], "test_stuck (test_sample.Sample.test_stuck) ...")
+        self.assertEqual(report["last_visible_test_state"], "running_or_output_truncated")
 
     def test_timeout_diagnostic_reports_last_visible_test(self) -> None:
         output = "test_first (test_sample.Sample.test_first) ...\n"
