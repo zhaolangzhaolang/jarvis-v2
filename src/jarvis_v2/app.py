@@ -483,7 +483,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -556,6 +556,24 @@ def main() -> None:
                 print("  只有你亲自输入上面的确认命令才会更新；旧版本将先归档。")
             except (ValueError, OSError, sqlite3.Error) as exc:
                 print(f"事实更新预览失败：{exc}")
+            continue
+        if user_text == "/fact-pending":
+            try:
+                proposals = memory.pending_fact_approvals()
+                print(f"JARVIS: 有 {len(proposals)} 项待主人审批的长期记忆提案：")
+                if not proposals:
+                    print("  暂无待审批提案。")
+                for proposal in proposals:
+                    operation = "新增" if proposal.get("operation") == "create" else "更新"
+                    print(
+                        f"  [{operation}] {proposal['approval_id']} "
+                        f"[{proposal['category']}] {proposal['key']}: {proposal['content']}"
+                    )
+                    if proposal.get("operation") != "create":
+                        print(f"    原内容：{proposal.get('expected_content', '')}")
+                    print(f"    确认命令：/fact-approve {proposal['approval_id']}")
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"待审批记忆提案读取失败：{exc}")
             continue
         if user_text.startswith("/fact-approve "):
             approval_id = user_text[len("/fact-approve "):].strip()
