@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
+from collections.abc import Iterator
 
 
 class Memory:
@@ -12,7 +14,7 @@ class Memory:
         root.mkdir(parents=True, exist_ok=True)
         self.path = Path(path).expanduser() if path else root / "memory.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 role TEXT NOT NULL CHECK(role IN ('user','assistant')),
@@ -20,17 +22,27 @@ class Memory:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
 
-    def _connect(self):
+    def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """Commit or roll back a transaction, then always release the file handle."""
+        db = self._connect()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     def add(self, role: str, content: str) -> None:
         if role not in {"user", "assistant"}:
             raise ValueError("unsupported role")
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("INSERT INTO messages(role, content) VALUES (?, ?)", (role, content))
 
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
-        with self._connect() as db:
+        with self._connection() as db:
             rows = db.execute(
                 "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
