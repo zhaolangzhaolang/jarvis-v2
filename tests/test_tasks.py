@@ -336,6 +336,24 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.record_step_result(task["id"], 1, "  ")
 
+    def test_step_cannot_be_confirmed_while_execution_attempt_is_running(self):
+        task = self.store.create("执行中不能确认完成", ["等待执行结束"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+
+        with self.assertRaisesRegex(ValueError, "运行中的执行尝试"):
+            self.store.confirm_step(task["id"], 1, "模型声称已经完成")
+
+        saved = self.store.get(task["id"])
+        self.assertEqual(saved["steps"][0]["status"], "in_progress")
+        self.assertEqual(saved["steps"][0]["execution_attempts"][-1]["status"], "running")
+
+        self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "执行已结束，等待核验"
+        )
+        completed = self.store.confirm_step(task["id"], 1, "执行结束后由主人核验")
+        self.assertEqual(completed["steps"][0]["status"], "completed")
+
     def test_empty_goal_and_steps_are_rejected(self):
         with self.assertRaises(ValueError):
             self.store.create(" ", ["步骤"])
