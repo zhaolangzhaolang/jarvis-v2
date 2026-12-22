@@ -31,7 +31,12 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /time  /calc 表达式  /tools  /upgrade 目标  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /upgrade 目标  /exit")
+            continue
+        if user_text == "/status":
+            print("JARVIS:", brain.status())
+            print(f"记忆数据库：{memory.path}")
+            print("可用工具：" + ", ".join(tools.names()))
             continue
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
