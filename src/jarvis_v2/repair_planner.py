@@ -15,6 +15,24 @@ def _workspace_path(value: Any) -> str | None:
     return path.as_posix()
 
 
+def _safe_evidence_value(value: Any, depth: int = 0) -> Any:
+    """Keep bounded JSON structure intact while excluding arbitrary objects."""
+    if isinstance(value, str):
+        return value[:500]
+    if value is None or isinstance(value, (int, float, bool)):
+        return value
+    if depth >= 4:
+        return str(value)[:300]
+    if isinstance(value, list):
+        return [_safe_evidence_value(item, depth + 1) for item in value[:20]]
+    if isinstance(value, dict):
+        return {
+            str(key)[:80]: _safe_evidence_value(item, depth + 1)
+            for key, item in list(value.items())[:12]
+        }
+    return str(value)[:300]
+
+
 def build_repair_plan(failure_report: str, historical_knowledge: str = "", historical_feedback: str = "") -> str:
     """Build a reviewable investigation plan from a structured test report."""
     if not isinstance(failure_report, str) or not failure_report.strip():
@@ -56,11 +74,7 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
                 evidence.append(item[:500])
             elif isinstance(item, dict):
                 # The test runner emits typed evidence objects; preserve their fields.
-                evidence.append({
-                    str(key)[:80]: value if isinstance(value, (str, int, float, bool)) or value is None
-                    else str(value)[:300]
-                    for key, value in list(item.items())[:12]
-                })
+                evidence.append(_safe_evidence_value(item))
     raw_hypotheses = report.get("possible_causes", [])
     hypotheses = [str(x)[:300] for x in raw_hypotheses[:5] if isinstance(x, str)] if isinstance(raw_hypotheses, list) else []
 
