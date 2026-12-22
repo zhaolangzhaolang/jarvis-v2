@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .dynamic_planner import DynamicExecutionPlanner
+from .capability_growth import CapabilityGrowthEngine
 
 
 class AgentOrchestrator:
@@ -15,10 +16,11 @@ class AgentOrchestrator:
     verification and owner confirmation to the existing task workflow.
     """
 
-    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None) -> None:
+    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None) -> None:
         self.task_store = task_store
         self.planner = planner
         self.dynamic_planner = dynamic_planner or DynamicExecutionPlanner()
+        self.growth_engine = growth_engine
 
     def run_one_step(
         self,
@@ -88,6 +90,11 @@ class AgentOrchestrator:
         execution_review = self.dynamic_planner.review(
             updated_task, updated_step, verification, capability_plan
         )
+        growth_proposal = None
+        if self.growth_engine is not None:
+            growth_proposal = self.growth_engine.propose_for_gap(
+                task.get("goal", ""), capability_plan, execution_review
+            )
         return {
             "status": "reported",
             "task": updated_task,
@@ -95,5 +102,6 @@ class AgentOrchestrator:
             "attempt": updated_step["execution_attempts"][-1],
             "verification": verification,
             "execution_review": execution_review,
+            "growth_proposal": growth_proposal,
             "result": result,
         }
