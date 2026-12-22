@@ -161,6 +161,11 @@ class TaskStore:
             step = next((item for item in task["steps"] if item["index"] == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            if status == "completed" and any(
+                item.get("status") == "running"
+                for item in step.get("execution_attempts", [])
+            ):
+                raise ValueError("步骤仍有运行中的执行尝试，不能确认完成")
             previous_status = step["status"]
             changed_at = self._now()
             history = step.setdefault("status_history", [])
