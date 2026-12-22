@@ -8,7 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.test_runner import TEST_TIMEOUT_SECONDS, diagnose_test_output, run_workspace_tests
+from jarvis_v2.test_runner import (
+    TEST_TIMEOUT_SECONDS,
+    _source_context,
+    diagnose_test_output,
+    run_workspace_tests,
+)
 
 
 class TestRunnerTests(unittest.TestCase):
@@ -49,16 +54,21 @@ class TestRunnerTests(unittest.TestCase):
     def test_failure_diagnostic_extracts_test_and_source_line(self) -> None:
         output = (
             "ERROR: test_broken (test_sample.Sample.test_broken)\n"
-            '  File "src\\sample.py", line 27, in run\n'
+            '  File "src/sample.py", line 2, in run\n'
             "    raise RuntimeError()\n"
         )
-        diagnosis = diagnose_test_output(output, "failed")
+        diagnosis = diagnose_test_output(output, "failed", self.root)
         self.assertIn("test_broken", diagnosis)
-        self.assertIn("src\\sample.py:27", diagnosis)
+        self.assertIn("tests/test_sample.py:2", diagnosis)
+        self.assertIn("class Sample", diagnosis)
+
+    def test_source_context_ignores_paths_outside_workspace(self) -> None:
+        outside = Path(self.temp.name).parent / "not_in_workspace.py"
+        self.assertEqual(_source_context(self.root, [(str(outside), "1", "run")]), "")
 
     def test_timeout_diagnostic_reports_last_visible_test(self) -> None:
         output = "test_first (test_sample.Sample.test_first) ...\n"
-        diagnosis = diagnose_test_output(output, "timeout")
+        diagnosis = diagnose_test_output(output, "timeout", self.root)
         self.assertIn("最后可见测试进度", diagnosis)
         self.assertIn("test_first", diagnosis)
 
