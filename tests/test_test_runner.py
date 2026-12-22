@@ -121,6 +121,10 @@ class TestRunnerTests(unittest.TestCase):
         self.assertEqual(report["test_method"], "test_broken")
         self.assertEqual(report["primary_source_location"]["path"], "src/service.py")
 
+    def test_exception_summary_recognizes_exception_class(self) -> None:
+        report = build_test_failure_report("RuntimeError: sample failure\n", "failed", "test_sample.py", 0.1, 1, self.root)
+        self.assertEqual(report["error_summary"], "RuntimeError: sample failure")
+
     def test_timeout_report_labels_cause_as_unconfirmed(self) -> None:
         report = build_test_failure_report(
             "test_wait (test_sample.Sample.test_wait) ...\n", "timeout",
