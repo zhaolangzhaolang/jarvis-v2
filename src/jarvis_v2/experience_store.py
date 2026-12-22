@@ -81,7 +81,8 @@ class ExperienceStore:
         identity = uuid.uuid4().hex
         self._append({
             "event": "attempt_recorded", "schema_version": _SCHEMA_VERSION,
-            "experience_id": identity, "source_attempt_id": _safe_text(attempt_id, 100),
+            "experience_id": identity, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "source_attempt_id": _safe_text(attempt_id, 100),
             "task_id": _safe_text(task_id, 100), "goal": _safe_text(goal),
             "step": _safe_text(step), "outcome": outcome,
             "verification_status": _safe_text(verification_status, 60),
@@ -118,7 +119,7 @@ class ExperienceStore:
         result = []
         for item in self._latest().values():
             try:
-                timestamp = datetime.fromisoformat(item.get("timestamp", "").replace("Z", "+00:00"))
+                timestamp = datetime.fromisoformat(item.get("created_at", item.get("timestamp", "")).replace("Z", "+00:00"))
                 stale = now - timestamp > timedelta(days=_STALE_AFTER_DAYS)
             except (ValueError, TypeError):
                 stale = True
