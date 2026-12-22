@@ -73,6 +73,44 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertEqual(result["status"], "evidence_verified")
         self.assertEqual(result["verified_checks"][0]["type"], "file_write")
 
+    def test_inspection_of_earlier_write_does_not_verify_later_rewrite(self):
+        first, latest = "b" * 64, "c" * 64
+        result = verify_execution_evidence({
+            "required_evidence": ["file_write"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [
+                    {
+                        "tool_name": "write_file",
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_write", "path": "src/app.py",
+                            "before_sha256": "a" * 64, "after_sha256": first,
+                        },
+                    },
+                    {
+                        "tool_name": "inspect_file",
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_inspection", "path": "src/app.py",
+                            "sha256": first,
+                        },
+                    },
+                    {
+                        "tool_name": "write_file",
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_write", "path": "src/app.py",
+                            "before_sha256": first, "after_sha256": latest,
+                        },
+                    },
+                ],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertTrue(any("最近一次写入" in issue for issue in result["issues"]))
+
     def test_inspection_before_write_does_not_verify_write(self):
         before, after = "a" * 64, "b" * 64
         result = verify_execution_evidence({
