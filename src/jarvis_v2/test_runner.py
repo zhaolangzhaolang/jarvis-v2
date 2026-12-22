@@ -13,6 +13,7 @@ TEST_TIMEOUT_SECONDS = 5 * 60
 MAX_OUTPUT_CHARS = 20_000
 MAX_SOURCE_CONTEXT_CHARS = 8_000
 _TARGET_RE = re.compile(r"test_[A-Za-z0-9_]+\.py\Z")
+_METHOD_TARGET_RE = re.compile(r"(test_[A-Za-z0-9_]+\.py)::([A-Za-z_][A-Za-z0-9_]*)::(test_[A-Za-z0-9_]*)\Z")
 _FAILURE_RE = re.compile(r"^(?:FAIL|ERROR): (.+)$", re.MULTILINE)
 _FRAME_RE = re.compile(r'^  File "([^"]+)", line (\d+), in ([^\n]+)', re.MULTILINE)
 _TEST_MARKER_RE = re.compile(r"^(test_[A-Za-z0-9_]+(?: \([^\n]+\))? \.\.\.)(?:\s+(ok|FAIL|ERROR|skipped(?: \([^\n]*\))?))?\s*$", re.MULTILINE)
@@ -194,17 +195,30 @@ def run_workspace_tests(target: str = "all") -> str:
     tests_dir = root / "tests"
     if not tests_dir.is_dir():
         raise ValueError("工作区中不存在 tests 目录")
+    method_match = _METHOD_TARGET_RE.fullmatch(target) if target != "all" else None
+    file_name = method_match.group(1) if method_match else target
     if target == "all":
         pattern = "test*.py"
     else:
-        if not _TARGET_RE.fullmatch(target):
-            raise ValueError("目标仅允许 all 或 tests 目录下的单个 test_*.py 文件名")
-        candidate = tests_dir / target
+        if not _TARGET_RE.fullmatch(file_name):
+            raise ValueError(
+                "目标仅允许 all、单个 test_*.py 文件，或 "
+                "test_file.py::TestClass::test_method"
+            )
+        candidate = tests_dir / file_name
         if candidate.is_symlink() or not candidate.is_file():
-            raise ValueError(f"测试文件不存在或不是普通文件：{target}")
-        pattern = target
+            raise ValueError(f"测试文件不存在或不是普通文件：{file_name}")
+        pattern = file_name
 
-    command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pattern, "-v"]
+    method_pattern = None
+    if method_match:
+        method_pattern = ".".join((
+            Path(file_name).stem, method_match.group(2), method_match.group(3)
+        ))
+    command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pattern]
+    if method_pattern:
+        command.extend(["-k", method_pattern])
+    command.append("-v")
     started = time.monotonic()
     try:
         completed = subprocess.run(
