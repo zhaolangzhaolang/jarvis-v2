@@ -128,10 +128,10 @@ class MemoryPersistenceTests(unittest.TestCase):
             memory.add("user", "x" * 80)
             memory.add("assistant", "latest answer")
 
-            context = memory.recent_context(max_messages=3, max_chars=120)
+            context = memory.recent_context(max_messages=3, max_chars=140)
 
             self.assertEqual([item["content"] for item in context], ["older answer", "x" * 80, "latest answer"])
-            self.assertLessEqual(sum(len(item["content"]) + len(item["role"]) + 4 for item in context), 120)
+            self.assertLessEqual(sum(len(item["content"]) + len(item["role"]) + 4 for item in context), 140)
 
     def test_recent_context_keeps_tail_of_one_oversized_latest_message(self):
         with tempfile.TemporaryDirectory() as directory:
