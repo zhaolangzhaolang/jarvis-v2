@@ -191,6 +191,33 @@ class Memory:
             for key, content, category, updated_at in rows
         ]
 
+    def compare_facts(self, first_key: str, second_key: str) -> dict[str, object]:
+        """Compare two explicitly selected facts and flag differing same-category values."""
+        for key in (first_key, second_key):
+            if not isinstance(key, str) or not key.strip() or len(key) > 80:
+                raise ValueError("keys must contain 1 to 80 characters")
+        if first_key.strip() == second_key.strip():
+            raise ValueError("two different fact keys are required")
+        first = self.get_fact(first_key)
+        second = self.get_fact(second_key)
+        if first is None or second is None:
+            missing = [
+                key for key, fact in ((first_key.strip(), first), (second_key.strip(), second))
+                if fact is None
+            ]
+            return {"first": first, "second": second, "missing": missing, "potential_conflict": False}
+        potential_conflict = (
+            first["category"] == second["category"]
+            and " ".join(first["content"].casefold().split())
+            != " ".join(second["content"].casefold().split())
+        )
+        return {
+            "first": first,
+            "second": second,
+            "missing": [],
+            "potential_conflict": potential_conflict,
+        }
+
     def find_fact_duplicates(self) -> list[list[dict[str, str]]]:
         """Find exact duplicate fact contents, ignoring case and repeated whitespace."""
         with self._connection() as db:
