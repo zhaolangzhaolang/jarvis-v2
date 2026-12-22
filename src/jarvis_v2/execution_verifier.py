@@ -21,7 +21,10 @@ def verify_execution_evidence(step: dict) -> dict:
     required = step.get("required_evidence", [])
     if (
         not isinstance(required, list)
-        or any(item not in {"test_report", "file_write"} for item in required)
+        or any(
+            not isinstance(item, str) or item not in {"test_report", "file_write"}
+            for item in required
+        )
         or len(set(required)) != len(required)
     ):
         raise ValueError("步骤证据要求包含无效或重复类型")
