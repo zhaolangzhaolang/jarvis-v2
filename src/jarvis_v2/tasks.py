@@ -204,6 +204,17 @@ class TaskStore:
                 return task
         raise ValueError("没有找到该任务")
 
+    @staticmethod
+    def _unfinished_step_dependencies(task: dict, step: dict) -> list[int]:
+        """Return dependency indices not yet owner-confirmed as completed."""
+        by_index = {item.get("index"): item for item in task.get("steps", [])}
+        unfinished = []
+        for dependency in step.get("depends_on", []):
+            required = by_index.get(dependency)
+            if required is None or required.get("status") != "completed":
+                unfinished.append(dependency)
+        return unfinished
+
     def update_step(
         self, task_id: str, step_index: int, status: str, completion_evidence: str | None = None,
         reason: str | None = None,
@@ -230,6 +241,11 @@ class TaskStore:
                 for item in step.get("execution_attempts", [])
             ):
                 raise ValueError("步骤仍有运行中的执行尝试，不能确认完成")
+            if status in {"in_progress", "completed"}:
+                unfinished = self._unfinished_step_dependencies(task, step)
+                if unfinished:
+                    indices = "、".join(str(index) for index in unfinished)
+                    raise ValueError(f"前置步骤尚未由主人确认完成：{indices}")
             previous_status = step["status"]
             changed_at = self._now()
             history = step.setdefault("status_history", [])
@@ -359,6 +375,10 @@ class TaskStore:
                 raise ValueError("步骤编号不存在")
             if step["status"] != "in_progress":
                 raise ValueError("只有 in_progress 步骤才能开始执行尝试")
+            unfinished = self._unfinished_step_dependencies(task, step)
+            if unfinished:
+                indices = "、".join(str(index) for index in unfinished)
+                raise ValueError(f"前置步骤尚未由主人确认完成：{indices}")
             attempts = step.setdefault("execution_attempts", [])
             if any(item.get("status") == "running" for item in attempts):
                 raise ValueError("该步骤已有未结束的执行尝试")

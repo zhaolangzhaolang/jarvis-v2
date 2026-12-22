@@ -721,5 +721,36 @@ class TestTaskPriorityAndDependencies(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.create("无效优先级", ["执行"], priority="critical")
 
+
+class TestTaskDependencyExecutionGate(unittest.TestCase):
+    def test_step_cannot_start_or_be_confirmed_before_dependencies_complete(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("依赖执行门禁", ["准备输入", "执行分析"],
+                                step_dependencies={2: [1]})
+            with self.assertRaisesRegex(ValueError, "前置步骤"):
+                store.update_step(task["id"], 2, "in_progress")
+            with self.assertRaisesRegex(ValueError, "前置步骤"):
+                store.confirm_step(task["id"], 2, "尝试提前确认")
+            store.update_step(task["id"], 1, "in_progress")
+            store.confirm_step(task["id"], 1, "主人核验准备步骤")
+            store.update_step(task["id"], 2, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 2)
+            self.assertEqual(attempt["status"], "running")
+
+    def test_start_attempt_fails_closed_for_legacy_in_progress_step_with_missing_dependency(self):
+        import json
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("旧数据防护", ["先决条件", "后续步骤"],
+                                step_dependencies={2: [1]})
+            data = store._read()
+            data[0]["steps"][1]["status"] = "in_progress"
+            store._write(data)
+            with self.assertRaisesRegex(ValueError, "前置步骤"):
+                store.start_step_attempt(task["id"], 2)
+            self.assertEqual(store.get(task["id"])["steps"][1].get("execution_attempts", []), [])
+
+
 if __name__ == "__main__":
     unittest.main()
