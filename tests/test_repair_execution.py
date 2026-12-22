@@ -72,7 +72,7 @@ class RepairExecutionTests(unittest.TestCase):
         rejected = repair_execution.reject_pending_repair_approval(approval_id)
         self.assertEqual(rejected["status"], "rejected")
         self.assertEqual(repair_execution.list_pending_repair_approvals(), [])
-        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\\n")
+        self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\n")
         journal = self.root / ".jarvis-home" / "repair-records.jsonl"
         event = json.loads(journal.read_text(encoding="utf-8").splitlines()[-1])
         self.assertEqual(event["event"], "owner_repair_approval_decision")
