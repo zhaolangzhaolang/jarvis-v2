@@ -926,17 +926,19 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
             "duration_seconds": 2.5,
             "summary": "all tests passed",
         })
-        with patch.object(app, "Brain") as brain_cls, \\
-             patch.object(app, "Memory"), \\
-             patch.object(app, "TaskStore", return_value=task_store), \\
-             patch.object(app, "CapabilityRegistry", return_value=registry), \\
-             patch.object(app, "ToolRegistry", return_value=tools), \\
-             patch.object(app, "Evolution"), \\
-             patch.object(app, "ExperienceStore"), \\
-             patch.object(app, "KnowledgeReasoner"), \\
-             patch.object(app, "AgentOrchestrator"), \\
-             patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]), \\
-             redirect_stdout(output):
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "CapabilityRegistry", return_value=registry),
+            patch.object(app, "ToolRegistry", return_value=tools),
+            patch.object(app, "Evolution"),
+            patch.object(app, "ExperienceStore"),
+            patch.object(app, "KnowledgeReasoner"),
+            patch.object(app, "AgentOrchestrator"),
+            patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]),
+            redirect_stdout(output),
+        ):
             brain = brain_cls.return_value
             brain.status.return_value = "本地演示模式"
             brain.is_configured = False
@@ -975,17 +977,19 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
         tools.call.return_value = json.dumps({
             "status": "passed", "exit_code": 0, "duration_seconds": 1,
         })
-        with patch.object(app, "Brain") as brain_cls, \\
-             patch.object(app, "Memory"), \\
-             patch.object(app, "TaskStore", return_value=task_store), \\
-             patch.object(app, "CapabilityRegistry", return_value=registry), \\
-             patch.object(app, "ToolRegistry", return_value=tools), \\
-             patch.object(app, "Evolution"), \\
-             patch.object(app, "ExperienceStore"), \\
-             patch.object(app, "KnowledgeReasoner"), \\
-             patch.object(app, "AgentOrchestrator"), \\
-             patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]), \\
-             redirect_stdout(output):
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "CapabilityRegistry", return_value=registry),
+            patch.object(app, "ToolRegistry", return_value=tools),
+            patch.object(app, "Evolution"),
+            patch.object(app, "ExperienceStore"),
+            patch.object(app, "KnowledgeReasoner"),
+            patch.object(app, "AgentOrchestrator"),
+            patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]),
+            redirect_stdout(output),
+        ):
             brain = brain_cls.return_value
             brain.status.return_value = "本地演示模式"
             brain.is_configured = False
