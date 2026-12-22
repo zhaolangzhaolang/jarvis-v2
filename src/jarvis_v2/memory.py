@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -206,15 +207,21 @@ class Memory:
                 if fact is None
             ]
             return {"first": first, "second": second, "missing": missing, "potential_conflict": False}
-        potential_conflict = (
-            first["category"] == second["category"]
-            and " ".join(first["content"].casefold().split())
+        first_topic = set(re.findall(r"[^\\W_]+", first["key"].casefold()))
+        second_topic = set(re.findall(r"[^\\W_]+", second["key"].casefold()))
+        same_topic = bool(first_topic & second_topic)
+        same_category = first["category"] == second["category"]
+        different_content = (
+            " ".join(first["content"].casefold().split())
             != " ".join(second["content"].casefold().split())
         )
+        potential_conflict = same_topic and same_category and different_content
         return {
             "first": first,
             "second": second,
             "missing": [],
+            "same_topic": same_topic,
+            "same_category": same_category,
             "potential_conflict": potential_conflict,
         }
 
