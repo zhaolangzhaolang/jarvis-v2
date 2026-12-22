@@ -52,6 +52,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                 "status": "reported",
                 "tool_events": [
                     {
+                        "tool_name": "write_file",
                         "status": "success",
                         "result_evidence": {
                             "kind": "file_write", "path": "src/app.py",
@@ -59,6 +60,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                         },
                     },
                     {
+                        "tool_name": "inspect_file",
                         "status": "success",
                         "result_evidence": {
                             "kind": "file_inspection", "path": "src/app.py",
