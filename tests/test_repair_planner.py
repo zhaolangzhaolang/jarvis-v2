@@ -71,6 +71,28 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertTrue(guidance["verification"]["full_suite_verified"])
         self.assertEqual(guidance["verification"]["regression_assessment"], "unknown")
 
+    def test_plan_includes_feedback_as_observations_not_confidence(self) -> None:
+        report = {"status": "failed", "target": "tests/test_current.py::Case::test_now",
+                  "test_file": "tests/test_current.py",
+                  "source_locations": [{"path": "src/current.py", "line": 12}]}
+        history = [{"pattern": "similar", "latest_status": "resolved",
+                    "verified_solutions": [{"fingerprint": "abcdef123456",
+                                            "steps": [{"path": "src/current.py"}],
+                                            "verification": {"status": "passed",
+                                                             "target": "tests/test_current.py::Case::test_now"}}]}]
+        feedback = {"summary": {"feedback_records": 2, "applied": 1, "ignored": 1,
+                                "applied_verified": 1, "applied_unverified": 0},
+                    "experiences": [{"fingerprint": "abcdef123456", "feedback_records": 2,
+                                     "applied": 1, "ignored": 1, "applied_verified": 1,
+                                     "applied_unverified": 0, "latest_test_status": "passed"}]}
+        plan = json.loads(build_repair_plan(json.dumps(report), json.dumps(history), json.dumps(feedback)))
+        observation = plan["historical_guidance"][0]["feedback_observations"]
+        self.assertEqual(observation["applied"], 1)
+        self.assertEqual(observation["ignored"], 1)
+        self.assertEqual(plan["historical_feedback_summary"]["feedback_records"], 2)
+        self.assertNotIn("confidence", observation)
+        self.assertFalse(plan["write_authorized"])
+
     def test_timeout_plan_keeps_timeout_as_unresolved(self) -> None:
         report = {"status": "timeout", "target": "test_slow.py", "timeout_seconds": 300,
                   "last_progress": "test_slow.Slow.test_wait"}
