@@ -16,7 +16,7 @@ class RepairExecutionTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        (self.root / "sample.py").write_text("value = 1\n", encoding="utf-8")
+        (self.root / "sample.py").write_bytes(b"value = 1\n")
         (self.root / "tests").mkdir()
         (self.root / "tests" / "test_sample.py").write_text(
             "import unittest\nclass SampleTests(unittest.TestCase):\n    def test_value(self):\n        self.assertTrue(True)\n",
