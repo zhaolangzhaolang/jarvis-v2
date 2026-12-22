@@ -128,7 +128,7 @@ class TestRunnerTests(unittest.TestCase):
 
     def test_report_resolves_package_qualified_unittest_id(self) -> None:
         report = build_test_failure_report(
-            "ERROR: test_broken (subpackage.test_sample.Sample.test_broken)\\n",
+            "ERROR: test_broken (subpackage.test_sample.Sample.test_broken)\n",
             "failed", "all", 0.2, 1, self.root,
         )
         self.assertEqual(report["test_file"], "subpackage/test_sample.py")
@@ -137,14 +137,14 @@ class TestRunnerTests(unittest.TestCase):
 
     def test_report_resolves_tests_prefixed_unittest_id(self) -> None:
         report = build_test_failure_report(
-            "ERROR: test_broken (tests.subpackage.test_sample.Sample.test_broken)\\n",
+            "ERROR: test_broken (tests.subpackage.test_sample.Sample.test_broken)\n",
             "failed", "all", 0.2, 1, self.root,
         )
         self.assertEqual(report["test_file"], "subpackage/test_sample.py")
 
     def test_report_rejects_malformed_unittest_id_for_file_mapping(self) -> None:
         report = build_test_failure_report(
-            "ERROR: test_broken (not-a-module.Sample.test_broken)\\n",
+            "ERROR: test_broken (not-a-module.Sample.test_broken)\n",
             "failed", "all", 0.2, 1, self.root,
         )
         self.assertIsNone(report["test_file"])
