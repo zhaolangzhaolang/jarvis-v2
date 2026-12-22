@@ -317,14 +317,15 @@ class TestDesktopPriorityAwareScheduler(unittest.TestCase):
         task_store.list_tasks.return_value = [{
             "id": "priority-task", "goal": "按依赖推进", "status": "in_progress",
             "priority": "urgent", "steps": [
-                {"index": 1, "description": "准备资料", "status": "pending"},
-                {"index": 2, "description": "执行分析", "status": "in_progress", "depends_on": [1]},
+                {"index": 1, "description": "准备资料", "status": "completed"},
+                {"index": 2, "description": "执行分析", "status": "in_progress", "depends_on": [3]},
+                {"index": 3, "description": "补充输入", "status": "pending"},
             ],
         }]
         rendered = desktop.task_scheduler_snapshot(task_store)
         self.assertIn("PRIORITY  URGENT", rendered)
         self.assertIn("DECISION  WAITING", rendered)
-        self.assertIn("依赖步骤 1", rendered)
+        self.assertIn("依赖步骤 3", rendered)
         self.assertIn("urgent > high > normal > low", rendered)
 
     def test_scheduler_preserves_normal_priority_for_legacy_tasks(self):

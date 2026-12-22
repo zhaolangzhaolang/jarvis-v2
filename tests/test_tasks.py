@@ -710,7 +710,7 @@ class TestTaskPriorityAndDependencies(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
             invalid = (
-                {1: [1]}, {1: [2]}, {3: [1]}, {1: [1, 1]},
+                {1: [1]}, {1: [1, 1]},
                 {1: "2"}, {True: [2]}, {1: [True]},
                 {1: [2], 2: [1]}, {1: [2], 2: [3], 3: [1]},
             )
