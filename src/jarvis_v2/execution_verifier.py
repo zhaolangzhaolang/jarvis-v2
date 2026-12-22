@@ -74,6 +74,17 @@ def verify_execution_evidence(step: dict) -> dict:
 
         tool_name = event.get("tool_name")
         if kind == "test_report" and tool_name == "run_tests":
+            target_key = evidence.get("target")
+            # A newer report for the same target supersedes an earlier pass.
+            # Never let an old successful run hide a later failed/timeout run.
+            if isinstance(target_key, str):
+                checks = [
+                    item for item in checks
+                    if not (
+                        item.get("type") == "test_report"
+                        and item.get("target") == target_key[:120]
+                    )
+                ]
             status = evidence.get("result_status")
             exit_code = evidence.get("exit_code")
             target = evidence.get("target")
