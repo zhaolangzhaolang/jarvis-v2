@@ -12,7 +12,7 @@ class ToolRegistryTests(unittest.TestCase):
         self.tools = ToolRegistry()
 
     def test_inspect_file_call_records_digest_metadata(self) -> None:
-        result = f"文件：src/sample.py\\nSHA-256：{'e' * 64}\\n--- 文件内容开始 ---\\nsource"
+        result = f"文件：src/sample.py\nSHA-256：{'e' * 64}\n--- 文件内容开始 ---\nsource"
         with patch("jarvis_v2.tools.inspect_workspace_file", return_value=result):
             with patch("jarvis_v2.tools.record_repair_tool_event") as record:
                 self.assertEqual(self.tools.call("inspect_file", "src/sample.py"), result)
