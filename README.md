@@ -8,7 +8,7 @@
 
 - **Brain**：可插拔 OpenAI-compatible Chat Completions 模型接口。
 - **Memory**：SQLite 持久化对话记忆。
-- **Body**：模型可按需调用时间、计算器，以及项目文件只读查看和搜索工具。
+- **Body**：模型可按需调用时间、计算器，以及项目文件只读查看、搜索和 Python 项目结构分析工具。
 - **Evolution**：生成升级提案，逐步发展为自主研究、编码和升级。
 - **Core**：负责把模型请求交给本地已注册工具，再把结果交回模型。
 
@@ -55,7 +55,8 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
-- `/analyze`：静态分析项目模块、类/函数、导入关系、语法问题和待办标记\n- `/workspace`：查看项目工作区目录
+- `/analyze`：静态分析项目模块、类/函数、导入关系、语法问题和待办标记
+- `/workspace`：查看项目工作区目录
 - `/read src/jarvis_v2/app.py`：只读查看项目文件
 - `/search Brain`：搜索项目文本
 - `/time`：直接查看时间
