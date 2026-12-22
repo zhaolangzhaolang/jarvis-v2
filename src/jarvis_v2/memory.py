@@ -1,6 +1,8 @@
 """Small persistent conversation memory backed by SQLite."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import secrets
@@ -37,6 +39,12 @@ class Memory:
                 category TEXT NOT NULL DEFAULT 'other',
                 updated_at TEXT NOT NULL,
                 archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_review_decisions (
+                candidate_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL CHECK(status IN ('keep', 'corrected', 'ignore')),
+                note TEXT NOT NULL DEFAULT '',
+                reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
             columns = {row[1] for row in db.execute("PRAGMA table_info(facts)")}
             if "category" not in columns:
@@ -301,47 +309,64 @@ class Memory:
         }
 
     def fact_review(self, limit: int = 50) -> list[dict[str, object]]:
-        """Return read-only duplicate and same-topic fact candidates for owner review."""
+        """Return unreviewed duplicate and same-topic fact candidates."""
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ValueError("limit must be an integer between 1 and 100")
         facts = self.list_facts(limit=100)
         candidates: list[dict[str, object]] = []
-        duplicate_keys: set[tuple[str, str]] = set()
         for group in self.find_fact_duplicates():
-            keys = tuple(sorted(item["key"] for item in group))
-            duplicate_keys.add(keys)
-            candidates.append({
-                "kind": "duplicate",
-                "label": "内容重复候选",
-                "facts": group,
-                "reason": "内容忽略大小写和多余空白后完全相同",
-            })
+            candidates.append({"kind": "duplicate", "label": "内容重复候选", "facts": group,
+                               "reason": "内容忽略大小写和多余空白后完全相同"})
+        duplicate_pairs = {frozenset(item["key"] for item in c["facts"]) for c in candidates}
         for index, first in enumerate(facts):
             first_tokens = set(re.findall(r"[^\W_]+", first["key"].casefold()))
             for second in facts[index + 1:]:
-                if first["category"] != second["category"]:
-                    continue
-                pair = tuple(sorted((first["key"], second["key"])))
-                if any(set(group_keys).issubset(pair) for group_keys in duplicate_keys):
+                if first["category"] != second["category"] or frozenset((first["key"], second["key"])) in duplicate_pairs:
                     continue
                 second_tokens = set(re.findall(r"[^\W_]+", second["key"].casefold()))
                 if not first_tokens.intersection(second_tokens):
                     continue
-                same_content = (
-                    " ".join(first["content"].casefold().split())
-                    == " ".join(second["content"].casefold().split())
-                )
-                if same_content:
+                if " ".join(first["content"].casefold().split()) == " ".join(second["content"].casefold().split()):
                     continue
-                candidates.append({
-                    "kind": "potential_conflict",
-                    "label": "同主题潜在冲突",
+                candidates.append({"kind": "potential_conflict", "label": "同主题潜在冲突",
                     "facts": [first, second],
-                    "reason": "key 存在共同主题词、分类相同，但内容不同；需要主人判断是否矛盾",
-                })
-                if len(candidates) >= limit:
-                    return candidates
-        return candidates[:limit]
+                    "reason": "key 存在共同主题词、分类相同，但内容不同；需要主人判断是否矛盾"})
+        for candidate in candidates:
+            identity = {"kind": candidate["kind"], "facts": sorted(
+                (fact["key"], fact["content"], fact["category"]) for fact in candidate["facts"])}
+            candidate["candidate_id"] = hashlib.sha256(
+                json.dumps(identity, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:12]
+        with self._connection() as db:
+            reviewed = {row[0] for row in db.execute("SELECT candidate_id FROM fact_review_decisions").fetchall()}
+        return [item for item in candidates if item["candidate_id"] not in reviewed][:limit]
+
+    def record_fact_review_decision(self, candidate_id: str, status: str, note: str = "") -> dict[str, str]:
+        """Persist the owner disposition for a currently visible review candidate."""
+        if not isinstance(candidate_id, str) or not re.fullmatch(r"[0-9a-f]{12}", candidate_id):
+            raise ValueError("candidate_id must be a 12-character review id")
+        if status not in {"keep", "corrected", "ignore"}:
+            raise ValueError("status must be keep, corrected, or ignore")
+        if not isinstance(note, str) or len(note) > 500:
+            raise ValueError("note must be a string of at most 500 characters")
+        candidate = next((item for item in self.fact_review(100) if item["candidate_id"] == candidate_id), None)
+        if candidate is None:
+            raise ValueError("review candidate no longer exists or was already handled")
+        with self._connection() as db:
+            db.execute("""INSERT INTO fact_review_decisions(candidate_id, status, note)
+                VALUES (?, ?, ?) ON CONFLICT(candidate_id) DO UPDATE SET
+                status=excluded.status, note=excluded.note, reviewed_at=CURRENT_TIMESTAMP""",
+                (candidate_id, status, note.strip()))
+        return {"candidate_id": candidate_id, "status": status, "note": note.strip()}
+
+    def fact_review_decisions(self, limit: int = 50) -> list[dict[str, str]]:
+        """List recent owner review decisions without changing facts."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute("""SELECT candidate_id, status, note, reviewed_at
+                FROM fact_review_decisions ORDER BY reviewed_at DESC, candidate_id LIMIT ?""", (limit,)).fetchall()
+        return [{"candidate_id": row[0], "status": row[1], "note": row[2], "reviewed_at": row[3]} for row in rows]
 
     def find_fact_duplicates(self) -> list[list[dict[str, str]]]:
         """Find exact duplicate fact contents, ignoring case and repeated whitespace."""
