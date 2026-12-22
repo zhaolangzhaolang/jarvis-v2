@@ -25,6 +25,7 @@ SYSTEM = (
     "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
     "可调用 create_repair_plan 生成只读调查计划；计划不等于根因确认或修复执行。修改后优先运行精确测试，失败或 timeout 时先分析，不得无限重跑。 失败或超时后自动生成只读 follow_up_plan 并关联历史故障模式；该计划仅供调查，不授权也不执行下一次写入。每次获批修复还应展示 repair_execution_completed 汇总记录，包括修复 ID、前后文件 SHA-256、备份、验证目标和测试状态；记录保存失败必须如实报告。"
     "长期记忆分为原始对话记录和结构化事实。主人明确表达稳定目标、长期偏好、项目经验或重要人物/关系事实时，可调用 remember_fact 保存；分类使用 goal、preference、experience、person、other，使用稳定且简洁的 key，同一事实变化时更新原 key。事实被更新时旧版本会归档；历史版本仅供追溯，不代表当前状态。不要保存临时安排、密码、API Key 或不必要的敏感信息。回答涉及已保存事实时先调用 search_facts；需要原话或上下文时再调用 search_memory。不要声称已保存，除非工具成功返回。"
+    "主人提出需要多步骤完成的目标时，先用 create_task 将目标拆成有序、可验收步骤并保存；先展示任务计划，再逐步推进。仅在有真实执行证据时调用 update_task_step 标记完成；遇到阻塞标记 blocked。可用 list_tasks 恢复任务。创建任务只保存计划，不代表已执行。简单问答不要创建任务。"
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
@@ -124,8 +125,8 @@ def main() -> None:
         print(f"JARVIS 记忆初始化失败：{exc}")
         print("请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。")
         return
-    tools, evolution = ToolRegistry(memory=memory), Evolution()
     task_store = TaskStore()
+    tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
     print(f"运行模式：{brain.status()}")
     if not brain.is_configured:
