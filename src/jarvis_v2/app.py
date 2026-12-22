@@ -90,7 +90,7 @@ def main() -> None:
         print(f"JARVIS 记忆初始化失败：{exc}")
         print("请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。")
         return
-    tools, evolution = ToolRegistry(), Evolution()
+    tools, evolution = ToolRegistry(memory=memory), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
     print(f"运行模式：{brain.status()}")
     if not brain.is_configured:
@@ -111,7 +111,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -136,6 +136,13 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text.startswith("/memory "):
+            try:
+                print("JARVIS: 从持久化历史对话中检索：")
+                print(tools.call("search_memory", user_text[8:]))
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"记忆检索失败：{exc}")
             continue
         if user_text.startswith("/experience "):
             try:
