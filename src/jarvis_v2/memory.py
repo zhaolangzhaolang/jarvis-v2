@@ -191,6 +191,20 @@ class Memory:
             for key, content, category, updated_at in rows
         ]
 
+    def fact_stats(self) -> dict[str, int]:
+        """Return counts of current durable facts by category and archived versions."""
+        categories = ("goal", "preference", "experience", "person", "other")
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT category, COUNT(*) FROM facts GROUP BY category"
+            ).fetchall()
+            history_total = db.execute("SELECT COUNT(*) FROM fact_history").fetchone()[0]
+        counts = {category: 0 for category in categories}
+        counts.update({category: count for category, count in rows})
+        counts["total"] = sum(counts.values())
+        counts["history_total"] = history_total
+        return counts
+
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise ValueError("limit must be an integer between 0 and 100")
