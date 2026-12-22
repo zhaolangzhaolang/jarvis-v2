@@ -106,4 +106,4 @@ def read_repair_history(limit: int = 20) -> str:
     lines = [line for line in raw.splitlines() if line.strip()]
     if len(lines) > limit:
         lines = lines[-limit:]
-    return "\\n".join(lines) if lines else "暂无修复记录。"
+    return "\n".join(lines) if lines else "暂无修复记录。"
