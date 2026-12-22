@@ -84,9 +84,9 @@ def diagnose_test_output(output: str, status: str, root: Path | None = None) -> 
             excerpts = _source_context(root, workspace_frames)
             if excerpts:
                 hints.append("相关源码片段（只读，行号为实际文件行号）：\n" + excerpts)
-    if status == "timeout":
-        markers = _TEST_MARKER_RE.findall(output)
+    markers = _TEST_MARKER_RE.findall(output)
     progress = [marker for marker, _result in markers]
+    if status == "timeout":
         if progress:
             hints.append("超时前最后可见测试标记（不代表已完成）：" + progress[-1])
         else:
@@ -121,7 +121,8 @@ def build_test_failure_report(output: str, status: str, target: str,
             continue
         source_locations.append({"path": relative, "line": line_number, "function": function})
 
-    progress = _TEST_MARKER_RE.findall(output)
+    markers = _TEST_MARKER_RE.findall(output)
+    progress = [marker for marker, _result in markers]
     exception_lines = re.findall(
         r"^(?:[A-Za-z_][\\w.]*?(?:Error|Exception)|AssertionError)(?::.*)?$",
         output, re.MULTILINE,
