@@ -38,4 +38,5 @@ class CapabilityPlannerTests(unittest.TestCase):
             self.planner.plan("  ")
 
 
-if __ (1) {}
+if __name__ == "__main__":
+    unittest.main()
