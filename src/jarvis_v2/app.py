@@ -162,7 +162,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-resume <任务ID>  /task-work <任务ID>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -428,6 +428,8 @@ def main() -> None:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
                     if step.get("last_result"):
                         print(f"      最近执行报告：{step['last_result']}")
+                    if step.get("completion_evidence"):
+                        print(f"      完成确认依据：{step['completion_evidence']}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
             continue
@@ -468,10 +470,26 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
             continue
+        if user_text.startswith("/task-confirm "):
+            payload = user_text[len("/task-confirm "):]
+            parts = payload.split("|", 1)
+            identifiers = parts[0].split()
+            if len(identifiers) != 2 or len(parts) != 2 or not parts[1].strip():
+                print("用法：/task-confirm <任务ID> <步骤编号> | <完成证据>")
+                continue
+            try:
+                task = task_store.confirm_step(identifiers[0], int(identifiers[1]), parts[1].strip())
+                print(f"JARVIS: 已记录第 {identifiers[1]} 步的完成证据，任务当前状态：{task['status']}。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务完成确认失败：{exc}")
+            continue
         if user_text.startswith("/task-step "):
             parts = user_text[len("/task-step "):].split()
             if len(parts) != 3:
                 print("用法：/task-step <任务ID> <步骤编号> <pending|in_progress|completed|blocked>")
+                continue
+            if parts[2] == "completed":
+                print("请使用 /task-confirm <任务ID> <步骤编号> | <完成证据>，记录完成依据后再确认。")
                 continue
             try:
                 task = task_store.update_step(parts[0], int(parts[1]), parts[2])
