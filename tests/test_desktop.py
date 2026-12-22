@@ -450,9 +450,9 @@ class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
         result = desktop.task_scheduler_recommendations(task_store)
         item = result[0]
         self.assertEqual(item["task_status"], "in_progress")
-        self.assertEqual(item["step_status"], "pending")
-        self.assertEqual(item["depends_on"], [])
-        self.assertEqual(item["unfinished_dependencies"], [])
+        self.assertEqual(item["step_status"], "in_progress")
+        self.assertEqual(item["depends_on"], [1])
+        self.assertEqual(item["unfinished_dependencies"], [1])
         self.assertIsNone(item["latest_attempt_status"])
 
     def test_recommendations_include_blocked_dependency_indices(self):
