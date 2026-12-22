@@ -21,7 +21,7 @@ class RepairPlannerTests(unittest.TestCase):
         }
         history = [{"pattern": "AssertionError", "latest_status": "resolved",
                     "verified_solutions": [{"steps": [{"path": "src/old.py"}],
-                                            "verification": {"exit_code": 0}}],
+                                            "verification": {"status": "passed", "target": "tests/test_old.py", "exit_code": 0}}],
                     "lesson": "历史方案需重新验证"}]
         plan = json.loads(build_repair_plan(json.dumps(report), json.dumps(history)))
         self.assertEqual(plan["plan_status"], "investigation_required")
@@ -35,6 +35,41 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertEqual(plan["historical_guidance"][0]["relevance"], "weak_similarity_only")
         self.assertEqual(plan["historical_guidance"][0]["verification"]["baseline_status"], "not_run")
         self.assertIn("候选调查线索", plan["historical_guidance"][0]["required_recheck"])
+
+    def test_historical_guidance_requires_verified_solution_and_current_match(self) -> None:
+        report = {"status": "failed", "target": "tests/test_current.py::Case::test_now",
+                  "test_file": "tests/test_current.py",
+                  "source_locations": [{"path": "src/current.py", "line": 12}]}
+        history = [
+            {"pattern": "similar", "latest_status": "resolved",
+             "verified_solutions": [{"steps": [{"event": "file_written", "path": "src/old.py"}],
+                                     "verification": {"status": "passed", "target": "tests/test_old.py",
+                                                      "verification_scope": "targeted"}}]},
+            {"pattern": "open", "latest_status": "unverified/open",
+             "verified_solutions": [{"steps": [{"path": "src/current.py"}],
+                                     "verification": {"status": "passed", "target": report["target"]}}]},
+        ]
+        plan = json.loads(build_repair_plan(json.dumps(report), json.dumps(history)))
+        self.assertEqual(len(plan["historical_guidance"]), 1)
+        self.assertEqual(plan["historical_guidance"][0]["relevance"], "weak_similarity_only")
+        self.assertEqual(plan["historical_guidance"][0]["matched_paths"], [])
+        self.assertFalse(plan["historical_guidance"][0]["verification"]["full_suite_verified"])
+        self.assertEqual(plan["historical_guidance"][0]["verification"]["regression_assessment"], "unknown")
+
+    def test_historical_guidance_marks_shared_path_without_claiming_same_issue(self) -> None:
+        report = {"status": "failed", "target": "tests/test_new.py", "test_file": "tests/test_new.py",
+                  "source_locations": [{"path": "src/shared.py", "line": 30}]}
+        history = [{"pattern": "similar", "latest_status": "resolved",
+                    "verified_solutions": [{"steps": [{"path": "src/shared.py"}],
+                                            "verification": {"status": "passed", "target": "tests/test_old.py",
+                                                             "verification_scope": "full_suite",
+                                                             "full_suite_verified": True}}]}]
+        plan = json.loads(build_repair_plan(json.dumps(report), json.dumps(history)))
+        guidance = plan["historical_guidance"][0]
+        self.assertEqual(guidance["relevance"], "shared_file_path")
+        self.assertEqual(guidance["matched_paths"], ["src/shared.py"])
+        self.assertTrue(guidance["verification"]["full_suite_verified"])
+        self.assertEqual(guidance["verification"]["regression_assessment"], "unknown")
 
     def test_timeout_plan_keeps_timeout_as_unresolved(self) -> None:
         report = {"status": "timeout", "target": "test_slow.py", "timeout_seconds": 300,
