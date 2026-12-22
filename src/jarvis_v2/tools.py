@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 import operator
 from datetime import datetime
-from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file
+from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
 from .project_analysis import analyze_project
 from .test_runner import run_workspace_tests
 from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
@@ -28,7 +28,7 @@ def _calculate_node(node):
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan}
+        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change}
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -59,6 +59,10 @@ class ToolRegistry:
         return search_workspace(keyword)
 
     @staticmethod
+    def preview_file_change(path: str, content: str, expected_sha256: str) -> str:
+        return preview_workspace_file_change(path, content, expected_sha256)
+
+    @staticmethod
     def write_file(path: str, content: str, expected_sha256: str) -> str:
         return write_workspace_file(path, content, expected_sha256)
 
@@ -76,6 +80,11 @@ class ToolRegistry:
     def call(self, name: str, argument: str | dict = "") -> str:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
+        if name == "preview_file_change":
+            path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
+            if not isinstance(path, str) or not isinstance(content, str) or not isinstance(digest, str):
+                raise ValueError("preview_file_change 需要 path、content 和 expected_sha256 文本参数")
+            return self.preview_file_change(path, content, digest)
         if name == "write_file":
             if not isinstance(argument, dict):
                 raise ValueError("write_file 必须提供包含 path、content、expected_sha256 的参数对象")
@@ -113,6 +122,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "find_repair_experience", "description": "检索历史故障、解决状态和修复步骤；经验仅作为参考，不能代替当前证据", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
