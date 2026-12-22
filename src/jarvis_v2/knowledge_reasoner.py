@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 
 def _normalized(value: str) -> str:
-    return " ".join(re.findall(r"[^\\W_]+", value.casefold()))
+    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
 
 
 class KnowledgeReasoner:
