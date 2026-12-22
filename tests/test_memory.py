@@ -324,6 +324,32 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(memory.fact_review_decisions()[0]["note"], "两条都保留")
             self.assertEqual(memory.get_fact("project_goal")["content"], "Finish Windows")
 
+    def test_fact_review_candidate_snapshot_survives_fact_correction_and_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            memory.remember_fact("project_goal", "Start mobile", category="goal")
+            memory.remember_fact("project_goal_old", "Use Ubuntu", category="goal")
+            candidate = memory.fact_review()[0]
+            proposal = memory.prepare_fact_update("project_goal", "Finish Windows brain", "goal")
+            self.assertEqual(memory.approve_fact_update(proposal["approval_id"])["status"], "updated")
+
+            reopened = Memory(database)
+            decision = reopened.record_fact_review_decision(candidate["candidate_id"], "corrected")
+
+            self.assertEqual(decision["status"], "corrected")
+            self.assertEqual(reopened.fact_review(), [])
+
+    def test_fact_review_corrected_requires_a_real_fact_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Finish Windows", category="goal")
+            memory.remember_fact("project_goal_old", "Start mobile", category="goal")
+            candidate = memory.fact_review()[0]
+
+            with self.assertRaisesRegex(ValueError, "facts are unchanged"):
+                memory.record_fact_review_decision(candidate["candidate_id"], "corrected")
+
     def test_fact_review_decision_rejects_invalid_id_and_status(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
