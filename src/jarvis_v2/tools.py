@@ -97,7 +97,8 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文本文件", "parameters": {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "inspect_file", "description": "读取指定工作区文件并返回精确 SHA-256，修改文件前必须先调用", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "run_tests", "description": "运行工作区 unittest；单次 5 分钟超时，超时绝不算通过。target 允许 all、单个 test_*.py 文件，或 test_file.py::TestClass::test_method 精确定位", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "find_repair_experience", "description": "检索历史故障、解决状态和修复步骤；经验仅作为参考，不能代替当前证据", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},\n            {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "find_repair_experience", "description": "检索历史故障、解决状态和修复步骤；经验仅作为参考，不能代替当前证据", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
@@ -132,6 +133,11 @@ class ToolRegistry:
             if not isinstance(target, str):
                 raise ValueError("run_tests 参数 target 必须是文本")
             return self.call("run_tests", target)
+        if name == "find_repair_experience":
+            query = arguments.get("query")
+            if not isinstance(query, str):
+                raise ValueError("find_repair_experience 参数 query 必须是文本")
+            return self.call(name, query)
         if name == "write_file":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
