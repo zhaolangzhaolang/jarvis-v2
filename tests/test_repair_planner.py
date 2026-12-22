@@ -163,5 +163,32 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertFalse(any(step.get("path") == "../outside.py" for step in plan["steps"]))
 
 
+    def test_rejects_noncanonical_and_windows_drive_paths(self) -> None:
+        report = {
+            "status": "failed",
+            "test_file": "tests/./test_sample.py",
+            "failed_test_ids": "not-a-list",
+            "failed_tests": None,
+            "source_locations": None,
+            "primary_source_location": {"path": "C:/outside.py", "line": 12},
+        }
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertIsNone(plan["test_identity"]["file"])
+        self.assertEqual(plan["failed_test_ids"], [])
+        self.assertEqual(plan["failed_tests"], [])
+        self.assertEqual(plan["source_locations"], [])
+        self.assertFalse(any(step.get("path") == "C:/outside.py" for step in plan["steps"]))
+
+    def test_rejects_repeated_separator_in_workspace_path(self) -> None:
+        report = {
+            "status": "failed",
+            "test_file": "tests//test_sample.py",
+            "source_locations": [{"path": "src//sample.py", "line": 4}],
+        }
+        plan = json.loads(build_repair_plan(json.dumps(report)))
+        self.assertIsNone(plan["test_identity"]["file"])
+        self.assertEqual(plan["source_locations"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
