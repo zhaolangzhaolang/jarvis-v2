@@ -50,6 +50,13 @@ class TestRunnerTests(unittest.TestCase):
         self.assertEqual(command[command.index("-k") + 1], "test_sample.Sample.test_ok")
         self.assertIn('"status": "passed"', result)
 
+    def test_unknown_method_does_not_report_empty_run_as_passed(self) -> None:
+        completed = subprocess.CompletedProcess([], 0, "", "Ran 0 tests in 0.000s\\n\\nOK\\n")
+        with patch("jarvis_v2.test_runner.subprocess.run", return_value=completed):
+            result = run_workspace_tests("test_sample.py::Sample::test_missing")
+        self.assertIn('"status": "failed"', result)
+        self.assertIn("未匹配到任何测试方法", result)
+
     def test_rejects_invalid_test_method_target(self) -> None:
         for target in (
             "test_sample.py::Sample::test_ok;whoami",
