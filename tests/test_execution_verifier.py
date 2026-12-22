@@ -25,6 +25,35 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertTrue(result["ready_for_owner_review"])
         self.assertFalse(result["goal_completed"])
 
+    def test_newer_failed_test_report_supersedes_earlier_pass_for_same_target(self):
+        def report(status, exit_code, duration):
+            return {
+                "tool_name": "run_tests",
+                "status": "success",
+                "result_evidence": {
+                    "kind": "test_report", "result_status": status,
+                    "target": "all", "exit_code": exit_code,
+                    "duration_seconds": duration,
+                },
+            }
+
+        result = verify_execution_evidence({
+            "required_evidence": ["test_report"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [
+                    report("passed", 0, 10),
+                    report("failed", 1, 12),
+                ],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertFalse(any(
+            item["type"] == "test_report"
+            for item in result["verified_checks"]
+        ))
+
     def test_test_timeout_never_counts_as_verified(self):
         for status, duration in (("timeout", 301), ("passed", 301), ("failed", 2)):
             with self.subTest(status=status, duration=duration):
