@@ -78,7 +78,7 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
     if event is None:
         return None
     event["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    encoded = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\\n").encode("utf-8")
+    encoded = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     if len(encoded) > _MAX_EVENT_BYTES:
         raise ValueError("修复记录超过大小限制")
     root = _home()
