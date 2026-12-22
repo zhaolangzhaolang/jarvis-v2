@@ -790,3 +790,46 @@ class TestTaskModelFailureClassification(unittest.TestCase):
             },
         })
         self.assertIn("实际写入：否", message)
+
+
+class TestAskJarvisToolRouting(unittest.TestCase):
+    def test_task_allowlist_filters_model_tool_schemas(self):
+        brain = Mock()
+        brain.complete.return_value = {"content": "完成"}
+        memory = Mock()
+        memory.recent_context.return_value = []
+        tools = Mock()
+        tools.model_tool_specs.return_value = [
+            {"type": "function", "function": {"name": "inspect_file"}},
+            {"type": "function", "function": {"name": "run_tests"}},
+            {"type": "function", "function": {"name": "write_file"}},
+        ]
+
+        result = app.ask_jarvis(
+            brain, memory, tools, "检查并测试",
+            tool_names=["inspect_file", "run_tests"],
+        )
+
+        self.assertEqual(result, "完成")
+        offered = brain.complete.call_args.args[1]
+        self.assertEqual(
+            [item["function"]["name"] for item in offered],
+            ["inspect_file", "run_tests"],
+        )
+
+    def test_interactive_chat_keeps_all_registered_tools(self):
+        brain = Mock()
+        brain.complete.return_value = {"content": "你好"}
+        memory = Mock()
+        memory.recent_context.return_value = []
+        tools = Mock()
+        tools.model_tool_specs.return_value = [
+            {"type": "function", "function": {"name": "inspect_file"}},
+            {"type": "function", "function": {"name": "run_tests"}},
+        ]
+
+        app.ask_jarvis(brain, memory, tools, "你好")
+
+        self.assertEqual(len(brain.complete.call_args.args[1]), 2)
+
+
