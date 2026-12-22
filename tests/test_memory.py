@@ -338,6 +338,40 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertEqual(result["status"], "stale")
             self.assertEqual(memory.get_fact("project_goal")["content"], "Owner changed this meanwhile")
 
+    def test_fact_create_is_only_persisted_after_owner_approval(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = str(Path(directory) / "memory.sqlite3")
+            memory = Memory(database)
+            proposal = memory.prepare_fact_create("windows_first", "Finish Windows brain", "goal")
+
+            self.assertIsNone(memory.get_fact("windows_first"))
+            self.assertEqual(proposal["current"], None)
+            self.assertEqual(proposal["proposed"]["content"], "Finish Windows brain")
+
+            result = memory.approve_fact_update(proposal["approval_id"])
+            self.assertEqual(result["status"], "created")
+            self.assertEqual(memory.get_fact("windows_first")["content"], "Finish Windows brain")
+            self.assertEqual(memory.approve_fact_update(proposal["approval_id"])["status"], "invalid_or_used")
+
+    def test_fact_create_approval_expires_if_key_is_created_in_meantime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            proposal = memory.prepare_fact_create("windows_first", "Finish Windows brain", "goal")
+            memory.remember_fact("windows_first", "Owner saved a different value", "goal")
+
+            result = memory.approve_fact_update(proposal["approval_id"])
+            self.assertEqual(result["status"], "stale")
+            self.assertEqual(memory.get_fact("windows_first")["content"], "Owner saved a different value")
+
+    def test_fact_create_rejects_existing_key_and_invalid_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("windows_first", "Finish Windows brain", "goal")
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                memory.prepare_fact_create("windows_first", "Another value", "goal")
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                memory.prepare_fact_create("new_key", "Another value", "unknown")
+
     def test_fact_update_only_targets_existing_facts(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
