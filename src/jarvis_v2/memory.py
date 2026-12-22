@@ -27,6 +27,14 @@ class Memory:
                 category TEXT NOT NULL DEFAULT 'other',
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS fact_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                key TEXT NOT NULL,
+                content TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'other',
+                updated_at TEXT NOT NULL,
+                archived_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )""")
             columns = {row[1] for row in db.execute("PRAGMA table_info(facts)")}
             if "category" not in columns:
                 db.execute("ALTER TABLE facts ADD COLUMN category TEXT NOT NULL DEFAULT 'other'")
@@ -77,14 +85,48 @@ class Memory:
             raise ValueError("content must contain 1 to 1000 characters")
         if category not in {"goal", "preference", "experience", "person", "other"}:
             raise ValueError("category must be goal, preference, experience, person, or other")
+        normalized_key, normalized_content = key.strip(), content.strip()
         with self._connection() as db:
+            previous = db.execute(
+                "SELECT content, category, updated_at FROM facts WHERE key = ?",
+                (normalized_key,),
+            ).fetchone()
+            if previous is not None and previous[:2] != (normalized_content, category):
+                db.execute(
+                    """INSERT INTO fact_history(key, content, category, updated_at)
+                       VALUES (?, ?, ?, ?)""",
+                    (normalized_key, previous[0], previous[1], previous[2]),
+                )
             db.execute(
                 """INSERT INTO facts(key, content, category) VALUES (?, ?, ?)
                    ON CONFLICT(key) DO UPDATE SET
                    content=excluded.content, category=excluded.category,
                    updated_at=CURRENT_TIMESTAMP""",
-                (key.strip(), content.strip(), category),
+                (normalized_key, normalized_content, category),
             )
+
+    def fact_history(self, key: str, limit: int = 20) -> list[dict[str, str]]:
+        """Return prior versions of one fact, newest archived version first."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT key, content, category, updated_at, archived_at
+                   FROM fact_history WHERE key = ? ORDER BY id DESC LIMIT ?""",
+                (key.strip(), limit),
+            ).fetchall()
+        return [
+            {
+                "key": fact_key,
+                "content": content,
+                "category": category,
+                "updated_at": updated_at,
+                "archived_at": archived_at,
+            }
+            for fact_key, content, category, updated_at, archived_at in rows
+        ]
 
     def get_fact(self, key: str) -> dict[str, str] | None:
         """Return one durable fact by its exact key, without modifying memory."""
