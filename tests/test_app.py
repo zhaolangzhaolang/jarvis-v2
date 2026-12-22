@@ -930,7 +930,7 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
              patch.object(app, "Memory"), \\
              patch.object(app, "TaskStore", return_value=task_store), \\
              patch.object(app, "CapabilityRegistry", return_value=registry), \\
-             patch.object(app, "ToolRegistry", return_value=(tools, Mock())), \\
+             patch.object(app, "ToolRegistry", return_value=tools), \\
              patch.object(app, "Evolution"), \\
              patch.object(app, "ExperienceStore"), \\
              patch.object(app, "KnowledgeReasoner"), \\
@@ -979,7 +979,7 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
              patch.object(app, "Memory"), \\
              patch.object(app, "TaskStore", return_value=task_store), \\
              patch.object(app, "CapabilityRegistry", return_value=registry), \\
-             patch.object(app, "ToolRegistry", return_value=(tools, Mock())), \\
+             patch.object(app, "ToolRegistry", return_value=tools), \\
              patch.object(app, "Evolution"), \\
              patch.object(app, "ExperienceStore"), \\
              patch.object(app, "KnowledgeReasoner"), \\
