@@ -128,6 +128,21 @@ class TestCapabilityRegistry(unittest.TestCase):
         self.assertEqual(linked["owner_approved_at"], approved_at)
         self.assertEqual(linked["proposal_history"], ["proposal-123", "proposal-new"])
 
+    def test_development_task_link_preserves_capability_approval_and_history(self):
+        self.register()
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="passed", exit_code=0, duration_seconds=1,
+        )
+        approved = self.registry.approve("windows_core", "1.0")
+        approved_at = approved["owner_approved_at"]
+        first = self.registry.link_development_task("windows_core", "task-one")
+        second = self.registry.link_development_task("windows_core", "task-two")
+        self.assertEqual(second["development_task_id"], "task-two")
+        self.assertEqual(second["development_task_history"], ["task-one", "task-two"])
+        self.assertEqual(second["status"], "available")
+        self.assertEqual(second["owner_approved_at"], approved_at)
+
     def test_rejects_unregistered_test_target_and_invalid_dependencies(self):
         with self.assertRaises(ValueError):
             self.registry.register("bad", "Bad", "1", ["all"], dependencies=["bad"])
