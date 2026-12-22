@@ -453,7 +453,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-revoke <经验ID>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -965,9 +965,27 @@ def main() -> None:
                 if not items:
                     print("  暂无匹配经验。")
                 for item in items:
-                    print(f"  {item['experience_id']} [{item['status']}] {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}")
+                    feedback = item.get("feedback", [])
+                    feedback_label = feedback[-1]["result"] if feedback else "无反馈"
+                    related = ",".join(item.get("related_experience_ids", [])) or "无"
+                    print(f"  {item['experience_id']} [{item['status']}] {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}；应用反馈={feedback_label}；参考经验={related}")
             except (ValueError, OSError) as exc:
                 print(f"经验读取失败：{exc}")
+            continue
+        if user_text.startswith("/experience-rate "):
+            parts = user_text[len("/experience-rate "):].split(maxsplit=2)
+            if len(parts) < 2:
+                print("用法：/experience-rate <经验ID> <effective|ineffective|uncertain> [说明]")
+                continue
+            identity, result = parts[:2]
+            note = parts[2] if len(parts) == 3 else ""
+            try:
+                if experience_store.record_feedback(identity, result, note):
+                    print("JARVIS: 已记录主人对该条经验的应用反馈；这不等于自动验证任务成功。")
+                else:
+                    print("JARVIS: 经验不存在或已撤销，未记录反馈。")
+            except (ValueError, OSError) as exc:
+                print(f"经验反馈记录失败：{exc}")
             continue
         if user_text.startswith("/experience-revoke "):
             identity = user_text[len("/experience-revoke "):].strip()
