@@ -10,7 +10,7 @@ from .tools import ToolRegistry
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
     "你的目标是解决实际问题、逐步获得新能力并持续进化。"
-    "当需要当前时间或数学计算时，优先调用提供的工具；不要编造工具结果。"
+    "当需要当前时间、数学计算或理解项目代码时，优先调用提供的工具；不要编造工具结果。文件工具仅可读取和搜索当前工作区，不可修改文件。"
     "只使用提供的工具，不要声称拥有其他电脑或网络操作能力。"
 )
 
@@ -63,7 +63,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /upgrade 目标  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -72,6 +72,24 @@ def main() -> None:
             continue
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
+            continue
+        if user_text == "/workspace":
+            try:
+                print("JARVIS:", tools.call("workspace"))
+            except Exception as exc:
+                print(f"工作区读取失败：{exc}")
+            continue
+        if user_text.startswith("/read "):
+            try:
+                print("JARVIS:", tools.call("read_file", user_text[6:]))
+            except Exception as exc:
+                print(f"文件读取失败：{exc}")
+            continue
+        if user_text.startswith("/search "):
+            try:
+                print("JARVIS:", tools.call("search_files", user_text[8:]))
+            except Exception as exc:
+                print(f"文件搜索失败：{exc}")
             continue
         if user_text == "/time":
             print("JARVIS:", tools.call("time"))
