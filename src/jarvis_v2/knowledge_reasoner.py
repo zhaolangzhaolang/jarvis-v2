@@ -59,7 +59,10 @@ class KnowledgeReasoner:
                 **item,
                 "source_type": "owner_long_term_memory",
                 "evidence_class": "stored_fact_not_independently_verified",
-                "freshness": _age_label(freshness_at),
+                "freshness": (
+                    "needs_owner_update" if item.get("review_status") == "needs_update"
+                    else _age_label(freshness_at)
+                ),
                 "freshness_reference_at": freshness_at,
                 "source_timestamp": updated_at,
                 "confidence_basis": "主人保存的结构化长期记忆；记录存在不等于当前仍然正确，需结合更新时间和当前上下文复核。",
