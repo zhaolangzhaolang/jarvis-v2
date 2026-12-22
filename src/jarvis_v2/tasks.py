@@ -64,8 +64,17 @@ class TaskStore:
                 pass
             raise
 
-    def create(self, goal: str, steps: list[str]) -> dict:
+    def create(self, goal: str, steps: list[str], context: dict | None = None) -> dict:
         goal = goal.strip() if isinstance(goal, str) else ""
+        if context is not None:
+            if not isinstance(context, dict):
+                raise ValueError("任务上下文必须是对象")
+            try:
+                serialized_context = json.dumps(context, ensure_ascii=False, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("任务上下文必须是可序列化的有限 JSON 数据") from exc
+            if len(serialized_context) > 16000:
+                raise ValueError("任务上下文超过 16000 字符限制；请拆分提案内容")
         if not goal:
             raise ValueError("任务目标不能为空")
         if not isinstance(steps, list) or not steps or any(
@@ -78,6 +87,7 @@ class TaskStore:
         task = {
             "id": uuid.uuid4().hex[:12],
             "goal": goal,
+            **({"context": context} if context is not None else {}),
             "status": "pending",
             "created_at": self._now(),
             "updated_at": self._now(),

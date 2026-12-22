@@ -61,6 +61,16 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(resumed["next_step"]["index"], 2)
         self.assertEqual(resumed["steps"][0]["status"], "completed")
 
+    def test_task_context_persists_across_restart_and_is_size_limited(self):
+        context = {"type": "capability_proposal", "proposal_id": "proposal-123", "proposal_text": "目标：Windows 能力"}
+        task = self.store.create("开发能力", ["检查提案"], context=context)
+        reopened = TaskStore(Path(self.temp.name))
+        self.assertEqual(reopened.get(task["id"])["context"], context)
+        with self.assertRaisesRegex(ValueError, "16000 字符"):
+            self.store.create("超长上下文", ["检查"], context={"text": "x" * 16001})
+        with self.assertRaisesRegex(ValueError, "可序列化"):
+            self.store.create("无效上下文", ["检查"], context={"value": object()})
+
     def test_task_becomes_completed_only_when_all_steps_complete(self):
         task = self.store.create("交付功能", ["实现", "验证"])
         self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
