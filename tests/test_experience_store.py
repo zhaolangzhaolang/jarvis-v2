@@ -56,7 +56,7 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertTrue(self.store.revoke(identity))
         item = self.store.search("Windows", 5)[0]
         self.assertEqual(item["status"], "revoked")
-        self.assertNotIn("[verified]", self.store.prompt_context("Windows"))
+        self.assertEqual(self.store.prompt_context("Windows"), "")
 
     def test_old_experience_becomes_stale_even_after_owner_review(self):
         identity = self.record()
