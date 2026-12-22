@@ -206,3 +206,40 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
             matches.append(match)
     matches.sort(key=lambda x: x["occurrences"], reverse=True)
     return json.dumps(matches[:max(1, min(limit, 50))], ensure_ascii=False, indent=2) if matches else "没有找到匹配的历史修复经验。"
+
+
+def find_repair_patterns(query: str, limit: int = 10) -> str:
+    """Aggregate matching repair experiences without promoting unverified fixes."""
+    raw = find_repair_experience(query, limit=50)
+    if raw == "没有找到匹配的历史修复经验。":
+        return raw
+    experiences = json.loads(raw)
+    patterns: dict[str, dict[str, Any]] = {}
+    for item in experiences:
+        error = (item.get("error_summary") or "").strip()
+        target = (item.get("target") or "").strip()
+        key = error.casefold() or target.casefold() or item["fingerprint"]
+        pattern = patterns.setdefault(key, {
+            "pattern": error or "相似测试目标故障",
+            "occurrences": 0,
+            "latest_status": item.get("status", "unverified/open"),
+            "affected_targets": [],
+            "verified_solutions": [],
+            "lesson": "",
+        })
+        pattern["occurrences"] += int(item.get("occurrences", 0))
+        if target and target not in pattern["affected_targets"]:
+            pattern["affected_targets"].append(target)
+        if item.get("status") == "unverified/open":
+            pattern["latest_status"] = "unverified/open"
+        if item.get("verified_solution"):
+            pattern["verified_solutions"].append({
+                "fingerprint": item.get("fingerprint"),
+                **item["verified_solution"],
+            })
+        if not item.get("verified_solution"):
+            pattern["lesson"] = "该故障记录没有当前有效的已验证修复方案；先检查源码并复现，不得猜测或套用修复步骤。"
+        elif not pattern["lesson"]:
+            pattern["lesson"] = "历史方案仅在其原目标上通过过复测；应用前必须核对当前源码、适用条件并重新运行目标测试。"
+    result = sorted(patterns.values(), key=lambda x: x["occurrences"], reverse=True)
+    return json.dumps(result[:max(1, min(limit, 50))], ensure_ascii=False, indent=2)
