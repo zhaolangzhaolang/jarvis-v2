@@ -1,0 +1,41 @@
+import unittest
+from unittest.mock import Mock
+
+from jarvis_v2.capability_planner import CapabilityPlanner
+
+
+class CapabilityPlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = Mock()
+        self.registry.model_tool_specs.return_value = [
+            {"type": "function", "function": {"name": "read_file", "description": "读取文件"}},
+            {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
+            {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
+        ]
+        self.planner = CapabilityPlanner(self.registry)
+
+    def test_routes_only_tools_that_are_registered(self):
+        result = self.planner.plan("请检查代码并运行测试")
+        names = {tool["name"] for route in result["routes"] for tool in route["tools"]}
+        self.assertEqual(result["status"], "routed")
+        self.assertIn("run_tests", names)
+        self.assertIn("inspect_file", names)
+        self.assertNotIn("write_file", names)
+
+    def test_reports_known_capability_gap_without_inventing_tool(self):
+        result = self.planner.plan("请帮我发一封邮件并查看日历会议")
+        self.assertEqual(result["status"], "no_match")
+        self.assertEqual(set(result["capability_gaps"]), {"email", "calendar"})
+        self.assertEqual(result["routes"], [])
+
+    def test_unknown_goal_returns_no_match_and_prompt_explains_gap(self):
+        result = self.planner.plan("帮我设计一个全新的实体机器人动作")
+        self.assertEqual(result["status"], "no_match")
+        self.assertIn("未识别到明确的本地工具路线", self.planner.prompt_context(result))
+
+    def test_empty_goal_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.planner.plan("  ")
+
+
+if __ (1) {}
