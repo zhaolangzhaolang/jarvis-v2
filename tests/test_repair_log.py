@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history
 
 
 class RepairLogTests(unittest.TestCase):
@@ -49,6 +49,21 @@ class RepairLogTests(unittest.TestCase):
         self.assertEqual(event["event"], "tests_executed")
         self.assertEqual(event["status"], "failed")
         self.assertEqual(event["failed_test_ids"], ["test_app.AppTests.test_bad"])
+
+    def test_history_returns_newest_records_and_validates_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                for index in range(3):
+                    record_repair_tool_event(
+                        "inspect_file", {"path": f"src/file{index}.py"},
+                        f"文件：src/file{index}.py\\nSHA-256：{'d' * 64}\\n",
+                    )
+                history = read_repair_history(2)
+                self.assertIn("file1.py", history)
+                self.assertIn("file2.py", history)
+                self.assertNotIn("file0.py", history)
+                with self.assertRaises(ValueError):
+                    read_repair_history(0)
 
     def test_journal_appends_one_json_record_without_source_content(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
