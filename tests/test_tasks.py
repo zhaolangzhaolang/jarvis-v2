@@ -111,5 +111,14 @@ class TaskStoreTests(unittest.TestCase):
             self.store.create("目标", [])
 
 
+    def test_long_step_result_uses_real_newline_when_truncated(self):
+        task = self.store.create("截断报告", ["执行步骤"])
+        updated = self.store.record_step_result(task["id"], 1, "甲" * 4100)
+        result = updated["steps"][0]["last_result"]
+        self.assertTrue(result.endswith("\\n[结果已截断]"))
+        self.assertNotIn("\\\\n[结果已截断]", result)
+        self.assertLess(len(result), 4020)
+
+
 if __name__ == "__main__":
     unittest.main()
