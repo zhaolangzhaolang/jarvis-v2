@@ -1,22 +1,19 @@
-"""Focused tests for read-only workspace access."""
+"""Tests for bounded workspace access and explicit backed-up edits."""
 from __future__ import annotations
-
+import hashlib
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-
 from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file
-import hashlib
-
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / "src").mkdir()
-        (self.root / "src" / "sample.py").write_text("JARVIS workspace test\n", encoding="utf-8")
+        (self.root / "src" / "sample.py").write_text("JARVIS workspace test\\n", encoding="utf-8")
         self.env = patch.dict(os.environ, {"JARVIS_WORKSPACE": str(self.root)})
         self.env.start()
 
@@ -56,7 +53,6 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_workspace_overview_shows_project_entries(self) -> None:
         self.assertIn("src/", describe_workspace())
-
 
 if __name__ == "__main__":
     unittest.main()
