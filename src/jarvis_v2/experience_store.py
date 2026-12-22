@@ -98,7 +98,9 @@ class ExperienceStore:
                    if item.get("source_attempt_id") == attempt_id.strip()]
         count = 0
         for item in matches:
-            if item.get("revoked") or item.get("schema_version") != _SCHEMA_VERSION:
+            if (item.get("revoked") or item.get("owner_verified")
+                    or item.get("schema_version") != _SCHEMA_VERSION
+                    or item.get("outcome") != "reported"):
                 continue
             self._append({"event": "owner_verified", "experience_id": item["experience_id"],
                           "source_attempt_id": attempt_id.strip(), "owner_verified": True, "revoked": False})
