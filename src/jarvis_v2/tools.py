@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 import operator
 from datetime import datetime
-from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file
+from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file
 from .project_analysis import analyze_project
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
@@ -25,7 +25,7 @@ def _calculate_node(node):
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file}
+        self._tools = {"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file}
 
     @staticmethod
     def analyze_project(_: str = "") -> str:
@@ -47,6 +47,10 @@ class ToolRegistry:
     def write_file(path: str, content: str, expected_sha256: str) -> str:
         return write_workspace_file(path, content, expected_sha256)
 
+    @staticmethod
+    def inspect_file(path: str) -> str:
+        return inspect_workspace_file(path)
+
     def names(self) -> list[str]:
         return sorted(self._tools)
 
@@ -63,6 +67,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "workspace", "description": "查看当前项目工作区目录概览", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "read_file", "description": "只读查看工作区 UTF-8 文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文本文件", "parameters": {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "inspect_file", "description": "读取指定工作区文件并返回精确 SHA-256，修改文件前必须先调用", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "write_file", "description": "仅在主人明确要求时修改已存在的工作区 UTF-8 文件；先读取并提供原文件 SHA-256，执行前自动备份", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
         ]
 
@@ -88,6 +93,11 @@ class ToolRegistry:
             if not isinstance(value, str):
                 raise ValueError("search_files 参数 keyword 必须是文本")
             return self.call("search_files", value)
+        if name == "inspect_file":
+            value = arguments.get("path")
+            if not isinstance(value, str):
+                raise ValueError("inspect_file 参数 path 必须是文本")
+            return inspect_workspace_file(value)
         if name == "write_file":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
             if not all(isinstance(value, str) and value for value in (path, content, digest)):
