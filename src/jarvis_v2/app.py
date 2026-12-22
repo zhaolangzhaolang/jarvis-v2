@@ -1,6 +1,7 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
 import json
+import math
 import re
 import sqlite3
 from . import __version__
@@ -61,7 +62,13 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 summary["exit_code"] = exit_code
             duration = report.get("duration_seconds")
             if isinstance(duration, (int, float)) and not isinstance(duration, bool):
-                summary["duration_seconds"] = max(0, min(float(duration), 86400))
+                try:
+                    normalized_duration = float(duration)
+                except (OverflowError, TypeError, ValueError):
+                    normalized_duration = 86400.0
+                if not math.isfinite(normalized_duration) or normalized_duration < 0:
+                    normalized_duration = 86400.0
+                summary["duration_seconds"] = min(normalized_duration, 86400.0)
             return summary
     if tool_name == "inspect_file":
         path_match = re.search(r"^文件：([^\\r\\n]+)", raw, re.MULTILINE)
