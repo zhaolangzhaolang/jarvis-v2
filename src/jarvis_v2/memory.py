@@ -191,6 +191,23 @@ class Memory:
             for key, content, category, updated_at in rows
         ]
 
+    def find_fact_duplicates(self) -> list[list[dict[str, str]]]:
+        """Find exact duplicate fact contents, ignoring case and repeated whitespace."""
+        with self._connection() as db:
+            rows = db.execute(
+                "SELECT key, content, category, updated_at FROM facts ORDER BY key"
+            ).fetchall()
+        groups: dict[str, list[dict[str, str]]] = {}
+        for key, content, category, updated_at in rows:
+            normalized = " ".join(content.casefold().split())
+            groups.setdefault(normalized, []).append({
+                "key": key,
+                "content": content,
+                "category": category,
+                "updated_at": updated_at,
+            })
+        return [items for items in groups.values() if len(items) > 1]
+
     def fact_stats(self) -> dict[str, int]:
         """Return counts of current durable facts by category and archived versions."""
         categories = ("goal", "preference", "experience", "person", "other")
