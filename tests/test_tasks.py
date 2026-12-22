@@ -77,6 +77,31 @@ class TaskStoreTests(unittest.TestCase):
         self.assertTrue(step["completion_confirmed_at"])
         self.assertEqual(confirmed["status"], "completed")
 
+    def test_model_can_record_task_step_block_reason(self):
+        task = self.store.create("记录模型阻塞原因", ["等待主人提供文件"])
+        registry = ToolRegistry(task_store=self.store)
+
+        import json
+        updated = json.loads(registry.call_from_model("update_task_step", {
+            "task_id": task["id"], "step_index": 1, "status": "blocked",
+            "reason": "需要主人提供项目配置文件",
+        }))
+
+        step = updated["steps"][0]
+        self.assertEqual(step["status"], "blocked")
+        self.assertEqual(step["block_reason"], "需要主人提供项目配置文件")
+        self.assertEqual(step["status_history"][-1]["reason"], "需要主人提供项目配置文件")
+
+    def test_model_task_step_rejects_non_text_block_reason(self):
+        task = self.store.create("拒绝错误原因类型", ["等待处理"])
+        registry = ToolRegistry(task_store=self.store)
+
+        with self.assertRaisesRegex(ValueError, "reason 必须是文本"):
+            registry.call_from_model("update_task_step", {
+                "task_id": task["id"], "step_index": 1, "status": "blocked",
+                "reason": 123,
+            })
+
     def test_model_cannot_mark_task_step_completed_without_owner_review(self):
         task = self.store.create("主人核验完成", ["执行并检查"])
         registry = ToolRegistry(task_store=self.store)
