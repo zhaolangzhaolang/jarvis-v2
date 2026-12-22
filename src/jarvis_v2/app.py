@@ -1102,6 +1102,13 @@ def main() -> None:
                         print(f"      最近执行报告：{step['last_result']}")
                     if step.get("completion_evidence"):
                         print(f"      完成确认依据：{step['completion_evidence']}")
+                    for repair in step.get("owner_approved_repairs", []):
+                        print(
+                            f"      主人批准修复：{repair.get('approval_id')} [{repair.get('status')}] "
+                            f"{repair.get('path')}；测试 {repair.get('verification_target')} "
+                            f"[{repair.get('verification_status')}]；退出码 {repair.get('exit_code', 'unknown')}"
+                        )
+                        print("        此记录来自独立的 /approve-repair 执行；不替代步骤完成确认。")
                     if step.get("block_reason"):
                         print(f"      当前阻塞原因：{step['block_reason']}")
                     for attempt in step.get("execution_attempts", []):
