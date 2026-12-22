@@ -1,0 +1,42 @@
+"""Persistence tests for the SQLite conversation memory."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from jarvis_v2.memory import Memory
+
+
+class MemoryPersistenceTests(unittest.TestCase):
+    def test_messages_survive_reopening_the_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "nested" / "memory.sqlite3"
+            memory = Memory(str(database))
+            memory.add("user", "记住这个目标")
+            memory.add("assistant", "已经保存")
+
+            reopened = Memory(str(database))
+
+            self.assertEqual(
+                reopened.recent(),
+                [
+                    {"role": "user", "content": "记住这个目标"},
+                    {"role": "assistant", "content": "已经保存"},
+                ],
+            )
+
+    def test_recent_returns_only_the_newest_twenty_messages_in_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            for index in range(25):
+                memory.add("user", f"message-{index}")
+
+            recent = memory.recent()
+
+            self.assertEqual(len(recent), 20)
+            self.assertEqual(recent[0]["content"], "message-5")
+            self.assertEqual(recent[-1]["content"], "message-24")
+
+
+if __name__ == "__main__":
+    unittest.main()
