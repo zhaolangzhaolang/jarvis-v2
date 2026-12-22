@@ -202,5 +202,25 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(updated["steps"][0]["status"], "pending")
 
 
+    def test_block_reason_is_saved_in_history_and_cleared_when_unblocked(self):
+        task = self.store.create("记录阻塞原因", ["等待外部条件"])
+        blocked = self.store.update_step(
+            task["id"], 1, "blocked", reason="等待主人提供所需文件"
+        )
+        step = blocked["steps"][0]
+        self.assertEqual(step["block_reason"], "等待主人提供所需文件")
+        self.assertEqual(step["status_history"][-1]["reason"], "等待主人提供所需文件")
+
+        resumed = self.store.update_step(task["id"], 1, "in_progress")
+        self.assertNotIn("block_reason", resumed["steps"][0])
+        self.assertEqual(resumed["steps"][0]["status_history"][-1]["from"], "blocked")
+        self.assertEqual(resumed["steps"][0]["status_history"][-1]["to"], "in_progress")
+
+    def test_empty_status_change_reason_is_rejected(self):
+        task = self.store.create("拒绝空原因", ["步骤"])
+        with self.assertRaisesRegex(ValueError, "状态变更原因"):
+            self.store.update_step(task["id"], 1, "blocked", reason="  ")
+
+
 if __name__ == "__main__":
     unittest.main()
