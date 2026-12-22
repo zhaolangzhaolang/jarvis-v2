@@ -485,7 +485,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -516,12 +516,49 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力清单读取失败：{exc}")
             continue
+        if user_text.startswith("/capability-task "):
+            capability_id = user_text[len("/capability-task "):].strip()
+            try:
+                capability = capability_registry.get(capability_id)
+                proposal_id = capability.get("proposal_id")
+                if not proposal_id or Path(str(proposal_id)).name != proposal_id:
+                    raise ValueError("该能力尚未关联有效的成长提案")
+                proposal_path = evolution.proposals / f"{proposal_id}.md"
+                if not proposal_path.is_file():
+                    raise ValueError("成长提案文件不存在；未创建开发任务")
+                existing_id = capability.get("development_task_id")
+                if existing_id:
+                    try:
+                        existing_task = task_store.get(existing_id)
+                    except ValueError:
+                        existing_task = None
+                    if existing_task and existing_task.get("status") in {"pending", "in_progress", "blocked"}:
+                        print(f"JARVIS: 已存在该能力的开发任务 {existing_id}（{existing_task['status']}），不重复创建。")
+                        continue
+                proposal_text = proposal_path.read_text(encoding="utf-8")
+                goal_match = re.search(r"^## 目标\\s*\\n(.+)$", proposal_text, re.MULTILINE)
+                proposal_goal = goal_match.group(1).strip() if goal_match else capability.get("name", capability_id)
+                goal = f"开发能力：{capability.get('name', capability_id)}（提案 {proposal_id}）— {proposal_goal[:300]}"
+                steps = [
+                    "只读检查当前 Windows 优先架构、相关源码、现有工具接口与依赖，确认能力缺口仍然存在。",
+                    "制定最小实现方案，明确输入输出、错误处理、权限边界和可替换接口；记录验收标准。",
+                    "在主人批准具体代码变更后实现能力，并补充针对性测试；未经批准不得写入代码或接入外部服务。",
+                    "运行最小相关测试并记录结构化结果；单次测试超过 300 秒按异常处理，不得判定通过。",
+                    "汇总文件变更、测试证据、未解决风险和 Windows 使用方式，等待主人审阅与能力验收批准。",
+                ]
+                task = task_store.create(goal, steps)
+                capability_registry.link_development_task(capability_id, task["id"])
+                print(f"JARVIS: 已从成长提案创建开发任务 {task['id']}，共 {len(steps)} 步。")
+                print("JARVIS: 任务只保存计划，不会自动修改代码、执行外部操作或启用能力。使用 /task-show 查看，/task-work 逐步推进。")
+            except (ValueError, OSError, RuntimeError, TypeError) as exc:
+                print(f"创建能力开发任务失败：{exc}")
+            continue
         if user_text.startswith("/capability-show "):
             capability_id = user_text[len("/capability-show "):].strip()
             try:
                 item = capability_registry.get(capability_id)
                 print(f"JARVIS: 能力详情：{item['capability_id']} / {item['name']}")
-                for key in ("status", "version", "proposal_id", "proposal_history", "dependencies", "acceptance_checks", "verification_status", "verification", "last_verified_at", "owner_approved_at"):
+                for key in ("status", "version", "proposal_id", "proposal_history", "development_task_id", "development_task_history", "dependencies", "acceptance_checks", "verification_status", "verification", "last_verified_at", "owner_approved_at"):
                     print(f"  {key}: {item.get(key)}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力详情读取失败：{exc}")
