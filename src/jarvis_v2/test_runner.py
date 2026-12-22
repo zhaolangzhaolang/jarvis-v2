@@ -5,31 +5,84 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
 TEST_TIMEOUT_SECONDS = 5 * 60
 MAX_OUTPUT_CHARS = 20_000
+MAX_SOURCE_CONTEXT_CHARS = 8_000
 _TARGET_RE = re.compile(r"test_[A-Za-z0-9_]+\.py\Z")
 _FAILURE_RE = re.compile(r"^(?:FAIL|ERROR): (.+)$", re.MULTILINE)
 _FRAME_RE = re.compile(r'^  File "([^"]+)", line (\d+), in ([^\n]+)', re.MULTILINE)
 _PROGRESS_RE = re.compile(r"^(test_[A-Za-z0-9_]+(?: \([^\n]+\))? \.\.\.)$", re.MULTILINE)
 
 
-def diagnose_test_output(output: str, status: str) -> str:
-    """Extract actionable test names and source frames without guessing a root cause."""
+def _source_context(root: Path, frames: list[tuple[str, str, str]]) -> str:
+    """Read small, bounded excerpts only from traceback files inside the workspace."""
+    excerpts: list[str] = []
+    total = 0
+    seen: set[Path] = set()
+    for raw_path, raw_line, function in reversed(frames):
+        if len(excerpts) >= 5 or total >= MAX_SOURCE_CONTEXT_CHARS:
+            break
+        candidate = Path(raw_path)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        try:
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(root.resolve())
+            if resolved in seen or not resolved.is_file() or resolved.stat().st_size > 256_000:
+                continue
+            line_number = int(raw_line)
+            if line_number < 1:
+                continue
+            lines = resolved.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError, ValueError):
+            continue
+        seen.add(resolved)
+        start = max(1, line_number - 4)
+        end = min(len(lines), line_number + 4)
+        excerpt = "\n".join(
+            f"{index}: {lines[index - 1]}"
+            for index in range(start, end + 1)
+        )
+        block = f"{resolved.relative_to(root.resolve()).as_posix()}:{line_number} ({function})\n{excerpt}"
+        remaining = MAX_SOURCE_CONTEXT_CHARS - total
+        block = block[:remaining]
+        if block:
+            excerpts.append(block)
+            total += len(block)
+    return "\n\n".join(excerpts)
+
+
+def diagnose_test_output(output: str, status: str, root: Path | None = None) -> str:
+    """Extract failing tests, workspace traceback frames, and bounded source excerpts."""
     failures = list(dict.fromkeys(_FAILURE_RE.findall(output)))
-    frames = list(dict.fromkeys(
-        (path, line, function)
-        for path, line, function in _FRAME_RE.findall(output)
-        if "unittest" not in path.replace("\\", "/").lower()
-    ))
+    frames = list(dict.fromkeys(_FRAME_RE.findall(output)))
+    workspace_frames: list[tuple[str, str, str]] = []
+    if root is not None:
+        base = root.resolve()
+        for path, line, function in frames:
+            candidate = Path(path)
+            if not candidate.is_absolute():
+                candidate = base / candidate
+            try:
+                candidate.resolve(strict=True).relative_to(base)
+            except (OSError, ValueError):
+                continue
+            workspace_frames.append((path, line, function))
+
     hints = []
     if failures:
         hints.append("失败测试：" + "；".join(failures[:10]))
-    if frames:
-        hints.append("异常位置：" + "；".join(
-            f"{path}:{line} ({function})" for path, line, function in frames[-8:]
+    if workspace_frames:
+        hints.append("工作区异常位置：" + "；".join(
+            f"{path}:{line} ({function})" for path, line, function in workspace_frames[-8:]
         ))
+        if root is not None:
+            excerpts = _source_context(root, workspace_frames)
+            if excerpts:
+                hints.append("相关源码片段（只读，行号为实际文件行号）：\n" + excerpts)
     if status == "timeout":
         progress = _PROGRESS_RE.findall(output)
         if progress:
@@ -96,7 +149,7 @@ def run_workspace_tests(target: str = "all") -> str:
 
     output = output[-MAX_OUTPUT_CHARS:] if output else "（测试进程没有输出）"
     exit_text = "无（超时终止）" if exit_code is None else str(exit_code)
-    diagnosis = diagnose_test_output(output, status)
+    diagnosis = diagnose_test_output(output, status, root)
     return (
         f"测试状态：{status}\n"
         f"目标：{target}\n"
