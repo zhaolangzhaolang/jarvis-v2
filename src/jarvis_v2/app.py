@@ -18,6 +18,7 @@ from .agent import AgentOrchestrator
 from .capability_planner import CapabilityPlanner
 from .dynamic_planner import DynamicExecutionPlanner
 from .capability_growth import CapabilityGrowthEngine
+from .experience_store import ExperienceStore
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -310,6 +311,9 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
     capability_context = step.get("capability_plan_context")
     if capability_context:
         prompt += "\n\n" + capability_context
+    experience_context = step.get("experience_context")
+    if experience_context:
+        prompt += "\n\n" + experience_context
     recovery = format_task_step_context(step)
     if recovery:
         prompt += "\n\n此前执行记录（仅作恢复线索，不能视为当前完成证据）：\n"
@@ -418,7 +422,8 @@ def main() -> None:
         return
     task_store = TaskStore()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
-    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution))
+    experience_store = ExperienceStore()
+    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution), experience_store=experience_store)
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
@@ -448,7 +453,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-revoke <经验ID>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -882,6 +887,8 @@ def main() -> None:
                     if proposal:
                         print(f"JARVIS: 已生成能力成长提案：{proposal['path']}。")
                         print("JARVIS: 提案仅供主人审阅，不会自动安装能力或连接外部服务。")
+                    if outcome.get("experience_id"):
+                        print(f"JARVIS: 已保存执行经验 {outcome['experience_id']}（当前为 unverified，主人确认任务步骤后才升级）。")
                     print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress。动态规划不会自动确认目标完成或执行下一步，仍需主人复核并使用 /task-confirm。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
@@ -910,7 +917,13 @@ def main() -> None:
                 print("用法：/task-confirm <任务ID> <步骤编号> | <完成证据>")
                 continue
             try:
+                before = task_store.get(identifiers[0])
+                confirmed_step = next(item for item in before["steps"] if item["index"] == int(identifiers[1]))
+                latest_attempt = confirmed_step.get("execution_attempts", [])[-1] if confirmed_step.get("execution_attempts") else None
                 task = task_store.confirm_step(identifiers[0], int(identifiers[1]), parts[1].strip())
+                verified_count = experience_store.confirm_attempt(latest_attempt["id"]) if latest_attempt else 0
+                if verified_count:
+                    print(f"JARVIS: 已将 {verified_count} 条对应执行经验升级为主人确认的 verified。")
                 next_step = task_store.resume(task["id"])["next_step"]
                 print(f"JARVIS: 已记录第 {identifiers[1]} 步的完成证据，任务当前状态：{task['status']}。")
                 if next_step is None:
@@ -938,6 +951,28 @@ def main() -> None:
                     print(f"JARVIS: 阻塞原因已保存：{reason}")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务状态更新失败：{exc}")
+            continue
+        if user_text == "/experiences" or user_text.startswith("/experiences "):
+            query = user_text[len("/experiences"):].strip()
+            try:
+                items = experience_store.list_recent(30) if not query else experience_store.search(query, 20)
+                print("JARVIS: 历史任务经验（verified 可参考；unverified/stale 需重新核验）：")
+                if not items:
+                    print("  暂无匹配经验。")
+                for item in items:
+                    print(f"  {item['experience_id']} [{item['status']}] {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}")
+            except (ValueError, OSError) as exc:
+                print(f"经验读取失败：{exc}")
+            continue
+        if user_text.startswith("/experience-revoke "):
+            identity = user_text[len("/experience-revoke "):].strip()
+            try:
+                if experience_store.revoke(identity):
+                    print("JARVIS: 已撤销该条经验的可用资格。")
+                else:
+                    print("JARVIS: 没有找到该经验 ID。")
+            except (ValueError, OSError) as exc:
+                print(f"经验撤销失败：{exc}")
             continue
         if user_text.startswith("/experience-feedback "):
             parts = user_text[len("/experience-feedback "):].split(maxsplit=3)
