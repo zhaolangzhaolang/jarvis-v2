@@ -99,6 +99,42 @@ class KnowledgeReasonerTests(unittest.TestCase):
         self.assertIn("当次任务", item["confidence_basis"])
         self.assertNotIn("当前事实", item["confidence_basis"])
 
+    def test_revoked_experiences_are_excluded_from_reasoning_and_conflicts(self):
+        common = {
+            "task_id": "task-1", "goal": "Windows deployment",
+            "step": "Install package", "verification_status": "needs_review",
+        }
+        revoked = self.experiences.record_attempt(
+            attempt_id="attempt-revoked", outcome="failed", **common
+        )
+        active = self.experiences.record_attempt(
+            attempt_id="attempt-active", outcome="reported", **common
+        )
+        self.assertTrue(self.experiences.revoke(revoked))
+        result = self.reasoner.analyze("Windows")
+        ids = {item["experience_id"] for item in result["experiences"]}
+        self.assertEqual(ids, {active})
+        self.assertEqual(result["revoked_experiences_excluded"], 1)
+        self.assertEqual(result["experience_conflicts"], [])
+        self.assertNotIn(revoked, self.reasoner.prompt_context("Windows"))
+
+    def test_stale_experience_is_labeled_as_historical_not_current_evidence(self):
+        identity = self.experiences.record_attempt(
+            task_id="task-1", attempt_id="attempt-old", goal="Windows deployment",
+            step="Install package", outcome="reported", verification_status="needs_review",
+        )
+        events = self.experiences._events()
+        recorded = next(item for item in events if item.get("experience_id") == identity)
+        recorded["created_at"] = "2020-01-01T00:00:00+00:00"
+        with self.experiences.path.open("w", encoding="utf-8") as handle:
+            import json
+            handle.write(json.dumps(recorded) + "\\n")
+        result = self.reasoner.analyze("Windows")
+        item = next(item for item in result["experiences"] if item["experience_id"] == identity)
+        self.assertEqual(item["status"], "stale")
+        self.assertEqual(item["evidence_class"], "historical_outcome_stale")
+        self.assertIn("已过时", item["confidence_basis"])
+
     def test_invalid_query_and_limit_are_rejected(self):
         for query, limit in (("", 5), ("Windows", 0), ("Windows", True)):
             with self.assertRaises(ValueError):
