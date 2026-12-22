@@ -373,6 +373,87 @@ class Memory:
             for fact_key, content, category, updated_at, archived_at in rows
         ]
 
+    def fact_timeline(self, key: str, limit: int = 100) -> list[dict[str, object]]:
+        """Combine durable fact versions, approvals, owner reviews, and lifecycle events."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("limit must be an integer between 1 and 200")
+        normalized_key = key.strip()
+        events: list[dict[str, object]] = []
+        current = self.get_fact(normalized_key)
+        if current is not None:
+            events.append({
+                "event": "current_fact",
+                "occurred_at": current.get("updated_at", ""),
+                "content": current.get("content", ""),
+                "category": current.get("category", ""),
+                "note": "当前有效版本",
+            })
+        with self._connection() as db:
+            history = db.execute(
+                """SELECT content, category, updated_at, archived_at FROM fact_history
+                   WHERE key = ? ORDER BY id DESC LIMIT ?""",
+                (normalized_key, limit),
+            ).fetchall()
+            approvals = db.execute(
+                """SELECT approval_id, operation, content, category, outcome, reviewed_at
+                   FROM fact_approval_history WHERE key = ?
+                   ORDER BY id DESC LIMIT ?""",
+                (normalized_key, limit),
+            ).fetchall()
+            lifecycle = db.execute(
+                """SELECT action, reason, occurred_at FROM fact_lifecycle_history
+                   WHERE key = ? ORDER BY id DESC LIMIT ?""",
+                (normalized_key, limit),
+            ).fetchall()
+            freshness = db.execute(
+                """SELECT status, note, reviewed_at FROM fact_freshness_reviews
+                   WHERE key = ?""",
+                (normalized_key,),
+            ).fetchone()
+            decisions = db.execute(
+                """SELECT d.candidate_id, d.status, d.note, d.reviewed_at, c.facts_json
+                   FROM fact_review_decisions d
+                   JOIN fact_review_candidates c ON c.candidate_id = d.candidate_id
+                   ORDER BY d.reviewed_at DESC LIMIT ?""",
+                (limit * 5,),
+            ).fetchall()
+        for content, category, updated_at, archived_at in history:
+            events.append({
+                "event": "archived_version", "occurred_at": archived_at,
+                "content": content, "category": category,
+                "note": f"原更新时间={updated_at}",
+            })
+        for approval_id, operation, content, category, outcome, reviewed_at in approvals:
+            events.append({
+                "event": "owner_approval", "occurred_at": reviewed_at,
+                "content": content, "category": category,
+                "note": f"{operation}/{outcome}；审批ID={approval_id}",
+            })
+        for action, reason, occurred_at in lifecycle:
+            events.append({
+                "event": f"fact_{action}", "occurred_at": occurred_at,
+                "note": reason,
+            })
+        if freshness is not None:
+            events.append({
+                "event": "freshness_review", "occurred_at": freshness[2],
+                "note": f"{freshness[0]}；{freshness[1]}",
+            })
+        for candidate_id, status, note, reviewed_at, facts_json in decisions:
+            try:
+                snapshot = json.loads(facts_json)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if any(item.get("key") == normalized_key for item in snapshot if isinstance(item, dict)):
+                events.append({
+                    "event": "conflict_review", "occurred_at": reviewed_at,
+                    "note": f"{status}；候选ID={candidate_id}；{note}",
+                })
+        events.sort(key=lambda item: str(item.get("occurred_at", "")), reverse=True)
+        return events[:limit]
+
     def review_fact_freshness(
         self, key: str, status: str, note: str = ""
     ) -> dict[str, str]:
