@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from jarvis_v2.tasks import TaskStore
-from jarvis_v2.app import prepare_task_step
+from jarvis_v2.app import format_task_step_context, prepare_task_step
 from jarvis_v2.tools import ToolRegistry
 
 
@@ -112,6 +112,22 @@ class TaskStoreTests(unittest.TestCase):
             })
 
         self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
+
+    def test_task_recovery_context_includes_block_reason_and_recent_report(self):
+        details = format_task_step_context({
+            "block_reason": "等待主人提供配置文件",
+            "last_result": "已检查目录，尚未找到配置文件",
+            "result_updated_at": "2026-12-22T08:00:00+00:00",
+        })
+
+        self.assertEqual(len(details), 2)
+        self.assertIn("当前阻塞原因：等待主人提供配置文件", details[0])
+        self.assertIn("最近执行报告", details[1])
+        self.assertIn("已检查目录，尚未找到配置文件", details[1])
+        self.assertIn("2026-12-22T08:00:00+00:00", details[1])
+
+    def test_task_recovery_context_omits_missing_optional_details(self):
+        self.assertEqual(format_task_step_context({"status": "pending"}), [])
 
     def test_prepare_task_step_marks_only_next_pending_step_in_progress(self):
         task = self.store.create("继续任务", ["已完成步骤", "当前步骤", "后续步骤"])
