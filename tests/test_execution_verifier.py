@@ -125,5 +125,72 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertFalse(result["goal_completed"])
 
 
+    def test_boolean_exit_code_and_wrong_tool_name_are_rejected(self):
+        base = {
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "run_tests",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "test_report",
+                        "result_status": "passed",
+                        "target": "all",
+                        "exit_code": False,
+                        "duration_seconds": 1.0,
+                    },
+                }],
+            }],
+        }
+        self.assertEqual(verify_execution_evidence(base)["status"], "needs_review")
+        base["execution_attempts"][0]["tool_events"][0]["result_evidence"]["exit_code"] = 0
+        base["execution_attempts"][0]["tool_events"][0]["tool_name"] = "unrelated_tool"
+        self.assertEqual(verify_execution_evidence(base)["status"], "needs_review")
+
+    def test_empty_test_target_is_not_accepted(self):
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "run_tests",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "test_report",
+                        "result_status": "passed",
+                        "target": "",
+                        "exit_code": 0,
+                        "duration_seconds": 1.0,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+
+    def test_file_evidence_must_come_from_expected_tools(self):
+        result = verify_execution_evidence({
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [
+                    {
+                        "tool_name": "untrusted",
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_write", "path": "src/app.py",
+                            "before_sha256": "a" * 64, "after_sha256": "b" * 64,
+                        },
+                    },
+                    {
+                        "tool_name": "inspect_file",
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_inspection", "path": "src/app.py",
+                            "sha256": "b" * 64,
+                        },
+                    },
+                ],
+            }],
+        })
+        self.assertEqual(result["status"], "needs_review")
+
 if __name__ == "__main__":
     unittest.main()
