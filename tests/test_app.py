@@ -524,15 +524,17 @@ class TestTaskShowEvidenceStatus(unittest.TestCase):
                 "execution_attempts": [],
             }],
         }
-        with patch.object(app, "Brain") as brain_cls, \\
-             patch.object(app, "Memory"), \\
-             patch.object(app, "TaskStore", return_value=task_store), \\
-             patch.object(app, "ToolRegistry"), \\
-             patch.object(app, "Evolution"), \\
-             patch("builtins.input", side_effect=[
-                 "/task-show task123", EOFError,
-             ]), \\
-             redirect_stdout(output):
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=[
+                "/task-show task123", EOFError,
+            ]),
+            redirect_stdout(output),
+        ):
             brain = brain_cls.return_value
             brain.status.return_value = "本地演示模式"
             brain.is_configured = False
