@@ -61,6 +61,14 @@ def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[
                     f"{task.get('status', 'unknown').upper()}  {task.get('goal', '未命名任务')[:54]}\n"
                     f"      STEPS {completed}/{len(steps)}"
                 )
+                next_step = next((step for step in steps if step.get("status") != "completed"), None)
+                if next_step:
+                    task_lines.append(
+                        f"      NEXT: {str(next_step.get('description', '待确定'))[:64]}"
+                    )
+                    latest_result = next_step.get("last_result")
+                    if latest_result:
+                        task_lines.append(f"      REPORT: {str(latest_result).splitlines()[0][:64]}")
                 blocked = next((step for step in steps if step.get("status") == "blocked"), None)
                 if blocked:
                     reason = blocked.get("block_reason") or "等待处理"
@@ -180,8 +188,12 @@ class JarvisDesktop:
         dashboard.pack(fill="x", pady=(0, 10))
         task_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
         task_card.pack(side="left", fill="both", expand=True, padx=(0, 6))
-        ttk.Label(task_card, text="ACTIVE TASKS  /  PERSISTENT", font=("Consolas", 9, "bold"),
-                  style="Jarvis.TLabel").pack(anchor="w")
+        task_heading = ttk.Frame(task_card, style="Jarvis.TFrame")
+        task_heading.pack(fill="x")
+        ttk.Label(task_heading, text="RECENT TASKS  /  PERSISTENT", font=("Consolas", 9, "bold"),
+                  style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(task_heading, text="刷新", style="Jarvis.TButton",
+                   command=self._refresh_dashboard).pack(side="right")
         self.tasks_value = ttk.Label(task_card, text="读取任务…", style="Jarvis.TLabel",
                                      justify="left", wraplength=460)
         self.tasks_value.pack(anchor="w", fill="x", pady=(5, 0))
