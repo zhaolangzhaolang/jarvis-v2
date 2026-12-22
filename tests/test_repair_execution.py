@@ -59,7 +59,7 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual((self.root / "sample.py").read_text(encoding="utf-8"), "value = 1\n")
 
     def test_approval_executes_once_backs_up_and_records_passing_test(self) -> None:
-        approval_id, _ = self._prepare()
+        approval_id, original_digest = self._prepare()
         with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("passed", 0)) as run_tests:
             result = json.loads(repair_execution.execute_approved_repair(approval_id))
         self.assertEqual(result["status"], "verified")
