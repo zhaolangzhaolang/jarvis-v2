@@ -125,7 +125,7 @@ def build_test_failure_report(output: str, status: str, target: str,
     markers = _TEST_MARKER_RE.findall(output)
     progress = [marker for marker, _result in markers]
     exception_lines = re.findall(
-        r"^(?:[A-Za-z_][\\w.]*?(?:Error|Exception)|AssertionError)(?::.*)?$",
+        r"^(?:[A-Za-z_][\w.]*?(?:Error|Exception)|AssertionError)(?::.*)?$",
         output, re.MULTILINE,
     )
     error_summary = exception_lines[-1] if exception_lines else (
