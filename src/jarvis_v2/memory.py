@@ -42,6 +42,12 @@ class Memory:
             db.execute("INSERT INTO messages(role, content) VALUES (?, ?)", (role, content))
 
     def recent(self, limit: int = 20) -> list[dict[str, str]]:
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            raise ValueError("limit must be an integer between 0 and 100")
+        if not 0 <= limit <= 100:
+            raise ValueError("limit must be an integer between 0 and 100")
+        if limit == 0:
+            return []
         with self._connection() as db:
             rows = db.execute(
                 "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
