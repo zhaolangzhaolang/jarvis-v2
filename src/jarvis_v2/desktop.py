@@ -278,6 +278,20 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
             elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
                 decision = "OWNER ACTION"
                 recommendation = f"步骤 {index}「{description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
+            elif (
+                task.get("status") == "pending" and status == "pending" and not attempts
+                and all(item.get("status", "pending") == "pending"
+                        and not item.get("execution_attempts") for item in steps)
+            ):
+                decision = "PLAN REVIEW"
+                dependencies = step.get("depends_on", [])
+                dependency_text = ("；步骤依赖：" + "、".join(str(dep) for dep in dependencies)
+                                   if dependencies else "；当前没有前置步骤依赖")
+                recommendation = (
+                    f"计划「{goal}」尚未开始，建议主人先在 Windows HUD 的"
+                    f"「审阅 / 修改计划」中检查目标、优先级和步骤{dependency_text}；"
+                    "审阅或恢复历史版本都不会自动执行。"
+                )
             else:
                 dependencies = step.get("depends_on", [])
                 unfinished = [dep for dep in dependencies
@@ -298,7 +312,7 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
             break
         lines.append(f"DECISION  {decision}")
         lines.append(f"NEXT ACTION  {recommendation}")
-        action_rank = {"OWNER ACTION": 0, "READY TO RUN": 1, "WAITING": 2, "DONE": 3}
+        action_rank = {"OWNER ACTION": 0, "READY TO RUN": 1, "WAITING": 2, "PLAN REVIEW": 2, "DONE": 3}
         recommendations.append((
             action_rank.get(decision, 4), priority_rank.get(priority, 2),
             str(task.get("created_at", "")), goal, task_id, decision, recommendation,
@@ -482,6 +496,31 @@ def task_plan_summary(task: dict) -> str:
         lines.append(f"{index}. {step.get('description', '未命名步骤')}{suffix}")
     lines.extend(["", "EXISTING PLAN REUSED" if task.get("_reused") else "PLAN SAVED / NOT EXECUTED", "主人审阅后再通过任务控制入口推进。"])
     return chr(10).join(lines)
+
+def plan_revision_comparison_snapshot(comparison: dict) -> str:
+    """Render a bounded, read-only owner-facing plan revision diff."""
+    previous = comparison.get("previous", {})
+    current = comparison.get("current", {})
+    lines = ["JARVIS / PLAN REVISION COMPARISON",
+             f"REVISION  {comparison.get('revision_id', 'unknown')}",
+             f"PREVIOUS GOAL  {previous.get('goal', '')}",
+             f"CURRENT GOAL  {current.get('goal', '')}",
+             f"PREVIOUS PRIORITY  {previous.get('priority', 'normal')}",
+             f"CURRENT PRIORITY  {current.get('priority', 'normal')}", "", "DIFFERENCES"]
+    differences = comparison.get("differences", [])
+    if not differences:
+        lines.append("两个版本内容一致。")
+    for item in differences:
+        if item.get("field") == "step":
+            lines.extend([f"STEP {item.get('index', '?')}",
+                          f"  PREVIOUS  {item.get('previous') or '（无）'}",
+                          f"  CURRENT   {item.get('current') or '（无）'}"])
+        else:
+            lines.append(f"{str(item.get('field', 'field')).upper()}  "
+                         f"{item.get('previous')!r}  ->  {item.get('current')!r}")
+    lines.extend(["", "只读对比；恢复历史版本需要主人明确确认，且不会执行计划。"])
+    return "\\n".join(lines)[:12000]
+
 
 def pending_plan_review_snapshot(task_store: Any, limit: int = 100) -> list[dict]:
     """Return untouched pending plans eligible for owner review and editing."""
@@ -795,19 +834,82 @@ class JarvisDesktop:
                 messagebox.showinfo("JARVIS", "请先选择一个计划。", parent=window)
                 return
             task = current[selection[0]]
-            lines = [f"PLAN REVISION HISTORY  /  {task.get('goal', '')}"]
-            history = task.get("plan_revision_history", [])
+            history = list(reversed(task.get("plan_revision_history", [])))
             if not history:
-                lines.append("暂无历史版本。")
-            for revision in reversed(history):
-                lines.extend(["", f"REVISION {revision.get('revision_id', 'unknown')}  {revision.get('at', '')}",
-                              f"GOAL  {revision.get('goal', '')}",
-                              f"PRIORITY  {revision.get('priority', 'normal')}"])
-                for step in revision.get("steps", []):
-                    deps = step.get("depends_on", [])
-                    suffix = f"  /  DEPENDS ON {', '.join(str(x) for x in deps)}" if deps else ""
-                    lines.append(f"{step.get('index', '?')}. {step.get('description', '')}{suffix}")
-            self._show_detail_window("JARVIS / PLAN REVISION HISTORY", "\n".join(lines))
+                messagebox.showinfo("JARVIS", "该计划暂无历史版本。", parent=window)
+                return
+            history_window = self._tk.Toplevel(window)
+            history_window.title("JARVIS / REVISION ARCHIVE")
+            history_window.geometry("820x620")
+            history_window.configure(bg="#07111f")
+            panel = ttk.Frame(history_window, style="Jarvis.TFrame", padding=12)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(panel, text="REVISION ARCHIVE  /  COMPARE & RESTORE",
+                      style="Jarvis.TLabel", font=("Consolas", 10, "bold")).pack(anchor="w")
+            ttk.Label(panel, text="选择历史版本查看差异；恢复前会再次确认。",
+                      style="Jarvis.TLabel").pack(anchor="w", pady=(4, 8))
+            revision_list = self._tk.Listbox(panel, height=7, bg="#081827", fg="#d8f3ff",
+                                             selectbackground="#075985", relief="flat")
+            revision_list.pack(fill="x")
+            for revision in history:
+                revision_list.insert("end", f"{revision.get('revision_id', '?')}  |  "
+                                     f"{revision.get('at', '')}  |  {revision.get('goal', '')}")
+            diff_view = self._tk.Text(panel, wrap="word", bg="#081827", fg="#d8f3ff",
+                                      relief="flat", padx=10, pady=10)
+            diff_view.pack(fill="both", expand=True, pady=(8, 10))
+            selected_revision: list[dict | None] = [None]
+
+            def render_comparison(_event: Any = None) -> None:
+                chosen = revision_list.curselection()
+                if not chosen:
+                    return
+                revision = history[chosen[0]]
+                selected_revision[0] = revision
+                try:
+                    comparison = self.tools.task_store.compare_plan_revision(
+                        task["id"], revision.get("revision_id", ""),
+                    )
+                    content = plan_revision_comparison_snapshot(comparison)
+                except (ValueError, OSError) as exc:
+                    content = f"版本对比失败：{exc}"
+                diff_view.configure(state="normal")
+                diff_view.delete("1.0", "end")
+                diff_view.insert("1.0", content)
+                diff_view.configure(state="disabled")
+
+            def restore_selected() -> None:
+                revision = selected_revision[0]
+                if revision is None:
+                    messagebox.showinfo("JARVIS", "请先选择一个历史版本。", parent=history_window)
+                    return
+                if not messagebox.askyesno(
+                    "确认恢复历史版本",
+                    "确认将所选历史版本恢复为当前计划？当前版本会先归档。\\n\\n"
+                    "仅允许尚未开始的计划；恢复不会执行任何步骤。",
+                    parent=history_window,
+                ):
+                    return
+                try:
+                    restored = self.tools.task_store.restore_plan_revision(
+                        task["id"], revision.get("revision_id", ""),
+                    )
+                except (ValueError, OSError) as exc:
+                    messagebox.showerror("JARVIS", f"历史版本恢复失败：{exc}", parent=history_window)
+                    refresh(task["id"])
+                    return
+                history_window.destroy()
+                self._refresh_dashboard()
+                refresh(restored["id"])
+                messagebox.showinfo("JARVIS", "历史版本已恢复；当前计划仍未执行。", parent=window)
+
+            revision_list.bind("<<ListboxSelect>>", render_comparison)
+            controls = ttk.Frame(panel, style="Jarvis.TFrame")
+            controls.pack(fill="x")
+            ttk.Button(controls, text="重新对比", command=render_comparison).pack(side="left")
+            ttk.Button(controls, text="确认恢复所选版本", style="Jarvis.TButton",
+                       command=restore_selected).pack(side="right")
+            revision_list.selection_set(0)
+            render_comparison()
 
         def save_revision() -> None:
             selection = listing.curselection()

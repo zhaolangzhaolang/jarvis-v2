@@ -185,7 +185,7 @@ class TestDesktopTaskSchedulerSnapshot(unittest.TestCase):
         self.assertIn("禁止自动重跑", rendered)
         self.assertIn("等待主人提供文件", rendered)
         self.assertIn("/task-work", rendered)
-        self.assertIn("先将其设为 in_progress", rendered)
+        self.assertIn("PLAN REVIEW", rendered)
         self.assertIn("不自动执行工具", rendered)
         task_store.list_tasks.assert_called_once_with(limit=20)
 
@@ -413,6 +413,43 @@ class TestDesktopPendingPlanReview(unittest.TestCase):
     def test_review_rejects_invalid_limit(self):
         with self.assertRaises(ValueError):
             desktop.pending_plan_review_snapshot(Mock(), limit=0)
+
+
+class TestDesktopPlanRevisionComparison(unittest.TestCase):
+    def test_comparison_snapshot_explains_goal_priority_and_dependency_changes(self):
+        rendered = desktop.plan_revision_comparison_snapshot({
+            "revision_id": "rev-1",
+            "previous": {"goal": "旧目标", "priority": "normal"},
+            "current": {"goal": "新目标", "priority": "high"},
+            "differences": [
+                {"field": "goal", "previous": "旧目标", "current": "新目标"},
+                {"field": "priority", "previous": "normal", "current": "high"},
+                {"field": "step", "index": 2,
+                 "previous": {"description": "旧步骤", "depends_on": [1]},
+                 "current": {"description": "新步骤", "depends_on": [1, 3]}},
+            ],
+        })
+        self.assertIn("旧目标", rendered)
+        self.assertIn("high", rendered)
+        self.assertIn("STEP 2", rendered)
+        self.assertIn("depends_on", rendered)
+        self.assertIn("不会执行计划", rendered)
+
+    def test_global_recommendation_includes_plan_review_without_beating_ready_work(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {"id": "plan", "goal": "审阅新计划", "status": "pending", "priority": "urgent",
+             "created_at": "2026-12-22T09:00:00+00:00",
+             "steps": [{"index": 1, "description": "先审阅", "status": "pending"}]},
+            {"id": "ready", "goal": "可继续执行", "status": "in_progress", "priority": "normal",
+             "created_at": "2026-12-22T10:00:00+00:00",
+             "steps": [{"index": 1, "description": "执行", "status": "in_progress"}]},
+        ]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("DECISION  PLAN REVIEW", rendered)
+        recommendation = rendered.split("GLOBAL RECOMMENDATION", 1)[1]
+        self.assertIn("可继续执行", recommendation)
+        self.assertIn("READY TO RUN", recommendation)
 
 
 class TestDesktopTaskPlanSummary(unittest.TestCase):
