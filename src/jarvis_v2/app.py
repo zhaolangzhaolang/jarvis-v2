@@ -6,7 +6,7 @@ from .brain import Brain
 from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
-from .repair_log import read_repair_history, find_repair_experience, find_repair_patterns
+from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair
 
@@ -91,7 +91,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /experience 关键词  /knowledge 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -100,6 +100,14 @@ def main() -> None:
             continue
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
+            continue
+        if user_text == "/recovery" or user_text.startswith("/recovery "):
+            raw_limit = user_text[10:].strip() if user_text.startswith("/recovery ") else "10"
+            try:
+                print("JARVIS: 从持久化日志恢复未完成的问题和最近修复结果（只读）：")
+                print(read_repair_recovery(int(raw_limit)))
+            except (ValueError, OSError) as exc:
+                print(f"修复任务恢复失败：{exc}")
             continue
         if user_text == "/repairs" or user_text.startswith("/repairs "):
             raw_limit = user_text[8:].strip() if user_text.startswith("/repairs ") else "20"
