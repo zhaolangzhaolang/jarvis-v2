@@ -90,7 +90,7 @@ def main() -> None:
         if user_text == "/tools":
             print("当前可用工具：" + ", ".join(tools.names()))
             continue
-        if user_text == "/test" or user_text.startswith("/test "):\n            target = user_text[6:].strip() if user_text.startswith("/test ") else "all"\n            try:\n                print("JARVIS:", tools.call("run_tests", target))\n            except Exception as exc:\n                print(f"测试执行失败：{exc}")\n            continue\n        if user_text == "/analyze":
+        if user_text == "/test" or user_text.startswith("/test "):\n            target = user_text[6:].strip() if user_text.startswith("/test ") else "all"\n            try:\n                print("JARVIS:", tools.call("run_tests", target))\n            except Exception as exc:\n                print(f"测试执行失败：{exc}")\n            continue\n        if user_text == "/test" or user_text.startswith("/test "):\n            target = user_text[6:].strip() if user_text.startswith("/test ") else "all"\n            try:\n                print("JARVIS:", tools.call("run_tests", target))\n            except Exception as exc:\n                print(f"测试执行失败：{exc}")\n            continue\n        if user_text == "/analyze":
             try:
                 print("JARVIS:", tools.call("analyze_project"))
             except Exception as exc:
