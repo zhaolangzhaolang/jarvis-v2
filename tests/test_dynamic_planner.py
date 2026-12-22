@@ -52,6 +52,20 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
         self.assertEqual(result["knowledge_advisory"]["fact_conflict_count"], 1)
         self.assertEqual(result["knowledge_advisory"]["experience_conflict_count"], 1)
 
+    def test_stale_and_unverified_experiences_raise_advisory_without_changing_decision(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "needs_review", "ready_for_owner_review": False, "issues": ["缺少证据"]},
+            None,
+            {"fact_conflicts": [], "experience_conflicts": [], "experiences": [
+                {"status": "stale"}, {"status": "unverified"}, {"status": "verified"},
+            ]},
+        )
+        self.assertEqual(result["decision"], "gather_evidence")
+        self.assertFalse(result["may_advance"])
+        self.assertEqual(result["knowledge_advisory"]["stale_experience_count"], 1)
+        self.assertEqual(result["knowledge_advisory"]["unverified_experience_count"], 1)
+
     def test_capability_gap_is_reported_without_retry(self):
         result = self.planner.review(
             self.task, self.step,
