@@ -506,6 +506,37 @@ class TestUpgradePlanMemoryContext(unittest.TestCase):
         self.assertEqual(result, "saved-plan")
         self.assertEqual(evolution.analysis, "static analysis")
 
+
+class TestTaskEvidenceRequirementCommand(unittest.TestCase):
+    def test_task_require_command_persists_selected_evidence_types(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        task_store.set_step_requirements.return_value = {
+            "steps": [{
+                "index": 1,
+                "required_evidence": ["test_report", "file_write"],
+            }],
+        }
+        with patch.object(app, "Brain") as brain_cls, \
+             patch.object(app, "Memory"), \
+             patch.object(app, "TaskStore", return_value=task_store), \
+             patch.object(app, "ToolRegistry"), \
+             patch.object(app, "Evolution"), \
+             patch("builtins.input", side_effect=[
+                 "/task-require task123 1 | test_report,file_write", EOFError,
+             ]), \
+             redirect_stdout(output):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+
+        task_store.set_step_requirements.assert_called_once_with(
+            "task123", 1, ["test_report", "file_write"],
+        )
+        self.assertIn("已为第 1 步设置必需证据", output.getvalue())
+
 if __name__ == "__main__":
     unittest.main()
 
