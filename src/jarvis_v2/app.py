@@ -77,7 +77,13 @@ def create_upgrade_plan(brain: Brain, tools: ToolRegistry, evolution: Evolution,
     return evolution.plan(goal, analysis, plan_text)
 
 def main() -> None:
-    brain, memory, tools, evolution = Brain(), Memory(), ToolRegistry(), Evolution()
+    try:
+        brain = Brain()
+    except ValueError as exc:
+        print(f"JARVIS 配置错误：{exc}")
+        print("请检查 JARVIS_MODEL_TIMEOUT 等环境变量后重新启动。")
+        return
+    memory, tools, evolution = Memory(), ToolRegistry(), Evolution()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
     print(f"运行模式：{brain.status()}")
     if not brain.is_configured:
