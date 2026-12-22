@@ -63,16 +63,21 @@ class DynamicExecutionPlanner:
             fact_conflicts = knowledge_analysis.get("fact_conflicts", [])
             experience_conflicts = knowledge_analysis.get("experience_conflicts", [])
             experiences = knowledge_analysis.get("experiences", [])
+            facts = knowledge_analysis.get("facts", [])
             stale_count = sum(1 for item in experiences if item.get("status") == "stale")
             unverified_count = sum(1 for item in experiences if item.get("status") == "unverified")
-            if fact_conflicts or experience_conflicts or stale_count or unverified_count:
+            aged_fact_count = sum(
+                1 for item in facts if item.get("freshness") == "aged_over_180_days"
+            )
+            if fact_conflicts or experience_conflicts or stale_count or unverified_count or aged_fact_count:
                 knowledge_advisory = {
                     "status": "review_signal",
                     "fact_conflict_count": len(fact_conflicts),
                     "experience_conflict_count": len(experience_conflicts),
                     "stale_experience_count": stale_count,
                     "unverified_experience_count": unverified_count,
-                    "message": "知识来源包含潜在冲突、过期或未经主人确认的经验；执行前应核对原始记录、时间和当前环境。该提示仅供审阅，不改变任务状态、证据核验结果或执行决策。",
+                    "aged_fact_count": aged_fact_count,
+                    "message": "知识来源包含潜在冲突、较旧记忆或未经主人确认的经验；执行前应核对原始记录、时间和当前环境。该提示仅供审阅，不改变任务状态、证据核验结果或执行决策。",
                 }
 
         return {
