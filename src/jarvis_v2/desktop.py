@@ -239,6 +239,7 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     priority_rank = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
     tasks = sorted(tasks, key=lambda task: priority_rank.get(task.get("priority", "normal"), 2))
     lines = ["JARVIS / TASK SCHEDULER", "MODE  READ-ONLY / OWNER-DIRECTED"]
+    recommendations = []
     for task in tasks:
         task_id = str(task.get("id", "unknown"))
         goal = str(task.get("goal", "未命名任务"))[:100]
@@ -279,7 +280,7 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
             else:
                 dependencies = step.get("depends_on", [])
                 unfinished = [dep for dep in dependencies
-                              if dep in step_by_index and step_by_index[dep].get("status") != "completed"]
+                              if dep not in step_by_index or step_by_index[dep].get("status") != "completed"]
                 if unfinished:
                     dependency_text = "、".join(str(dep) for dep in unfinished)
                     decision = "WAITING"
@@ -296,6 +297,17 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
             break
         lines.append(f"DECISION  {decision}")
         lines.append(f"NEXT ACTION  {recommendation}")
+        action_rank = {"OWNER ACTION": 0, "READY TO RUN": 1, "WAITING": 2, "DONE": 3}
+        recommendations.append((
+            action_rank.get(decision, 4), priority_rank.get(priority, 2),
+            str(task.get("created_at", "")), goal, task_id, decision, recommendation,
+        ))
+    if recommendations:
+        best = min(recommendations)
+        lines.extend(["", "GLOBAL RECOMMENDATION",
+                      f"TASK  {best[3]}  /  {best[4]}",
+                      f"DECISION  {best[5]}",
+                      f"WHY / NEXT  {best[6]}"])
     lines.append("")
     lines.append("PRIORITY ORDER  urgent > high > normal > low；仅提供排序提示，不自动抢占或执行。")
     lines.append("GUARDRAILS  不自动重试遗留执行、不自动执行工具、不批准修复、不确认任务完成。")

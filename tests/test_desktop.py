@@ -338,5 +338,62 @@ class TestDesktopPriorityAwareScheduler(unittest.TestCase):
         self.assertIn("PRIORITY  NORMAL", rendered)
         self.assertIn("READY TO RUN", rendered)
 
+
+class TestDesktopGlobalTaskRecommendation(unittest.TestCase):
+    def test_global_recommendation_prefers_actionable_work_over_higher_priority_waiting_task(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {
+                "id": "urgent-wait", "goal": "等待前置条件", "status": "in_progress",
+                "priority": "urgent", "created_at": "2026-12-22T10:00:00+00:00",
+                "steps": [
+                    {"index": 1, "description": "等待输入", "status": "pending"},
+                    {"index": 2, "description": "执行", "status": "in_progress", "depends_on": [1]},
+                ],
+            },
+            {
+                "id": "normal-ready", "goal": "可立即推进", "status": "in_progress",
+                "priority": "normal", "created_at": "2026-12-22T11:00:00+00:00",
+                "steps": [{"index": 1, "description": "继续分析", "status": "in_progress"}],
+            },
+        ]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        recommendation = rendered.split("GLOBAL RECOMMENDATION", 1)[1]
+        self.assertIn("可立即推进", recommendation)
+        self.assertIn("READY TO RUN", recommendation)
+
+    def test_global_recommendation_surfaces_owner_review_before_new_execution(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [
+            {
+                "id": "ready", "goal": "可执行任务", "priority": "urgent",
+                "created_at": "2026-12-22T10:00:00+00:00",
+                "steps": [{"index": 1, "description": "执行", "status": "in_progress"}],
+            },
+            {
+                "id": "review", "goal": "等待主人审阅", "priority": "normal",
+                "created_at": "2026-12-22T09:00:00+00:00",
+                "steps": [{
+                    "index": 1, "description": "检查结果", "status": "in_progress",
+                    "execution_attempts": [{"status": "running", "id": "attempt-1"}],
+                }],
+            },
+        ]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        recommendation = rendered.split("GLOBAL RECOMMENDATION", 1)[1]
+        self.assertIn("等待主人审阅", recommendation)
+        self.assertIn("OWNER ACTION", recommendation)
+
+    def test_scheduler_reports_missing_dependency_as_waiting(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "malformed", "goal": "数据不完整", "priority": "normal",
+            "steps": [{"index": 1, "description": "执行", "status": "in_progress", "depends_on": [9]}],
+        }]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("依赖步骤 9", rendered)
+        self.assertIn("WAITING", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()
