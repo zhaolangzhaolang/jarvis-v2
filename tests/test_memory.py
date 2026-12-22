@@ -1,13 +1,30 @@
 """Persistence tests for the SQLite conversation memory."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from jarvis_v2.memory import Memory
 
 
 class MemoryPersistenceTests(unittest.TestCase):
+    def test_jarvis_home_environment_variable_controls_persistent_data_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "custom-jarvis-home"
+            with patch.dict(os.environ, {"JARVIS_HOME": str(data_dir)}):
+                memory = Memory()
+                memory.add("user", "custom data directory")
+                reopened = Memory()
+
+            self.assertEqual(memory.path, data_dir / "memory.sqlite3")
+            self.assertTrue(memory.path.is_file())
+            self.assertEqual(
+                reopened.recent(),
+                [{"role": "user", "content": "custom data directory"}],
+            )
+
     def test_messages_survive_reopening_the_database(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "nested" / "memory.sqlite3"
