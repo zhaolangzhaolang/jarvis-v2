@@ -77,7 +77,7 @@ def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[
                     task_lines.append(f"      BLOCKED: {str(reason)[:64]}")
             task_text = "\n".join(task_lines)
         else:
-            task_text = "暂无持久化任务"
+        return "JARVIS / TASK SCHEDULER\n暂无持久化任务。"
     except Exception as exc:
         task_text = f"任务数据暂不可读：{type(exc).__name__}"
 
