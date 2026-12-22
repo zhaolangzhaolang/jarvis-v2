@@ -87,6 +87,23 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(prepared["status"], "completed")
         self.assertIsNone(prepared["step"])
 
+    def test_step_execution_report_persists_without_marking_step_completed(self):
+        task = self.store.create("执行并复核", ["执行当前步骤", "后续步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+
+        updated = self.store.record_step_result(task["id"], 1, "已检查现有工具，当前步骤尚待主人确认。")
+
+        self.assertEqual(updated["steps"][0]["status"], "in_progress")
+        self.assertEqual(updated["steps"][0]["last_result"], "已检查现有工具，当前步骤尚待主人确认。")
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        self.assertEqual(reopened["steps"][0]["last_result"], "已检查现有工具，当前步骤尚待主人确认。")
+        self.assertEqual(reopened["status"], "in_progress")
+
+    def test_step_execution_report_rejects_empty_result(self):
+        task = self.store.create("结果不能为空", ["执行步骤"])
+        with self.assertRaises(ValueError):
+            self.store.record_step_result(task["id"], 1, "  ")
+
     def test_empty_goal_and_steps_are_rejected(self):
         with self.assertRaises(ValueError):
             self.store.create(" ", ["步骤"])
