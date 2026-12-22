@@ -85,11 +85,18 @@ class KnowledgeReasoner:
                         "reason": "同主题、同类别的长期事实内容不同；可能是版本更新，也可能是真正冲突。",
                     })
 
-        experiences = self.experience_store.search(query, limit=min(limit * 2, 20))
+        searched_experiences = self.experience_store.search(query, limit=min(limit * 2, 20))
+        revoked_experiences_excluded = sum(
+            1 for item in searched_experiences if item.get("status") == "revoked"
+        )
+        # Revoked records remain available in the owner's journal, but never
+        # enter reasoning, conflict detection, or model-facing evidence.
+        experiences = [item for item in searched_experiences if item.get("status") != "revoked"]
         for item in experiences:
             item["source_type"] = "task_execution_experience"
             item["evidence_class"] = (
                 "owner_confirmed_historical_outcome" if item.get("status") == "verified"
+                else "historical_outcome_stale" if item.get("status") == "stale"
                 else "historical_outcome_unverified"
             )
             item["freshness"] = (
@@ -99,6 +106,8 @@ class KnowledgeReasoner:
             item["confidence_basis"] = (
                 "主人曾确认当次任务的reported结果；该确认只证明当次记录，不保证当前环境或未来执行仍适用。"
                 if item.get("status") == "verified"
+                else "该经验已过时或数据结构版本不匹配；仅作历史背景，不得作为当前方案依据。"
+                if item.get("status") == "stale"
                 else "未获得主人对该次结果的确认；只能作为待核对的历史线索。"
             )
         experiences.sort(key=lambda item: item.get("created_at") or item.get("timestamp", ""), reverse=True)
@@ -146,13 +155,14 @@ class KnowledgeReasoner:
             "query": query.strip(),
             "facts": fact_evidence[:limit * 3],
             "experiences": experiences,
+            "revoked_experiences_excluded": revoked_experiences_excluded,
             "fact_conflicts": fact_conflicts,
             "experience_conflicts": experience_conflicts,
             "engineering_knowledge": engineering_knowledge,
             "interpretation": (
                 "这是基于可检索记录生成的线索，不是事实裁决。长期记忆是主人保存的记录，"
                 "不等于独立验证的当前事实；verified 只代表主人确认过该次任务，不保证未来仍适用。"
-                "过时、未确认和工程模式记录均不得自动升级为当前事实。"
+                "过时、未确认和工程模式记录均不得自动升级为当前事实；主人撤销的经验已从本次推理和冲突分析中排除。"
             ),
             "source_status": {
                 "long_term_memory": "available",
