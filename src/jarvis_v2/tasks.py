@@ -216,6 +216,103 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    @staticmethod
+    def _plan_revision_snapshot(task: dict, revision_id: str | None = None) -> dict:
+        return {
+            "revision_id": revision_id or uuid.uuid4().hex[:12],
+            "at": TaskStore._now(),
+            "goal": task.get("goal", ""),
+            "priority": task.get("priority", "normal"),
+            "steps": [
+                {"index": item.get("index"), "description": item.get("description", ""),
+                 "status": item.get("status", "pending"),
+                 "depends_on": list(item.get("depends_on", []))}
+                for item in task.get("steps", [])
+            ],
+        }
+
+    def compare_plan_revision(self, task_id: str, revision_id: str) -> dict:
+        """Return a read-only comparison between the current plan and one archived revision."""
+        task = self.get(task_id)
+        revision = next(
+            (item for item in task.get("plan_revision_history", [])
+             if item.get("revision_id") == revision_id),
+            None,
+        )
+        if revision is None:
+            raise ValueError("没有找到该计划历史版本")
+        current = self._plan_revision_snapshot(task)
+        previous_steps = revision.get("steps", [])
+        current_steps = current["steps"]
+        differences = []
+        for field in ("goal", "priority"):
+            if revision.get(field) != current.get(field):
+                differences.append({
+                    "field": field, "previous": revision.get(field),
+                    "current": current.get(field),
+                })
+        max_steps = max(len(previous_steps), len(current_steps))
+        for offset in range(max_steps):
+            before = previous_steps[offset] if offset < len(previous_steps) else None
+            after = current_steps[offset] if offset < len(current_steps) else None
+            if before != after:
+                differences.append({
+                    "field": "step", "index": offset + 1,
+                    "previous": before, "current": after,
+                })
+        return {
+            "task_id": task_id, "revision_id": revision_id,
+            "previous": revision, "current": current,
+            "differences": differences, "identical": not differences,
+        }
+
+    def restore_plan_revision(self, task_id: str, revision_id: str) -> dict:
+        """Restore an archived plan only while the current plan remains untouched and pending."""
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            if task.get("status") != "pending" or not task.get("steps") or any(
+                step.get("status", "pending") != "pending" or step.get("execution_attempts")
+                for step in task.get("steps", [])
+            ):
+                raise ValueError("仅允许恢复尚未开始且没有执行尝试的 pending 计划")
+            history = task.get("plan_revision_history", [])
+            target = next(
+                (item for item in history if item.get("revision_id") == revision_id),
+                None,
+            )
+            if target is None:
+                raise ValueError("没有找到该计划历史版本")
+            restored = {
+                "goal": target.get("goal", ""),
+                "priority": target.get("priority", "normal"),
+                "steps": target.get("steps", []),
+            }
+            if (
+                not isinstance(restored["goal"], str) or not restored["goal"].strip()
+                or restored["priority"] not in {"urgent", "high", "normal", "low"}
+                or not isinstance(restored["steps"], list) or not restored["steps"]
+                or len(restored["steps"]) > 50
+            ):
+                raise ValueError("历史版本数据无效，拒绝恢复")
+            current_revision = self._plan_revision_snapshot(task)
+            changed_at = self._now()
+            current_revision["at"] = changed_at
+            task["plan_revision_history"] = (history + [current_revision])[-20:]
+            task["goal"] = restored["goal"]
+            task["priority"] = restored["priority"]
+            task["steps"] = [
+                {"index": index, "description": item["description"], "status": "pending",
+                 "depends_on": list(item.get("depends_on", [])),
+                 "status_history": [{"type": "status", "from": None, "to": "pending", "at": changed_at}]}
+                for index, item in enumerate(restored["steps"], 1)
+            ]
+            task["updated_at"] = changed_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
