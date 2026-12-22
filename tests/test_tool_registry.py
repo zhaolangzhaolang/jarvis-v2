@@ -1,15 +1,36 @@
 """Tests for model-facing tool registry argument routing."""
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tools import ToolRegistry
+from jarvis_v2.memory import Memory
 
 
 class ToolRegistryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tools = ToolRegistry()
+
+    def test_model_can_search_persistent_conversation_memory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.add("user", "Jarvis project milestone Alpha")
+            tools = ToolRegistry(memory=memory)
+
+            result = tools.call_from_model("search_memory", {"query": "milestone Alpha"})
+
+        self.assertIn("Jarvis project milestone Alpha", result)
+        self.assertIn("search_memory", tools.names())
+        specs = {item["function"]["name"] for item in tools.model_tool_specs()}
+        self.assertIn("search_memory", specs)
+
+    def test_memory_search_tool_rejects_non_text_query(self) -> None:
+        tools = ToolRegistry()
+        with self.assertRaisesRegex(ValueError, "必须是文本"):
+            tools.call_from_model("search_memory", {"query": 123})
 
     def test_inspect_file_call_records_digest_metadata(self) -> None:
         result = f"文件：src/sample.py\nSHA-256：{'e' * 64}\n--- 文件内容开始 ---\nsource"
