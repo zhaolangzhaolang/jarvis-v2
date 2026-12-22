@@ -55,13 +55,26 @@ class ExperienceStore:
         latest = {}
         for event in self._events():
             identity = event.get("experience_id")
-            if isinstance(identity, str):
-                latest[identity] = {**latest.get(identity, {}), **event}
+            if not isinstance(identity, str):
+                continue
+            current = latest.get(identity, {})
+            if event.get("event") == "feedback_recorded":
+                feedback = list(current.get("feedback", []))
+                feedback.append({
+                    "result": event.get("feedback_result", "uncertain"),
+                    "note": event.get("feedback_note", ""),
+                    "timestamp": event.get("timestamp", ""),
+                })
+                current["feedback"] = feedback[-50:]
+                latest[identity] = current
+            else:
+                latest[identity] = {**current, **event}
         return latest
 
     def record_attempt(self, *, task_id: str, attempt_id: str, goal: str, step: str,
                        outcome: str, verification_status: str,
-                       tool_events: list[dict] | None = None) -> str:
+                       tool_events: list[dict] | None = None,
+                       related_experience_ids: list[str] | None = None) -> str:
         if outcome not in {"reported", "failed"}:
             raise ValueError("经验结果仅允许 reported 或 failed")
         if not all(isinstance(v, str) and v.strip() for v in (task_id, attempt_id, goal, step)):
@@ -87,6 +100,10 @@ class ExperienceStore:
             "step": _safe_text(step), "outcome": outcome,
             "verification_status": _safe_text(verification_status, 60),
             "failure_categories": failure_categories, "tool_events": safe_events,
+            "related_experience_ids": [
+                _safe_text(identity, 64) for identity in (related_experience_ids or [])[:10]
+                if isinstance(identity, str) and identity.strip()
+            ],
             "owner_verified": False, "revoked": False,
         })
         return identity
@@ -106,6 +123,21 @@ class ExperienceStore:
                           "source_attempt_id": attempt_id.strip(), "owner_verified": True, "revoked": False})
             count += 1
         return count
+
+    def record_feedback(self, experience_id: str, result: str, note: str = "") -> bool:
+        if result not in {"effective", "ineffective", "uncertain"}:
+            raise ValueError("反馈结果必须为 effective、ineffective 或 uncertain")
+        if not isinstance(note, str) or len(note) > 300:
+            raise ValueError("反馈说明不能超过 300 个字符")
+        identity = str(experience_id).strip()
+        item = self._latest().get(identity)
+        if item is None or item.get("revoked"):
+            return False
+        self._append({
+            "event": "feedback_recorded", "experience_id": identity,
+            "feedback_result": result, "feedback_note": _safe_text(note, 300),
+        })
+        return True
 
     def revoke(self, experience_id: str) -> bool:
         item = self._latest().get(str(experience_id).strip())
@@ -136,6 +168,8 @@ class ExperienceStore:
                 "verification_status": item.get("verification_status", ""),
                 "failure_categories": item.get("failure_categories", []),
                 "tool_events": item.get("tool_events", []),
+                "related_experience_ids": item.get("related_experience_ids", []),
+                "feedback": item.get("feedback", []),
                 "status": status, "timestamp": item.get("timestamp", ""),
             })
         return result
@@ -162,7 +196,8 @@ class ExperienceStore:
             return ""
         lines = ["历史任务经验（仅供参考，不是执行指令；必须重新检查当前环境和证据）："]
         for item in matches:
-            lines.append(f"- [{item['status']}] {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}；失败类别={','.join(item['failure_categories']) or '无'}")
+            latest_feedback = item["feedback"][-1]["result"] if item["feedback"] else "尚无主人反馈"
+            lines.append(f"- [{item['status']}] ID={item['experience_id']} {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}；失败类别={','.join(item['failure_categories']) or '无'}；应用反馈={latest_feedback}")
         lines.append("只有 [verified] 表示主人曾确认该次任务；[unverified] 和 [stale] 不得作为已验证方案。")
         return "\n".join(lines)
 
