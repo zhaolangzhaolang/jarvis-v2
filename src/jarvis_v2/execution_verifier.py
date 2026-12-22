@@ -18,6 +18,13 @@ def verify_execution_evidence(step: dict) -> dict:
     """
     if not isinstance(step, dict):
         raise ValueError("步骤数据必须是对象")
+    required = step.get("required_evidence", [])
+    if (
+        not isinstance(required, list)
+        or any(item not in {"test_report", "file_write"} for item in required)
+        or len(set(required)) != len(required)
+    ):
+        raise ValueError("步骤证据要求包含无效或重复类型")
     attempts = step.get("execution_attempts", [])
     if not isinstance(attempts, list):
         raise ValueError("执行尝试必须是列表")
@@ -124,13 +131,6 @@ def verify_execution_evidence(step: dict) -> dict:
                     "message": "写入后再次读取同一路径，当前哈希与写入结果一致。",
                 })
 
-    required = step.get("required_evidence", [])
-    if (
-        not isinstance(required, list)
-        or any(item not in {"test_report", "file_write"} for item in required)
-        or len(set(required)) != len(required)
-    ):
-        raise ValueError("步骤证据要求包含无效或重复类型")
     verified_types = {item.get("type") for item in checks}
     missing = [item for item in required if item not in verified_types]
     for item in missing:
