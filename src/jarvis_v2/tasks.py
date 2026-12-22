@@ -16,7 +16,7 @@ class TaskStore:
     """Store lightweight task plans in the user's JARVIS_HOME directory."""
 
     def __init__(self, home: str | Path | None = None) -> None:
-        root = Path(home or os.getenv("JARVIS_HOME", Path.home() / ".jarvis"))
+        root = Path(home or os.getenv("JARVIS_HOME", Path.home() / ".jarvis-v2")).expanduser()
         self.path = root / "tasks.json"
 
     @staticmethod

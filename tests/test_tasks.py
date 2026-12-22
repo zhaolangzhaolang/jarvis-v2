@@ -1,6 +1,8 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from jarvis_v2.tasks import TaskStore
 from jarvis_v2.app import format_task_step_context, prepare_task_step
@@ -8,6 +10,15 @@ from jarvis_v2.tools import ToolRegistry
 
 
 class TaskStoreTests(unittest.TestCase):
+    def test_default_storage_uses_shared_jarvis_v2_home_directory(self):
+        with tempfile.TemporaryDirectory() as home:
+            with patch.dict(os.environ, {}, clear=True), patch(
+                "pathlib.Path.home", return_value=Path(home)
+            ):
+                store = TaskStore()
+
+        self.assertEqual(store.path, Path(home) / ".jarvis-v2" / "tasks.json")
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = TaskStore(Path(self.temp.name))
