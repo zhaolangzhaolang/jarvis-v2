@@ -32,6 +32,9 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertTrue(any(step["action"] == "inspect" and step["path"] == "tests/test_sample.py"
                             for step in plan["steps"]))
         self.assertTrue(any(step["action"] == "verify" for step in plan["steps"]))
+        self.assertEqual(plan["historical_guidance"][0]["relevance"], "weak_similarity_only")
+        self.assertEqual(plan["historical_guidance"][0]["verification"]["baseline_status"], "not_run")
+        self.assertIn("候选调查线索", plan["historical_guidance"][0]["required_recheck"])
 
     def test_timeout_plan_keeps_timeout_as_unresolved(self) -> None:
         report = {"status": "timeout", "target": "test_slow.py", "timeout_seconds": 300,
