@@ -1,16 +1,10 @@
 """Pluggable OpenAI-compatible chat brain using only the standard library."""
 from __future__ import annotations
-
-import json
-import os
-import urllib.error
-import urllib.request
+import json, os, urllib.error, urllib.request
 from urllib.parse import urlsplit
-
 
 class Brain:
     """Talk to a configured Chat Completions endpoint, or run locally without one."""
-
     def __init__(self) -> None:
         self.base_url = os.getenv("JARVIS_MODEL_BASE_URL", "").strip().rstrip("/")
         self.model = os.getenv("JARVIS_MODEL_NAME", "").strip()
@@ -45,53 +39,51 @@ class Brain:
             return "模型地址无效：仅支持 http/https URL"
         return f"已配置兼容模型：{self.model}（尚未验证连通性）"
 
-    def reply(self, messages: list[dict[str, str]]) -> str:
+    def reply(self, messages: list[dict]) -> str:
+        message = self.complete(messages)
+        content = message.get("content")
+        return content.strip() if isinstance(content, str) else ""
+
+    def complete(self, messages: list[dict], tools: list[dict] | None = None) -> dict:
+        """Return the assistant message, including optional function tool_calls."""
         if not messages:
             raise ValueError("消息列表不能为空")
         if not self.is_configured:
-            return self._local_reply(messages[-1].get("content", ""))
-
+            return {"role": "assistant", "content": self._local_reply(messages[-1].get("content", ""))}
         parsed = urlsplit(self.base_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise RuntimeError("大脑连接失败：JARVIS_MODEL_BASE_URL 必须是有效的 http/https URL")
-
-        payload = json.dumps(
-            {"model": self.model, "messages": messages, "temperature": 0.7}
-        ).encode("utf-8")
+        payload = {"model": self.model, "messages": messages, "temperature": 0.7}
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+        request_data = json.dumps(payload).encode("utf-8")
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         api_key = os.getenv("JARVIS_MODEL_API_KEY", "").strip()
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
         request = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
-            data=payload,
-            headers=headers,
-            method="POST",
+            f"{self.base_url}/chat/completions", data=request_data,
+            headers=headers, method="POST",
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            # Never include the request URL or headers: either could contain credentials.
-            detail = self._http_error_detail(exc)
-            raise RuntimeError(f"模型服务返回 HTTP {exc.code}：{detail}") from None
+            raise RuntimeError(f"模型服务返回 HTTP {exc.code}：{self._http_error_detail(exc)}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             reason = getattr(exc, "reason", None)
-            if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError):
-                detail = f"请求超时（{self.timeout:g} 秒）"
-            else:
-                detail = "网络连接失败，请检查地址和网络"
+            detail = f"请求超时（{self.timeout:g} 秒）" if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError) else "网络连接失败，请检查地址和网络"
             raise RuntimeError(f"大脑连接失败：{detail}") from None
         except (UnicodeDecodeError, json.JSONDecodeError):
             raise RuntimeError("大脑连接失败：模型服务返回的不是有效 JSON") from None
-
         try:
-            content = data["choices"][0]["message"]["content"]
+            message = data["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
-            raise RuntimeError("大脑连接失败：响应缺少 choices[0].message.content") from None
-        if not isinstance(content, str):
-            raise RuntimeError("大脑连接失败：模型响应 content 不是文本")
-        return content.strip()
+            raise RuntimeError("大脑连接失败：响应缺少 choices[0].message") from None
+        if not isinstance(message, dict):
+            raise RuntimeError("大脑连接失败：模型响应格式无效")
+        return message
 
     @staticmethod
     def _http_error_detail(exc: urllib.error.HTTPError) -> str:
@@ -107,9 +99,7 @@ class Brain:
 
     @staticmethod
     def _local_reply(text: str) -> str:
-        return (
-            "我现在运行在本地演示模式，还没有连接语言模型。"
-            "我已经可以保存对话、调用基础工具并生成升级提案。\n"
-            f"你刚才说的是：{text}\n"
-            "配置 JARVIS_MODEL_BASE_URL 和 JARVIS_MODEL_NAME 后，就可以接入真实模型。"
-        )
+        return ("我现在运行在本地演示模式，还没有连接语言模型。"
+                "我已经可以保存对话、调用基础工具并生成升级提案。\n"
+                f"你刚才说的是：{text}\n"
+                "配置 JARVIS_MODEL_BASE_URL 和 JARVIS_MODEL_NAME 后，就可以接入真实模型。")
