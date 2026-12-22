@@ -42,10 +42,22 @@ class ToolRegistry:
         return json.dumps(self.memory.search(query, limit=limit), ensure_ascii=False)
 
     def remember_fact(self, key: str, content: str, category: str = "other") -> str:
+        """Create an owner-reviewable memory proposal; never write a fact directly."""
         if self.memory is None:
             return "持久化记忆当前不可用"
-        self.memory.remember_fact(key, content, category=category)
-        return f"已保存长期记忆：{key}（{category}）"
+        if self.memory.get_fact(key) is None:
+            proposal = self.memory.prepare_fact_create(key, content, category=category)
+            operation = "新增"
+        else:
+            proposal = self.memory.prepare_fact_update(key, content, category=category)
+            operation = "更新"
+        proposed = proposal["proposed"]
+        return (
+            f"已生成长期记忆{operation}提案（尚未写入）：[{proposed['category']}] "
+            f"{proposed['key']}: {proposed['content']}。"
+            f"只有主人亲自输入 /fact-approve {proposal['approval_id']} 才会保存；"
+            "此工具调用本身不会修改长期记忆。"
+        )
 
     def search_facts(self, query: str, limit: int = 10, category: str | None = None) -> str:
         if self.memory is None:
