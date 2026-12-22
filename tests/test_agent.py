@@ -1,0 +1,72 @@
+import unittest
+from unittest.mock import Mock
+
+from jarvis_v2.agent import AgentOrchestrator
+
+
+class AgentOrchestratorTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Mock()
+        self.agent = AgentOrchestrator(self.store)
+        self.task = {"id": "task123", "goal": "完成一个目标"}
+        self.step = {"index": 1, "description": "执行当前步骤"}
+        self.store.start_step_attempt.return_value = {"id": "attempt123"}
+        self.store.finish_step_attempt.return_value = {
+            "id": "task123",
+            "steps": [{
+                "index": 1,
+                "status": "in_progress",
+                "execution_attempts": [{"id": "attempt123", "status": "reported"}],
+            }],
+        }
+
+    def test_runs_exactly_one_step_and_persists_report_without_completing_it(self):
+        execute = Mock(return_value="已检查当前步骤")
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+
+        result = self.agent.run_one_step(
+            "task123",
+            prepare_step=Mock(return_value=prepared),
+            build_prompt=Mock(return_value="只执行第一步"),
+            execute=execute,
+        )
+
+        execute.assert_called_once()
+        self.store.start_step_attempt.assert_called_once_with("task123", 1)
+        self.store.record_step_result.assert_called_once_with("task123", 1, "已检查当前步骤")
+        self.store.finish_step_attempt.assert_called_once()
+        self.assertEqual(result["status"], "reported")
+        self.assertEqual(result["step"]["status"], "in_progress")
+        self.assertEqual(result["attempt"]["status"], "reported")
+
+    def test_non_ready_state_does_not_start_an_attempt(self):
+        prepare = Mock(return_value={"status": "needs_review", "task": self.task, "step": self.step})
+        execute = Mock()
+
+        result = self.agent.run_one_step(
+            "task123", prepare_step=prepare,
+            build_prompt=Mock(), execute=execute,
+        )
+
+        self.assertEqual(result["status"], "needs_review")
+        self.store.start_step_attempt.assert_not_called()
+        execute.assert_not_called()
+
+    def test_execution_failure_is_persisted_and_not_retried(self):
+        prepare = Mock(return_value={"status": "ready", "task": self.task, "step": self.step})
+        execute = Mock(side_effect=RuntimeError("model unavailable"))
+
+        with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+            self.agent.run_one_step(
+                "task123", prepare_step=prepare,
+                build_prompt=Mock(return_value="prompt"), execute=execute,
+            )
+
+        self.store.finish_step_attempt.assert_called_once()
+        self.assertEqual(self.store.finish_step_attempt.call_args.args[3], "failed")
+        self.store.record_step_result.assert_not_called()
+        execute.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
