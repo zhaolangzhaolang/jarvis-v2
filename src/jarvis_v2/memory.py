@@ -420,7 +420,8 @@ class Memory:
                        SELECT 1 FROM fact_revocations x
                        WHERE x.key = f.key AND x.restored_at IS NULL
                    )
-                   AND datetime(COALESCE(r.reviewed_at, f.updated_at)) <= datetime('now', ?)
+                   AND (r.status = 'needs_update'
+                        OR datetime(COALESCE(r.reviewed_at, f.updated_at)) <= datetime('now', ?))
                    ORDER BY freshness_at ASC, f.key LIMIT ?""",
                 (f"-{days} days", limit),
             ).fetchall()
