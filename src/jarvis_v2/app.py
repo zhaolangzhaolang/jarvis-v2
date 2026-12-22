@@ -112,7 +112,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -137,6 +137,36 @@ def main() -> None:
                 print(read_repair_history(int(raw_limit)))
             except (ValueError, OSError) as exc:
                 print(f"修复记录读取失败：{exc}")
+            continue
+        if user_text.startswith("/fact-propose "):
+            parts = user_text[len("/fact-propose "):].split(maxsplit=2)
+            if len(parts) != 3:
+                print("用法：/fact-propose <key> <category> <新内容>")
+                continue
+            key, category, content = parts
+            try:
+                proposal = memory.prepare_fact_update(key, content, category)
+                current, proposed = proposal["current"], proposal["proposed"]
+                print("JARVIS: 事实更新预览（尚未写入）：")
+                print(f"  原事实：[{current['category']}] {current['key']}: {current['content']}")
+                print(f"  新事实：[{proposed['category']}] {proposed['key']}: {proposed['content']}")
+                print(f"  确认命令：/fact-approve {proposal['approval_id']}")
+                print("  只有你亲自输入上面的确认命令才会更新；旧版本将先归档。")
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"事实更新预览失败：{exc}")
+            continue
+        if user_text.startswith("/fact-approve "):
+            approval_id = user_text[len("/fact-approve "):].strip()
+            try:
+                result = memory.approve_fact_update(approval_id)
+                if result["status"] == "updated":
+                    print(f"JARVIS: 已按主人确认更新 {result['key']}，旧版本已归档。")
+                elif result["status"] == "stale":
+                    print(f"JARVIS: {result['key']} 在预览后已发生变化，本次授权作废；当前事实未被覆盖。")
+                else:
+                    print("JARVIS: 授权码无效、已过期或已使用；没有修改事实。")
+            except (ValueError, OSError, sqlite3.Error) as exc:
+                print(f"事实更新失败：{exc}")
             continue
         if user_text == "/fact-review":
             try:
