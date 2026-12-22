@@ -1,6 +1,7 @@
 """Tests for bounded workspace access and explicit backed-up edits."""
 from __future__ import annotations
 import hashlib
+import json
 import os
 import tempfile
 import unittest
@@ -42,7 +43,7 @@ class WorkspaceTests(unittest.TestCase):
         original = target.read_bytes()
         digest = hashlib.sha256(original).hexdigest()
         preview = json.loads(preview_workspace_file_change(
-            "src/sample.py", "updated = True\\n", digest
+            "src/sample.py", "updated = True\n", digest
         ))
         self.assertEqual(preview["status"], "preview_ready")
         self.assertTrue(preview["approval_required"])
