@@ -60,6 +60,36 @@ class TestCapabilityRegistry(unittest.TestCase):
                 status="passed", exit_code=0, duration_seconds=1,
             )
 
+    def test_changed_acceptance_checks_invalidate_same_version_verification(self):
+        self.register()
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="passed", exit_code=0, duration_seconds=1,
+        )
+        self.registry.approve("windows_core", "1.0")
+        changed = self.registry.register(
+            "windows_core", "Windows Core", "1.0", ["tests/test_core.py", "tests/test_ui.py"],
+            proposal_id="proposal-123", dependencies=["memory"],
+        )
+        self.assertEqual(changed["status"], "planned")
+        self.assertEqual(changed["verification_status"], "not_verified")
+        self.assertIsNone(changed.get("owner_approved_at"))
+
+    def test_nonfinite_duration_and_boolean_exit_code_cannot_pass(self):
+        self.register()
+        with self.assertRaises(ValueError):
+            self.registry.record_verification(
+                "windows_core", "1.0", target="tests/test_core.py",
+                status="passed", exit_code=0, duration_seconds=float("nan"),
+            )
+        result = self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="passed", exit_code=False, duration_seconds=1,
+        )
+        self.assertEqual(result["verification_status"], "failed")
+        with self.assertRaises(ValueError):
+            self.registry.approve("windows_core", "1.0")
+
     def test_timeout_and_failed_test_never_activate_capability(self):
         self.register()
         result = self.registry.record_verification(
