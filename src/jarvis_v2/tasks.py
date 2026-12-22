@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import uuid
@@ -328,7 +329,13 @@ class TaskStore:
                 if duration is not None:
                     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
                         raise ValueError("工具结果证据 duration_seconds 必须是数字")
-                    safe_evidence["duration_seconds"] = max(0, min(float(duration), 86400))
+                    try:
+                        normalized_duration = float(duration)
+                    except (OverflowError, TypeError, ValueError):
+                        normalized_duration = 86400.0
+                    if not math.isfinite(normalized_duration) or normalized_duration < 0:
+                        normalized_duration = 86400.0
+                    safe_evidence["duration_seconds"] = min(normalized_duration, 86400.0)
                 write_performed = evidence.get("write_performed")
                 if write_performed is not None:
                     if not isinstance(write_performed, bool):
