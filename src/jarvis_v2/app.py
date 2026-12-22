@@ -637,10 +637,15 @@ def main() -> None:
                             tool_events=tool_events,
                         )
                         task_store.record_step_result(task_id, step["index"], result)
-                        task_store.finish_step_attempt(
+                        finished_task = task_store.finish_step_attempt(
                             task_id, step["index"], attempt["id"], "reported", result,
                             tool_events=tool_events,
                         )
+                        finished_step = next(
+                            item for item in finished_task["steps"]
+                            if item["index"] == step["index"]
+                        )
+                        finished_attempt = finished_step["execution_attempts"][-1]
                     except Exception as exc:
                         task_store.finish_step_attempt(
                             task_id, step["index"], attempt["id"], "failed",
@@ -648,6 +653,7 @@ def main() -> None:
                         )
                         raise
                     print("JARVIS:", result)
+                    print("JARVIS:", format_tool_call_assessment(finished_attempt))
                     print("JARVIS: 本次执行尝试已记录；步骤状态仍为 in_progress，需依据实际证据确认完成或阻塞。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务执行准备失败：{exc}")
