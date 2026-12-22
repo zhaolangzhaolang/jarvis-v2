@@ -106,6 +106,34 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_compare_command_displays_potential_conflict(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=["/fact-compare work_mode work_mode_old", "/exit"]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.compare_facts.return_value = {
+                "first": {"key": "work_mode", "content": "Use Windows", "category": "preference"},
+                "second": {"key": "work_mode_old", "content": "Use Ubuntu", "category": "preference"},
+                "missing": [],
+                "potential_conflict": True,
+            }
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("两条长期事实对照", rendered)
+        self.assertIn("Use Windows", rendered)
+        self.assertIn("Use Ubuntu", rendered)
+        self.assertIn("潜在冲突候选", rendered)
+        memory_cls.return_value.compare_facts.assert_called_once_with("work_mode", "work_mode_old")
+
     def test_fact_duplicates_command_displays_groups_without_deleting(self):
         output = io.StringIO()
         with (
