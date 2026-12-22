@@ -61,23 +61,45 @@ def ask_jarvis(brain: Brain, memory: Memory, tools: ToolRegistry, user_text: str
     memory.add("assistant", answer)
     return answer
 
-def create_upgrade_plan(brain: Brain, tools: ToolRegistry, evolution: Evolution, goal: str):
-    """Analyze the workspace and save a reviewable, non-executing upgrade plan."""
+def create_upgrade_plan(
+    brain: Brain, tools: ToolRegistry, evolution: Evolution, goal: str,
+    memory: Memory | None = None,
+):
+    """Analyze the workspace and save a reviewable plan informed by relevant durable memory."""
     analysis = tools.call("analyze_project")
+    memory_context = ""
+    if memory is not None:
+        try:
+            matches = memory.search_facts(goal, limit=5)
+            related: dict[str, dict[str, str]] = {}
+            for fact in matches:
+                related[fact["key"]] = fact
+                for item in memory.related_facts(fact["key"], limit=3):
+                    related.setdefault(item["key"], item)
+            if related:
+                lines = [
+                    f"- [{fact['category']}] {fact['key']}: {fact['content']}"
+                    for fact in list(related.values())[:10]
+                ]
+                memory_context = "\\n".join(lines)
+        except (ValueError, OSError):
+            memory_context = ""
+    if memory_context:
+        analysis += "\\n\\n与升级目标相关的长期记忆（仅作参考，需结合当前代码验证）：\\n" + memory_context
     plan_text = ""
     if brain.is_configured:
         prompt = (
-            "请根据升级目标和项目静态分析报告，生成具体、分阶段、可执行的开发计划。"
+            "请根据升级目标、当前项目静态分析和相关长期记忆，生成具体、分阶段、可执行的开发计划。"
+            "区分已确认事实与历史经验，不要把记忆中的旧方案当作当前代码现状。"
             "列出优先级、任务拆分、可能涉及的模块、验收标准和风险。"
-            "不要声称测试已运行，不要要求自动部署。使用简洁 Markdown。\n\n"
-            f"升级目标：{goal}\n\n项目静态分析报告：\n{analysis}"
+            "不要声称测试已运行，不要要求自动部署。使用简洁 Markdown。\\n\\n"
+            f"升级目标：{goal}\\n\\n项目静态分析及相关记忆：\\n{analysis}"
         )
         plan_text = brain.reply([
             {"role": "system", "content": "你是谨慎的资深软件架构师，输出务实的最小可交付计划。"},
             {"role": "user", "content": prompt},
         ])
     return evolution.plan(goal, analysis, plan_text)
-
 def main() -> None:
     try:
         brain = Brain()
@@ -419,7 +441,7 @@ def main() -> None:
             continue
         if user_text.startswith("/plan "):
             try:
-                path = create_upgrade_plan(brain, tools, evolution, user_text[6:])
+                path = create_upgrade_plan(brain, tools, evolution, user_text[6:], memory=memory)
                 print(f"JARVIS: 已完成项目分析并生成待审阅升级计划：{path}")
             except Exception as exc:
                 print(f"升级计划生成失败：{exc}")
