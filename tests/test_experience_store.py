@@ -36,6 +36,17 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertEqual(self.store.confirm_attempt("attempt-1"), 1)
         self.assertEqual(self.store.search("Windows", 5)[0]["status"], "verified")
 
+    def test_failed_attempt_cannot_be_upgraded_to_verified(self):
+        identity = self.record(outcome="failed", verification_status="not_run")
+        self.assertEqual(self.store.confirm_attempt("attempt-1"), 0)
+        item = next(x for x in self.store.list_recent() if x["experience_id"] == identity)
+        self.assertEqual(item["status"], "unverified")
+
+    def test_confirmation_is_idempotent(self):
+        self.record()
+        self.assertEqual(self.store.confirm_attempt("attempt-1"), 1)
+        self.assertEqual(self.store.confirm_attempt("attempt-1"), 0)
+
     def test_failed_attempt_records_only_error_category_and_tool_metadata(self):
         identity = self.record(outcome="failed", verification_status="not_run")
         item = self.store.search("Windows", 5)[0]
