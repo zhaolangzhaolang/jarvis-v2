@@ -273,6 +273,45 @@ class MemoryPersistenceTests(unittest.TestCase):
             self.assertFalse(any("food_choice" in pair for pair in conflict_pairs))
             self.assertEqual(memory.get_fact("project_goal")["content"], "Finish Windows brain")
 
+    def test_fact_update_requires_approval_and_archives_previous_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Start mobile", category="goal")
+
+            proposal = memory.prepare_fact_update(
+                "project_goal", "Finish Windows brain", "goal"
+            )
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Start mobile")
+            self.assertEqual(proposal["current"]["content"], "Start mobile")
+            self.assertEqual(proposal["proposed"]["content"], "Finish Windows brain")
+
+            result = memory.approve_fact_update(proposal["approval_id"])
+
+            self.assertEqual(result["status"], "updated")
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Finish Windows brain")
+            history = memory.fact_history("project_goal")
+            self.assertEqual(len(history), 1)
+            self.assertEqual(history[0]["content"], "Start mobile")
+            self.assertEqual(memory.approve_fact_update(proposal["approval_id"])["status"], "invalid_or_used")
+
+    def test_fact_update_rejects_stale_approval_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            memory.remember_fact("project_goal", "Start mobile", category="goal")
+            proposal = memory.prepare_fact_update("project_goal", "Finish Windows", "goal")
+            memory.remember_fact("project_goal", "Owner changed this meanwhile", category="goal")
+
+            result = memory.approve_fact_update(proposal["approval_id"])
+
+            self.assertEqual(result["status"], "stale")
+            self.assertEqual(memory.get_fact("project_goal")["content"], "Owner changed this meanwhile")
+
+    def test_fact_update_only_targets_existing_facts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            memory = Memory(str(Path(directory) / "memory.sqlite3"))
+            with self.assertRaises(ValueError):
+                memory.prepare_fact_update("missing", "new value")
+
     def test_fact_review_validates_limit(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
