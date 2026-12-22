@@ -119,6 +119,24 @@ class AgentOrchestratorTests(unittest.TestCase):
         growth.propose_for_gap.assert_called_once()
         self.assertEqual(result["growth_proposal"]["status"], "proposal_created")
 
+    def test_knowledge_conflicts_are_passed_to_read_only_execution_review(self):
+        reasoner = Mock()
+        analysis = {"fact_conflicts": [{"keys": ["old", "new"]}], "experience_conflicts": []}
+        reasoner.analyze.return_value = analysis
+        reasoner.prompt_context.return_value = "知识只读上下文"
+        dynamic = Mock()
+        dynamic.review.return_value = {"decision": "gather_evidence", "may_advance": False}
+        agent = AgentOrchestrator(self.store, dynamic_planner=dynamic, knowledge_reasoner=reasoner)
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+        build_prompt = Mock(return_value="prompt")
+        agent.run_one_step(
+            "task123", prepare_step=Mock(return_value=prepared),
+            build_prompt=build_prompt, execute=Mock(return_value="done"),
+            verify_evidence=Mock(return_value={"status": "needs_review", "issues": []}),
+        )
+        self.assertEqual(build_prompt.call_args.args[1]["knowledge_context"], "知识只读上下文")
+        self.assertEqual(dynamic.review.call_args.args[4], analysis)
+
     def test_execution_failure_is_persisted_and_not_retried(self):
         prepare = Mock(return_value={"status": "ready", "task": self.task, "step": self.step})
         execute = Mock(side_effect=RuntimeError("model unavailable"))
