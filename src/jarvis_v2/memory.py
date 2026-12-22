@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ class Memory:
         root.mkdir(parents=True, exist_ok=True)
         self.path = Path(path).expanduser() if path else root / "memory.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._pending_fact_updates: dict[str, dict[str, object]] = {}
         with self._connection() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -105,6 +107,79 @@ class Memory:
                    updated_at=CURRENT_TIMESTAMP""",
                 (normalized_key, normalized_content, category),
             )
+
+    def prepare_fact_update(
+        self, key: str, content: str, category: str | None = None
+    ) -> dict[str, object]:
+        """Stage a fact update; no database content is changed until owner approval."""
+        if not isinstance(key, str) or not key.strip() or len(key) > 80:
+            raise ValueError("key must contain 1 to 80 characters")
+        if not isinstance(content, str) or not content.strip() or len(content) > 1000:
+            raise ValueError("content must contain 1 to 1000 characters")
+        if category is not None and category not in {"goal", "preference", "experience", "person", "other"}:
+            raise ValueError("unsupported fact category")
+        current = self.get_fact(key)
+        if current is None:
+            raise ValueError("fact key does not exist; this command only updates existing facts")
+        proposed_category = category or current["category"]
+        proposed_content = content.strip()
+        if (proposed_content, proposed_category) == (current["content"], current["category"]):
+            raise ValueError("proposed fact is identical to the current fact")
+        approval_id = secrets.token_urlsafe(9)
+        if len(self._pending_fact_updates) >= 20:
+            self._pending_fact_updates.pop(next(iter(self._pending_fact_updates)))
+        self._pending_fact_updates[approval_id] = {
+            "key": current["key"],
+            "expected_content": current["content"],
+            "expected_category": current["category"],
+            "expected_updated_at": current["updated_at"],
+            "content": proposed_content,
+            "category": proposed_category,
+        }
+        return {
+            "approval_id": approval_id,
+            "current": current,
+            "proposed": {
+                "key": current["key"],
+                "content": proposed_content,
+                "category": proposed_category,
+            },
+        }
+
+    def approve_fact_update(self, approval_id: str) -> dict[str, object]:
+        """Apply one staged update once, only if the original fact is unchanged."""
+        if not isinstance(approval_id, str) or not approval_id.strip():
+            raise ValueError("approval id is required")
+        pending = self._pending_fact_updates.pop(approval_id.strip(), None)
+        if pending is None:
+            return {"status": "invalid_or_used"}
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT content, category, updated_at FROM facts WHERE key = ?",
+                (pending["key"],),
+            ).fetchone()
+            if row is None or row != (
+                pending["expected_content"],
+                pending["expected_category"],
+                pending["expected_updated_at"],
+            ):
+                return {"status": "stale", "key": pending["key"]}
+            db.execute(
+                """INSERT INTO fact_history(key, content, category, updated_at)
+                   VALUES (?, ?, ?, ?)""",
+                (pending["key"], row[0], row[1], row[2]),
+            )
+            db.execute(
+                """UPDATE facts SET content = ?, category = ?, updated_at = CURRENT_TIMESTAMP
+                   WHERE key = ?""",
+                (pending["content"], pending["category"], pending["key"]),
+            )
+        return {
+            "status": "updated",
+            "key": pending["key"],
+            "content": pending["content"],
+            "category": pending["category"],
+        }
 
     def fact_history(self, key: str, limit: int = 20) -> list[dict[str, str]]:
         """Return prior versions of one fact, newest archived version first."""
