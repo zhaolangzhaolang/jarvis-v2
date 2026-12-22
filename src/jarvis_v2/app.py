@@ -1149,8 +1149,8 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务读取失败：{exc}")
             continue
-        if user_text.startswith("/task-plan "):
-            goal = user_text[len("/task-plan "):].strip()
+        if user_text == "/task-plan" or user_text.startswith("/task-plan "):
+            goal = user_text[len("/task-plan"):].strip()
             if not goal:
                 print("用法：/task-plan <自然语言目标>")
                 continue
