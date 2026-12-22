@@ -95,6 +95,7 @@ def record_repair_execution(
     test_target: str,
     verification: dict[str, Any],
     execution_status: str,
+    verification_scope: str = "targeted",
 ) -> Path:
     """Persist one linked, privacy-bounded summary for an approved repair attempt."""
     new_digest = re.search(r"新文件 SHA-256：([0-9a-f]{64})", write_result)
@@ -105,6 +106,8 @@ def record_repair_execution(
         "verified", "verification_failed", "verification_timeout", "verification_error"
     }:
         raise ValueError("未知修复执行状态")
+    if verification_scope not in {"targeted", "full_suite"}:
+        raise ValueError("未知验证范围")
     event = {
         "event": "repair_execution_completed",
         "repair_id": uuid.uuid4().hex,
@@ -113,6 +116,10 @@ def record_repair_execution(
         "new_sha256": new_digest.group(1),
         "backup": _bounded(backup.group(1)) if backup else None,
         "test_target": _bounded(test_target),
+        "verification_scope": verification_scope,
+        "full_suite_verified": verification_scope == "full_suite" and execution_status == "verified",
+        "baseline_status": "not_run",
+        "regression_assessment": "not_assessed",
         "status": execution_status,
         "test_status": _bounded(verification.get("status", "unknown"), 40),
         "test_exit_code": verification.get("exit_code"),
