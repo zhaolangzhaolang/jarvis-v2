@@ -422,5 +422,51 @@ class TaskStoreTests(unittest.TestCase):
             self.store.update_step(task["id"], 1, "blocked", reason="  ")
 
 
+
+    def test_tool_events_are_persisted_without_arguments_or_result_content(self):
+        task = self.store.create("记录工具执行", ["调用工具并核验"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        events = [
+            {"tool_name": "read_file", "status": "success", "result_length": 128},
+            {"tool_name": "run_tests", "status": "failed", "result_length": 24, "error_type": "TimeoutError"},
+        ]
+
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "工具调用已记录",
+            tool_events=events,
+        )
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        recorded = reopened["steps"][0]["execution_attempts"][-1]["tool_events"]
+
+        self.assertEqual(recorded, events)
+        self.assertNotIn("arguments", recorded[0])
+        self.assertNotIn("result", recorded[0])
+        self.assertEqual(saved["steps"][0]["status"], "in_progress")
+
+    def test_tool_events_are_bounded_and_validated(self):
+        task = self.store.create("限制工具事件", ["执行工具"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        events = [
+            {"tool_name": "calc", "status": "success", "result_length": index}
+            for index in range(25)
+        ]
+
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "已完成调用",
+            tool_events=events,
+        )
+        self.assertEqual(len(saved["steps"][0]["execution_attempts"][-1]["tool_events"]), 20)
+
+        task2 = self.store.create("拒绝无效工具事件", ["执行工具"])
+        self.store.update_step(task2["id"], 1, "in_progress")
+        attempt2 = self.store.start_step_attempt(task2["id"], 1)
+        with self.assertRaisesRegex(ValueError, "状态仅允许"):
+            self.store.finish_step_attempt(
+                task2["id"], 1, attempt2["id"], "reported", "调用结束",
+                tool_events=[{"tool_name": "calc", "status": "completed", "result_length": 0}],
+            )
+
 if __name__ == "__main__":
     unittest.main()
