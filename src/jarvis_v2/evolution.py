@@ -17,11 +17,27 @@ class Evolution:
         path.write_text(f"# {title}\n\n- 创建时间（UTC）：{stamp}\n- 状态：待主人审阅\n\n{body.rstrip()}\n", encoding="utf-8")
         return path
 
-    def propose(self, goal: str) -> Path:
-        if not goal.strip():
+    def propose(self, goal: str, context: str = "") -> Path:
+        if not isinstance(goal, str) or not goal.strip():
             raise ValueError("请描述希望增加的能力")
-        body = f"## 目标\n{goal.strip()}\n\n## 下一步\n1. 分析现有架构和依赖。\n2. 拆分最小实现任务。\n3. 编写实现与针对性测试。\n4. 在隔离环境验证并提供变更摘要。\n5. 等待主人批准后再部署。"
-        return self._save("JARVIS V2 升级提案", body)
+        if not isinstance(context, str):
+            raise ValueError("提案参考信息必须是文本")
+        context_section = (
+            "\n\n## 触发背景与参考信息（仅供调查，不构成验证结论）\n"
+            + context.strip()[:7000]
+            if context.strip() else ""
+        )
+        body = (
+            f"## 目标\n{goal.strip()}\n"
+            + context_section
+            + "\n\n## 下一步\n"
+            "1. 分析现有架构和依赖，确认当前版本是否仍缺少该能力。\n"
+            "2. 拆分最小实现任务，明确输入、输出和失败处理。\n"
+            "3. 编写实现与针对性测试，优先确保 Windows 可用。\n"
+            "4. 在隔离环境验证并提供变更摘要。\n"
+            "5. 等待主人审阅和批准后再部署；不得自动安装插件、连接外部账户或执行外部操作。"
+        )
+        return self._save("JARVIS V2 能力成长提案", body)
 
     def plan(self, goal: str, analysis: str, plan_text: str = "") -> Path:
         if not goal.strip():
