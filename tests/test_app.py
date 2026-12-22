@@ -106,6 +106,43 @@ class TestStartupGuidance(unittest.TestCase):
         memory_cls.return_value.list_facts.assert_called_once_with(100, category="goal")
 
 
+    def test_fact_propose_and_approve_commands_are_two_step(self):
+        output = io.StringIO()
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory") as memory_cls,
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch("builtins.input", side_effect=[
+                "/fact-propose project_goal goal Finish Windows brain",
+                "/fact-approve approval-code",
+                "/exit",
+            ]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            memory_cls.return_value.prepare_fact_update.return_value = {
+                "approval_id": "approval-code",
+                "current": {"key": "project_goal", "content": "Start mobile", "category": "goal"},
+                "proposed": {"key": "project_goal", "content": "Finish Windows brain", "category": "goal"},
+            }
+            memory_cls.return_value.approve_fact_update.return_value = {
+                "status": "updated", "key": "project_goal",
+                "content": "Finish Windows brain", "category": "goal",
+            }
+            app.main()
+
+        rendered = output.getvalue()
+        self.assertIn("事实更新预览（尚未写入）", rendered)
+        self.assertIn("/fact-approve approval-code", rendered)
+        self.assertIn("已按主人确认更新 project_goal", rendered)
+        memory_cls.return_value.prepare_fact_update.assert_called_once_with(
+            "project_goal", "Finish Windows brain", "goal"
+        )
+        memory_cls.return_value.approve_fact_update.assert_called_once_with("approval-code")
+
     def test_fact_review_command_displays_candidates_read_only(self):
         output = io.StringIO()
         with (
