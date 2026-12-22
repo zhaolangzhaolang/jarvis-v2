@@ -736,7 +736,7 @@ def main() -> None:
                     )
                     try:
                         task_store.record_step_result(
-                            linked_task_id, verification_step_index, "\\n".join(report_lines),
+                            linked_task_id, verification_step_index, "\n".join(report_lines),
                         )
                         print(f"JARVIS: 验收摘要已保存到开发任务 {linked_task_id} 第 {verification_step_index} 步；未更改步骤状态。")
                     except (ValueError, OSError, RuntimeError) as task_error:
