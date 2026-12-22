@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, read_repair_history, find_repair_experience, find_repair_patterns
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns
 
 
 class RepairLogTests(unittest.TestCase):
@@ -117,6 +117,57 @@ class RepairLogTests(unittest.TestCase):
                 events = [json.loads(line) for line in (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
                 self.assertEqual(events[-1]["repair_session_id"], events[0]["repair_session_id"])
 
+
+    def test_recovery_rebuilds_open_issue_after_process_restart(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                report = {"status": "failed", "target": "test_restart.py::Restart::test_case",
+                          "failed_test_ids": ["test_restart.Restart.test_case"], "error_summary": "RuntimeError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(report))
+                first = json.loads(read_repair_recovery())
+                self.assertEqual(first["recovery_status"], "open_work_found")
+                self.assertEqual(first["open_issue_count"], 1)
+                session_id = first["open_issues"][0]["repair_session_id"]
+                # A fresh read reconstructs state only from disk; no in-memory session is required.
+                second = json.loads(read_repair_recovery())
+                self.assertEqual(second["open_issues"][0]["repair_session_id"], session_id)
+                self.assertTrue(second["active_session_file_consistent"])
+                self.assertFalse(second["write_authorized"])
+                self.assertFalse(second["execution_performed"])
+
+    def test_recovery_marks_issue_resolved_after_passing_retest(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_resume.py::Resume::test_case",
+                          "failed_test_ids": ["test_resume.Resume.test_case"], "error_summary": "AssertionError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                passed = {"status": "passed", "target": failed["target"],
+                          "failed_test_ids": [], "exit_code": 0}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(passed))
+                recovered = json.loads(read_repair_recovery())
+                self.assertEqual(recovered["recovery_status"], "no_open_repair")
+                self.assertEqual(recovered["open_issue_count"], 0)
+                self.assertEqual(recovered["recent_repair_executions"], [])
+
+    def test_repair_summary_links_to_issue_session_and_survives_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                failed = {"status": "failed", "target": "test_link.py::Link::test_case",
+                          "failed_test_ids": ["test_link.Link.test_case"], "error_summary": "ValueError"}
+                record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+                active = json.loads((Path(temp) / "active-repair.json").read_text(encoding="utf-8"))
+                record_repair_execution(
+                    "src/module.py", "a" * 64,
+                    f"备份：backup/module.py\\n新文件 SHA-256：{'b' * 64}",
+                    failed["target"], {"status": "failed", "exit_code": 1},
+                    "verification_failed",
+                )
+                recovered = json.loads(read_repair_recovery())
+                self.assertEqual(recovered["recent_repair_executions"][0]["repair_session_id"],
+                                 active["repair_session_id"])
+                self.assertEqual(recovered["recent_repair_executions"][0]["status"], "verification_failed")
+                self.assertEqual(recovered["open_issues"][0]["steps_since_latest_observation"][-1]["event"],
+                                 "repair_execution_completed")
 
     def test_only_resolved_occurrence_exposes_verified_solution(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
