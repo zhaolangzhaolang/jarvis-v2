@@ -1,6 +1,7 @@
-"""Read-only access to a configured project workspace."""
+"""Workspace access with bounded reads and explicit, backed-up writes."""
 from __future__ import annotations
-import os
+import hashlib, os, tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "dist", "build"}
@@ -36,6 +37,54 @@ def read_workspace_file(relative_path: str) -> str:
     except UnicodeDecodeError:
         raise ValueError("暂不支持读取非 UTF-8 文本或二进制文件") from None
 
+def write_workspace_file(relative_path: str, content: str, expected_sha256: str) -> str:
+    """Replace one existing workspace text file after hash check and backup."""
+    if not isinstance(content, str):
+        raise ValueError("文件内容必须是文本")
+    if len(content.encode("utf-8")) > MAX_FILE_BYTES:
+        raise ValueError(f"新文件内容超过 {MAX_FILE_BYTES} 字节上限")
+    root = workspace_root()
+    raw = Path(relative_path)
+    if not relative_path or raw.is_absolute() or any(part in {"", ".", ".."} for part in raw.parts):
+        raise ValueError("仅允许工作区内的规范相对路径")
+    if any(part.startswith(".") or part in IGNORED_DIRS for part in raw.parts):
+        raise ValueError("不允许修改隐藏目录或依赖/构建目录中的文件")
+    target = (root / raw).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError("不能修改工作区之外的文件") from None
+    if target.is_symlink() or not target.is_file():
+        raise ValueError("只允许修改已存在的普通文件；不支持符号链接或新建文件")
+    if target.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError("原文件超过可修改大小上限")
+    try:
+        original = target.read_bytes()
+        original.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise ValueError("仅支持修改可读取的 UTF-8 文本文件") from None
+    digest = hashlib.sha256(original).hexdigest()
+    if not expected_sha256 or digest.lower() != expected_sha256.lower():
+        raise ValueError(f"原文件已变化或缺少正确校验值；当前 SHA-256：{digest}")
+    backup_root = Path(os.getenv("JARVIS_HOME", Path.home() / ".jarvis-v2")).expanduser() / "backups"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    backup = backup_root / stamp / raw
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    backup.write_bytes(original)
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=target.parent, delete=False) as handle:
+            temp_name = handle.name
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, target)
+    except Exception:
+        if temp_name and os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
+    return f"已修改：{raw.as_posix()}\n备份：{backup}\n原文件 SHA-256：{digest}\n新文件 SHA-256：{hashlib.sha256(content.encode('utf-8')).hexdigest()}"
+
 def describe_workspace() -> str:
     root = workspace_root()
     entries = []
@@ -52,8 +101,7 @@ def search_workspace(keyword: str) -> str:
     if len(term) < 2:
         raise ValueError("搜索关键词至少需要 2 个字符")
     root = workspace_root()
-    matches = []
-    scanned = 0
+    matches, scanned = [], 0
     for current, dirs, files in os.walk(root):
         dirs[:] = [name for name in dirs if name not in IGNORED_DIRS and not name.startswith(".")]
         for filename in files:
@@ -67,8 +115,7 @@ def search_workspace(keyword: str) -> str:
             scanned += 1
             for line_no, line in enumerate(content.splitlines(), 1):
                 if term.casefold() in line.casefold():
-                    rel = path.relative_to(root).as_posix()
-                    matches.append(f"{rel}:{line_no}: {line.strip()[:240]}")
+                    matches.append(f"{path.relative_to(root).as_posix()}:{line_no}: {line.strip()[:240]}")
                     if len(matches) >= MAX_RESULTS:
                         return f"匹配结果（最多显示 {MAX_RESULTS} 条）：\n" + "\n".join(matches)
     return f"搜索完成，检查文本文件 {scanned} 个。\n" + ("\n".join(matches) if matches else "没有找到匹配内容。")
