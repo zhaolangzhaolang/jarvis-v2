@@ -57,9 +57,11 @@ def verify_execution_evidence(step: dict) -> dict:
             continue
         kind = evidence.get("kind")
 
-        if kind == "test_report":
+        tool_name = event.get("tool_name")
+        if kind == "test_report" and tool_name == "run_tests":
             status = evidence.get("result_status")
             exit_code = evidence.get("exit_code")
+            target = evidence.get("target")
             duration = evidence.get("duration_seconds")
             valid_duration = (
                 isinstance(duration, (int, float))
@@ -67,10 +69,15 @@ def verify_execution_evidence(step: dict) -> dict:
                 and math.isfinite(duration)
                 and 0 <= duration <= _MAX_TEST_SECONDS
             )
-            if status == "passed" and exit_code == 0 and valid_duration:
+            if (
+                status == "passed"
+                and isinstance(target, str) and bool(target.strip())
+                and isinstance(exit_code, int) and not isinstance(exit_code, bool)
+                and exit_code == 0 and valid_duration
+            ):
                 checks.append({
                     "type": "test_report",
-                    "target": str(evidence.get("target", ""))[:120],
+                    "target": target[:120],
                     "exit_code": 0,
                     "duration_seconds": float(duration),
                     "message": "测试报告状态为 passed，退出码为 0，耗时符合 5 分钟上限。",
@@ -85,7 +92,7 @@ def verify_execution_evidence(step: dict) -> dict:
             else:
                 issues.append("测试报告缺少一致的 passed 状态、退出码 0 或有效耗时。")
 
-        elif kind == "file_write":
+        elif kind == "file_write" and tool_name == "write_file":
             path = evidence.get("path")
             before = evidence.get("before_sha256")
             after = evidence.get("after_sha256")
@@ -99,7 +106,7 @@ def verify_execution_evidence(step: dict) -> dict:
             else:
                 issues.append("文件写入记录缺少有效路径、前后哈希，或哈希没有变化。")
 
-        elif kind == "file_inspection":
+        elif kind == "file_inspection" and tool_name == "inspect_file":
             path = evidence.get("path")
             digest = evidence.get("sha256")
             if not isinstance(path, str) or not isinstance(digest, str) or not _HASH.fullmatch(digest):
