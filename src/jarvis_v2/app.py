@@ -10,6 +10,7 @@ from .tools import ToolRegistry
 from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair
+from .tasks import TaskStore
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -124,6 +125,7 @@ def main() -> None:
         print("请检查 JARVIS_HOME 目录是否存在且当前用户具有读写权限，然后重新启动。")
         return
     tools, evolution = ToolRegistry(memory=memory), Evolution()
+    task_store = TaskStore()
     print(f"JARVIS V2 v{__version__} 已启动。输入 /help 查看能力。")
     print(f"运行模式：{brain.status()}")
     if not brain.is_configured:
@@ -144,7 +146,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /memory 关键词  /exit")
+            print("命令：/help  /status  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-approve <授权码>  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-resume <任务ID>  /memory 关键词  /exit")
             continue
         if user_text == "/status":
             print("JARVIS:", brain.status())
@@ -378,6 +380,60 @@ def main() -> None:
                 print(tools.call("search_memory", user_text[8:]))
             except (ValueError, OSError, sqlite3.Error) as exc:
                 print(f"记忆检索失败：{exc}")
+            continue
+        if user_text == "/tasks":
+            try:
+                tasks = task_store.list_tasks()
+                print("JARVIS: 最近任务（本地持久化）：")
+                if not tasks:
+                    print("  暂无任务。")
+                for task in tasks:
+                    done = sum(step["status"] == "completed" for step in task["steps"])
+                    print(f"  {task['id']} [{task['status']}] {task['goal']} ({done}/{len(task['steps'])})")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务读取失败：{exc}")
+            continue
+        if user_text.startswith("/task-create "):
+            parts = user_text[len("/task-create "):].split("|")
+            if len(parts) < 2:
+                print("用法：/task-create <目标> | <步骤1> | <步骤2>")
+                continue
+            try:
+                task = task_store.create(parts[0], [part.strip() for part in parts[1:]])
+                print(f"JARVIS: 已保存任务 {task['id']}，共 {len(task['steps'])} 个步骤。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务创建失败：{exc}")
+            continue
+        if user_text.startswith("/task-show "):
+            try:
+                task = task_store.get(user_text[len("/task-show "):].strip())
+                print(f"JARVIS: {task['goal']} [{task['status']}]")
+                for step in task["steps"]:
+                    print(f"  {step['index']}. [{step['status']}] {step['description']}")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务读取失败：{exc}")
+            continue
+        if user_text.startswith("/task-resume "):
+            try:
+                task = task_store.resume(user_text[len("/task-resume "):].strip())
+                step = task["next_step"]
+                if step is None:
+                    print(f"JARVIS: 任务 {task['id']} 已全部完成。")
+                else:
+                    print(f"JARVIS: 任务 {task['id']} 可从第 {step['index']} 步继续：{step['description']}（当前状态：{step['status']}）。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务恢复失败：{exc}")
+            continue
+        if user_text.startswith("/task-step "):
+            parts = user_text[len("/task-step "):].split()
+            if len(parts) != 3:
+                print("用法：/task-step <任务ID> <步骤编号> <pending|in_progress|completed|blocked>")
+                continue
+            try:
+                task = task_store.update_step(parts[0], int(parts[1]), parts[2])
+                print(f"JARVIS: 已更新任务 {task['id']}，当前整体状态：{task['status']}。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务状态更新失败：{exc}")
             continue
         if user_text.startswith("/experience-feedback "):
             parts = user_text[len("/experience-feedback "):].split(maxsplit=3)
