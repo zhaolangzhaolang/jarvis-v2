@@ -455,7 +455,7 @@ def main() -> None:
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
     experience_store = ExperienceStore()
     knowledge_reasoner = KnowledgeReasoner(memory, experience_store, pattern_search=find_repair_patterns)
-    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution), experience_store=experience_store, knowledge_reasoner=knowledge_reasoner)
+    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution, capability_registry=capability_registry), experience_store=experience_store, knowledge_reasoner=knowledge_reasoner)
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
@@ -506,6 +506,10 @@ def main() -> None:
                     print("  暂无登记能力。可用 /capability-add 登记能力及验收测试。")
                 for item in items:
                     print(f"  {item['capability_id']} [{item['status']}] {item.get('name', '')} v{item.get('version', '?')}；验证={item.get('verification_status', 'not_verified')}")
+                    if item.get("proposal_id"):
+                        print(f"    关联成长提案：{item['proposal_id']}")
+                    if not item.get("acceptance_checks"):
+                        print("    尚未定义验收测试；不得验证或启用。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力清单读取失败：{exc}")
             continue
