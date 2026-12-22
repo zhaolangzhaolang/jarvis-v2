@@ -37,6 +37,17 @@ def read_workspace_file(relative_path: str) -> str:
     except UnicodeDecodeError:
         raise ValueError("暂不支持读取非 UTF-8 文本或二进制文件") from None
 
+def inspect_workspace_file(relative_path: str) -> str:
+    """Return file content together with the exact digest required for safe edits."""
+    _, target = _resolve_file(relative_path)
+    data = target.read_bytes()
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("暂不支持读取非 UTF-8 文本或二进制文件") from None
+    digest = hashlib.sha256(data).hexdigest()
+    return f"文件：{relative_path}\nSHA-256：{digest}\n--- 文件内容开始 ---\n{text}\n--- 文件内容结束 ---"
+
 def write_workspace_file(relative_path: str, content: str, expected_sha256: str) -> str:
     """Replace one existing workspace text file after hash check and backup."""
     if not isinstance(content, str):
