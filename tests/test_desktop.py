@@ -134,5 +134,35 @@ class TestDesktopDetailSnapshots(unittest.TestCase):
         self.assertIn("断言失败", rendered)
 
 
+class TestDesktopMemoryDetailSnapshot(unittest.TestCase):
+    def test_memory_detail_shows_facts_versions_and_owner_review_queue(self):
+        class MemoryFixture:
+            def fact_stats(self):
+                return {"total": 1, "history_total": 1, "goal": 1, "preference": 0,
+                        "experience": 0, "person": 0, "other": 0}
+            def list_facts(self, limit=30):
+                return [{"key": "project_goal", "content": "Windows优先开发",
+                         "category": "goal", "updated_at": "2026-12-22",
+                         "review_status": "verified_current", "reviewed_at": "2026-12-21"}]
+            def fact_history(self, key, limit=3):
+                return [{"content": "先做跨平台原型", "category": "goal",
+                         "archived_at": "2026-12-20"}]
+            def fact_lifecycle_history(self, key, limit=3):
+                return []
+            def pending_fact_approvals(self):
+                return [{"approval_id": "approval-1", "key": "project_goal",
+                         "content": "Windows优先", "category": "goal"}]
+            def fact_approval_history(self, limit=10):
+                return [{"outcome": "updated", "key": "other_fact",
+                         "reviewed_at": "2026-12-19"}]
+
+        rendered = desktop.memory_detail_snapshot(MemoryFixture())
+        self.assertIn("Windows优先开发", rendered)
+        self.assertIn("先做跨平台原型", rendered)
+        self.assertIn("verified_current", rendered)
+        self.assertIn("approval-1", rendered)
+        self.assertIn("RECENT OWNER APPROVAL OUTCOMES", rendered)
+
+
 if __name__ == "__main__":
     unittest.main()

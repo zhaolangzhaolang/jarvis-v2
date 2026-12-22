@@ -158,6 +158,67 @@ def capability_detail_snapshot(item: dict) -> str:
     return "\n".join(lines)[:12000]
 
 
+def memory_detail_snapshot(memory: Any) -> str:
+    """Build a bounded, read-only view of current facts and their provenance."""
+    stats = memory.fact_stats()
+    lines = [
+        "JARVIS / LONG-TERM MEMORY",
+        f"CURRENT FACTS  {stats.get('total', 0)}",
+        f"ARCHIVED VERSIONS  {stats.get('history_total', 0)}",
+        "CATEGORIES  " + " | ".join(
+            f"{name.upper()} {stats.get(name, 0)}"
+            for name in ("goal", "preference", "experience", "person", "other")
+        ),
+        "",
+        "CURRENT FACTS / RECENT 30",
+    ]
+    facts = memory.list_facts(limit=30)
+    if not facts:
+        lines.append("暂无长期记忆事实。")
+    for fact in facts:
+        lines.extend([
+            "",
+            f"[{fact.get('category', 'other').upper()}] {fact.get('key', 'unknown')}",
+            f"CONTENT: {str(fact.get('content', ''))[:1000]}",
+            f"UPDATED: {fact.get('updated_at', 'unknown')}",
+            f"FRESHNESS: {fact.get('review_status', 'unreviewed')}",
+            f"LAST REVIEW: {fact.get('reviewed_at') or '未审阅'}",
+        ])
+        history = memory.fact_history(fact["key"], limit=3)
+        if history:
+            lines.append("PREVIOUS VERSIONS:")
+            for version in history:
+                lines.append(
+                    f"  - {version.get('archived_at', '?')} / "
+                    f"{version.get('category', 'other')}: "
+                    f"{str(version.get('content', ''))[:500]}"
+                )
+        lifecycle = memory.fact_lifecycle_history(fact["key"], limit=3)
+        for event in lifecycle:
+            lines.append(
+                f"LIFECYCLE: {event.get('action', '?')} / "
+                f"{event.get('occurred_at', '?')} / {str(event.get('reason', ''))[:250]}"
+            )
+    pending = memory.pending_fact_approvals()
+    lines.extend(["", f"OWNER APPROVAL QUEUE  {len(pending)}"])
+    for proposal in pending[:10]:
+        lines.append(
+            f"  {proposal.get('approval_id', '?')} / {proposal.get('operation', 'update')} / "
+            f"{proposal.get('key', '?')} / {proposal.get('category', 'other')}"
+        )
+        lines.append(f"    PROPOSED: {str(proposal.get('content', ''))[:500]}")
+    decisions = memory.fact_approval_history(limit=10)
+    lines.extend(["", "RECENT OWNER APPROVAL OUTCOMES"])
+    if not decisions:
+        lines.append("  暂无审批历史")
+    for decision in decisions:
+        lines.append(
+            f"  {decision.get('outcome', '?')} / {decision.get('key', '?')} / "
+            f"{decision.get('reviewed_at', '?')}"
+        )
+    return "\n".join(lines)[:24000]
+
+
 class JarvisDesktop:
     """Small native desktop shell; model/tool work runs off the Tk event loop."""
 
@@ -251,6 +312,8 @@ class JarvisDesktop:
         intelligence_heading.pack(fill="x")
         ttk.Label(intelligence_heading, text="CAPABILITIES  /  MEMORY", font=("Consolas", 9, "bold"),
                   style="Jarvis.TLabel").pack(side="left", anchor="w")
+        ttk.Button(intelligence_heading, text="记忆详情", style="Jarvis.TButton",
+                   command=self._show_memory_detail).pack(side="right", padx=(6, 0))
         ttk.Button(intelligence_heading, text="能力详情", style="Jarvis.TButton",
                    command=self._show_latest_capability_detail).pack(side="right")
         self.capabilities_value = ttk.Label(intelligence_card, text="读取能力…", style="Jarvis.TLabel",
@@ -327,6 +390,14 @@ class JarvisDesktop:
         except Exception as exc:
             content = f"能力详情暂不可读：{type(exc).__name__}"
         self._show_detail_window("JARVIS / CAPABILITY DETAIL", content)
+
+
+    def _show_memory_detail(self) -> None:
+        try:
+            content = memory_detail_snapshot(self.memory)
+        except Exception as exc:
+            content = f"记忆详情暂不可读：{type(exc).__name__}"
+        self._show_detail_window("JARVIS / LONG-TERM MEMORY", content)
 
     def _draw_hud(self) -> None:
         """Draw a restrained sci-fi HUD tied to the actual interaction state."""
