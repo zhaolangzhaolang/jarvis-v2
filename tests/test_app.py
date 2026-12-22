@@ -453,7 +453,7 @@ class TestUpgradePlanMemoryContext(unittest.TestCase):
         self.assertIn("project_goal", evolution.analysis)
         self.assertIn("windows_setup", evolution.analysis)
         self.assertIn("需结合当前代码验证", evolution.analysis)
-        self.assertIn("区分已确认事实与历史经验", evolution.plan_text)
+        self.assertIn("区分已确认事实与历史经验", brain.messages[1]["content"])
 
     def test_upgrade_plan_still_works_without_memory(self):
         class FakeBrain:
