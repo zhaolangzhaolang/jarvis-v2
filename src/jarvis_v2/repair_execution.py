@@ -97,7 +97,14 @@ def execute_approved_repair(approval_id: str) -> str:
     except (OSError, ValueError):
         pass
 
-    verification_raw = run_workspace_tests(pending["test_target"])
+    try:
+        verification_raw = run_workspace_tests(pending["test_target"])
+    except Exception as exc:
+        verification_raw = json.dumps({
+            "status": "verification_error",
+            "target": pending["test_target"],
+            "error": f"{type(exc).__name__}: {exc}",
+        }, ensure_ascii=False)
     try:
         report_start = verification_raw.find("{")
         if report_start < 0:
