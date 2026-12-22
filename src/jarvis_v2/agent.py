@@ -5,7 +5,6 @@ from collections.abc import Callable
 from typing import Any
 
 from .dynamic_planner import DynamicExecutionPlanner
-from .capability_growth import CapabilityGrowthEngine
 
 
 class AgentOrchestrator:
