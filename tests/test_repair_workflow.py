@@ -23,6 +23,48 @@ class RepairWorkflowTests(unittest.TestCase):
         self.assertEqual(tools.call.call_count, 2)
         tools.call.assert_any_call("find_repair_patterns", "AssertionError")
 
+    def test_end_to_end_keeps_test_identity_and_source_evidence(self) -> None:
+        report = {
+            "status": "failed",
+            "target": "test_sample.py::Sample::test_broken",
+            "test_file": "tests/subpackage/test_sample.py",
+            "test_class": "Sample",
+            "test_method": "test_broken",
+            "failed_test_ids": ["subpackage.test_sample.Sample.test_broken"],
+            "failed_tests": ["FAIL: test_broken (subpackage.test_sample.Sample.test_broken)"],
+            "error_summary": "AssertionError: expected 2, got 1",
+            "source_locations": [
+                {"path": "src/jarvis_v2/engine.py", "line": 42, "function": "calculate"}
+            ],
+            "source_context": "src/jarvis_v2/engine.py:42 (calculate)\\n42: return value",
+            "evidence": [
+                {"type": "traceback_locations", "items": [
+                    {"path": "src/jarvis_v2/engine.py", "line": 42, "function": "calculate"}
+                ]}
+            ],
+        }
+        tools = Mock()
+        tools.call.side_effect = [
+            "结构化测试故障报告（JSON）：\\n" + json.dumps(report),
+            "[]",
+        ]
+
+        plan = json.loads(create_repair_plan_from_test_run(
+            tools, "test_sample.py::Sample::test_broken"
+        ))
+
+        self.assertEqual(plan["test_identity"], {
+            "file": "tests/subpackage/test_sample.py",
+            "class": "Sample",
+            "method": "test_broken",
+        })
+        self.assertEqual(plan["failed_test_ids"], report["failed_test_ids"])
+        self.assertEqual(plan["source_locations"], report["source_locations"])
+        self.assertEqual(plan["source_context"], report["source_context"])
+        self.assertEqual(plan["evidence"], report["evidence"])
+        self.assertFalse(plan["write_authorized"])
+        self.assertFalse(plan["execution_performed"])
+
     def test_passed_test_does_not_create_plan_or_query_history(self) -> None:
         tools = Mock()
         tools.call.return_value = "报告：\\n" + json.dumps({"status": "passed"})
