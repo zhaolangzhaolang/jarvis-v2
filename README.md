@@ -2,78 +2,66 @@
 
 **一个以自我进化为核心能力、由主人掌握方向和控制权的私人智能体。**
 
-最高开发原则：**快速实现能落地的大脑和手脚，持续获得新能力、持续升级自己。** 不把项目变成长期围绕 CI、测试或治理文档空转的工程。测试只用于保护真实交付。
+当前阶段优先：**先在 Windows 上跑起来，让大脑能调用真实工具完成小任务。** 暂时保持轻量，不为治理和测试堆复杂框架；后续由 JARVIS 逐步增强自身能力。
 
-## 当前目标：第一个可运行的 JARVIS
+## 当前能力
 
-- **Brain**：可插拔的大脑接口；支持 OpenAI-compatible Chat Completions API，也能在未配置模型时以本地演示模式启动。
+- **Brain**：可插拔 OpenAI-compatible Chat Completions 模型接口。
 - **Memory**：SQLite 持久化对话记忆。
-- **Body**：可注册、可审计的工具；首批提供时间和安全计算器。
-- **Evolution**：把改进想法转成升级提案；后续逐步增加代码生成、隔离测试、审批、部署和回滚。
-- **Core**：统一协调大脑、记忆、工具和升级流程；主人保留最终控制权。
+- **Body**：模型可按需调用时间和计算器工具。
+- **Evolution**：生成升级提案，逐步发展为自主研究、编码和升级。
+- **Core**：负责把模型请求交给本地已注册工具，再把结果交回模型。
 
-## 快速启动
+## Windows 快速启动
 
-需要 Python 3.11+，无第三方依赖：
+需要 Python 3.11 或更新版本。打开 PowerShell，在项目目录运行：
 
-```bash
-python -m jarvis_v2
+```powershell
+py -3.11 -m pip install -e .
+py -3.11 -m jarvis_v2
 ```
 
-在仓库根目录运行：
+也可以使用安装后的命令：
 
-```bash
-python -m pip install -e .
+```powershell
 jarvis
 ```
 
-未配置模型时会进入本地演示模式。接入兼容 Chat Completions 的模型时，设置：
+如果电脑只有一个 Python 版本，也可以把 `py -3.11` 换成 `python`。
 
-- `JARVIS_MODEL_BASE_URL`：供应商提供的 API base URL，通常包含 `/v1`，程序会在后面追加 `/chat/completions`
-- `JARVIS_MODEL_NAME`：模型名称
-- `JARVIS_MODEL_API_KEY`：密钥（只从环境变量读取，不写入仓库；仅在服务需要时设置）
-- `JARVIS_MODEL_TIMEOUT`：请求超时秒数，可选，默认 60，范围 1–300
+## 接入模型
 
-例如 macOS/Linux：
-
-```bash
-export JARVIS_MODEL_BASE_URL="https://your-provider.example/v1"
-export JARVIS_MODEL_NAME="your-model"
-export JARVIS_MODEL_API_KEY="your-key"
-jarvis
-```
-
-Windows PowerShell：
+JARVIS 不会自动选择供应商。用户自行配置兼容 Chat Completions 的服务后，才会发出模型请求：
 
 ```powershell
 $env:JARVIS_MODEL_BASE_URL="https://your-provider.example/v1"
 $env:JARVIS_MODEL_NAME="your-model"
 $env:JARVIS_MODEL_API_KEY="your-key"
-jarvis
+py -3.11 -m jarvis_v2
 ```
 
-配置模型不会自动产生费用；只有用户配置并启动对话后才会发出请求。请自行确认供应商、价格和额度。JARVIS 不会自动探测或调用任何供应商。
+可选超时设置（秒，默认 60）：
 
-## 首批命令
+```powershell
+$env:JARVIS_MODEL_TIMEOUT="90"
+```
 
-- 直接输入文字：与 JARVIS 对话
+程序会请求 `{JARVIS_MODEL_BASE_URL}/chat/completions`。API Key 只从环境变量读取，不写入仓库。请自行确认供应商价格和额度；JARVIS 不会自动探测或调用供应商。
+
+## 使用方式
+
+- 直接输入自然语言：与 JARVIS 对话
+- 例如：“现在几点？”——模型可调用时间工具
+- 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
-- `/status`：查看模型配置状态、记忆位置和可用工具（不发起网络请求）
-- `/time`：调用时间工具
-- `/calc 1 + 2 * 3`：调用安全计算器
-- `/upgrade <想增加的能力>`：生成升级提案，不会修改或部署代码
+- `/status`：查看模型配置、记忆路径和工具列表
+- `/time`：直接查看时间
+- `/calc 1 + 2 * 3`：直接计算
+- `/upgrade 希望增加网页搜索能力`：生成升级提案
 - `/exit`：退出
 
-数据默认保存在用户目录 `~/.jarvis-v2/`。
+数据默认保存在 Windows 用户目录下的 `.jarvis-v2` 文件夹中。
 
-## 进化安全边界
+## 当前阶段说明
 
-JARVIS 可以自主分析、规划和准备升级提案。对生产代码的写入、执行、部署、权限扩张和外部服务接入，必须经过主人明确授权；升级必须具备隔离验证和回滚方案。模型输出不是权限凭证。
-
-## 开发原则
-
-1. 每次迭代优先交付一个可运行、可感知的新能力。
-2. 先做真实大脑和真实手脚，再逐步增强自主进化。
-3. 模型可替换，Core 不依赖单一供应商。
-4. 先小步验证，不堆复杂框架；CI 保持轻量。
-5. 旧项目 `PROJECT-JARVIS` 仅作为经验和可选代码来源，不作为 V2 的架构模板。
+模型目前只能调用 JARVIS 明确提供的时间和计算器工具；它不能因此直接操作 Windows、运行任意命令或修改文件。先把交流、记忆和工具调用跑通，再逐步增加真正有用的电脑操作与自我升级能力。
