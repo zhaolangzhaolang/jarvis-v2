@@ -48,8 +48,21 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
     failed_ids = [x[:300] for x in report.get("failed_test_ids", [])[:20] if isinstance(x, str)]
     summary = str(report.get("error_summary", ""))[:500]
     timeout = report.get("timeout_seconds")
-    evidence = [str(x)[:500] for x in report.get("evidence", [])[:10] if isinstance(x, str)]
-    hypotheses = [str(x)[:300] for x in report.get("possible_causes", [])[:5] if isinstance(x, str)]
+    evidence = []
+    raw_evidence = report.get("evidence", [])
+    if isinstance(raw_evidence, list):
+        for item in raw_evidence[:10]:
+            if isinstance(item, str):
+                evidence.append(item[:500])
+            elif isinstance(item, dict):
+                # The test runner emits typed evidence objects; preserve their fields.
+                evidence.append({
+                    str(key)[:80]: value if isinstance(value, (str, int, float, bool)) or value is None
+                    else str(value)[:300]
+                    for key, value in list(item.items())[:12]
+                })
+    raw_hypotheses = report.get("possible_causes", [])
+    hypotheses = [str(x)[:300] for x in raw_hypotheses[:5] if isinstance(x, str)] if isinstance(raw_hypotheses, list) else []
 
     history: list[dict[str, Any]] = []
     if historical_knowledge.strip():
@@ -78,9 +91,9 @@ def build_repair_plan(failure_report: str, historical_knowledge: str = "", histo
         except json.JSONDecodeError:
             parsed_feedback = {}
         if isinstance(parsed_feedback, dict):
-            summary = parsed_feedback.get("summary")
-            if isinstance(summary, dict):
-                feedback_summary = summary
+            feedback_summary_data = parsed_feedback.get("summary")
+            if isinstance(feedback_summary_data, dict):
+                feedback_summary = feedback_summary_data
             feedback_items = parsed_feedback.get("experiences")
             if isinstance(feedback_items, list):
                 for item in feedback_items[:100]:
