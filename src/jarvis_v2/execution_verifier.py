@@ -124,13 +124,31 @@ def verify_execution_evidence(step: dict) -> dict:
                     "message": "写入后再次读取同一路径，当前哈希与写入结果一致。",
                 })
 
+    required = step.get("required_evidence", [])
+    if (
+        not isinstance(required, list)
+        or any(item not in {"test_report", "file_write"} for item in required)
+        or len(set(required)) != len(required)
+    ):
+        raise ValueError("步骤证据要求包含无效或重复类型")
+    verified_types = {item.get("type") for item in checks}
+    missing = [item for item in required if item not in verified_types]
+    for item in missing:
+        issues.append(
+            "缺少必需证据：" + (
+                "测试通过报告（test_report）。" if item == "test_report"
+                else "文件写入后哈希复核（file_write）。"
+            )
+        )
+
     if not checks and not issues:
         issues.append("没有发现足以独立核验的测试通过报告或写入后文件哈希复核。")
+    requirements_met = not missing
 
     return {
-        "status": "evidence_verified" if checks else "needs_review",
+        "status": "evidence_verified" if checks and requirements_met else "needs_review",
         "verified_checks": checks,
         "issues": issues,
-        "ready_for_owner_review": bool(checks),
+        "ready_for_owner_review": bool(checks) and requirements_met,
         "goal_completed": False,
     }
