@@ -100,7 +100,7 @@ class ToolRegistry:
             return inspect_workspace_file(value)
         if name == "write_file":
             path, content, digest = arguments.get("path"), arguments.get("content"), arguments.get("expected_sha256")
-            if not all(isinstance(value, str) and value for value in (path, content, digest)):
+            if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not digest:
                 raise ValueError("write_file 需要 path、content 和 expected_sha256 文本参数")
             return write_workspace_file(path, content, digest)
         raise KeyError(f"未授权或不存在的工具：{name}")
