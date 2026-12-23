@@ -88,7 +88,10 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("REGISTERED 2", rendered["capabilities"])
         self.assertIn("记忆检索", rendered["capabilities"])
         self.assertIn("LONG-TERM FACTS  12", rendered["memory"])
-        tasks.list_tasks.assert_called_once_with(limit=5)
+        self.assertIn("TASKS 1  /  STEPS 2", rendered["operations"])
+        self.assertIn("ACTIVE 1", rendered["operations"])
+        self.assertIn("OWNER REVIEW 0", rendered["operations"])
+        tasks.list_tasks.assert_called_once_with(limit=100)
         memory.fact_stats.assert_called_once_with()
 
     def test_empty_stores_are_reported_without_invented_counts(self):
@@ -105,6 +108,8 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("REGISTERED 0", rendered["capabilities"])
         self.assertIn("LONG-TERM FACTS  0", rendered["memory"])
         self.assertIn("OWNER REVIEW QUEUE  0", rendered["owner_queue"])
+        self.assertIn("TASKS 0  /  STEPS 0", rendered["operations"])
+        self.assertIn("暂无持久化事件", rendered["activity"])
 
 
 
@@ -123,6 +128,39 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("OWNER REVIEW QUEUE  3", rendered["owner_queue"])
         self.assertIn("MEMORY 1", rendered["owner_queue"])
         self.assertIn("REPAIR 2", rendered["owner_queue"])
+
+
+    def test_snapshot_exposes_running_attempts_reported_reviews_and_model_configuration(self):
+        tasks = Mock()
+        tasks.list_tasks.return_value = [{
+            "id": "t1", "goal": "运行Windows测试", "status": "in_progress",
+            "steps": [
+                {"status": "in_progress", "execution_attempts": [
+                    {"id": "a1", "status": "running"}]},
+                {"status": "in_progress", "execution_attempts": [
+                    {"id": "a2", "status": "reported"}]},
+            ],
+        }, {
+            "id": "t2", "goal": "准备计划", "status": "blocked",
+            "steps": [{"status": "blocked"}],
+        }]
+        capabilities = Mock()
+        capabilities.list_capabilities.side_effect = [[], []]
+        memory = Mock()
+        memory.fact_stats.return_value = {"total": 0, "history_total": 0}
+        memory.pending_fact_approvals.return_value = []
+        brain = Mock()
+        brain.is_configured = True
+        brain.status.return_value = "remote model configured"
+        with patch.object(desktop, "list_pending_repair_approvals", return_value=[]):
+            rendered = desktop.dashboard_snapshot(tasks, capabilities, memory, brain)
+        self.assertIn("TASKS 2  /  STEPS 3", rendered["operations"])
+        self.assertIn("ACTIVE 1", rendered["operations"])
+        self.assertIn("BLOCKED 1", rendered["operations"])
+        self.assertIn("RUNNING ATTEMPTS 1", rendered["operations"])
+        self.assertIn("OWNER REVIEW 1", rendered["operations"])
+        self.assertIn("MODEL  CONFIGURED", rendered["model"])
+        self.assertIn("CONFIGURATION ONLY", rendered["model"])
 
 
 class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):

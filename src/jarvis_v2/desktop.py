@@ -51,13 +51,15 @@ def create_runtime():
     return brain, memory, tools
 
 
-def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[str, str]:
-    """Build a read-only dashboard from the same persistent stores used by JARVIS."""
+def dashboard_snapshot(
+    task_store: Any, capabilities: Any, memory: Any, brain: Any | None = None
+) -> dict[str, str]:
+    """Build a read-only operational dashboard from persistent local stores."""
     try:
-        tasks = task_store.list_tasks(limit=5)
-        if tasks:
+        all_tasks = task_store.list_tasks(limit=100)
+        if all_tasks:
             task_lines = []
-            for task in tasks:
+            for task in all_tasks[:5]:
                 steps = task.get("steps", [])
                 completed = sum(step.get("status") == "completed" for step in steps)
                 task_lines.append(
@@ -66,21 +68,56 @@ def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[
                 )
                 next_step = next((step for step in steps if step.get("status") != "completed"), None)
                 if next_step:
-                    task_lines.append(
-                        f"      NEXT: {str(next_step.get('description', '待确定'))[:64]}"
-                    )
+                    task_lines.append(f"      NEXT: {str(next_step.get('description', '待确定'))[:64]}")
                     latest_result = next_step.get("last_result")
                     if latest_result:
                         task_lines.append(f"      REPORT: {str(latest_result).splitlines()[0][:64]}")
                 blocked = next((step for step in steps if step.get("status") == "blocked"), None)
                 if blocked:
-                    reason = blocked.get("block_reason") or "等待处理"
-                    task_lines.append(f"      BLOCKED: {str(reason)[:64]}")
+                    task_lines.append(f"      BLOCKED: {str(blocked.get('block_reason') or '等待处理')[:64]}")
             task_text = "\n".join(task_lines)
         else:
             task_text = "暂无持久化任务"
+
+        task_counts = {
+            status: sum(task.get("status") == status for task in all_tasks)
+            for status in ("pending", "in_progress", "blocked", "completed")
+        }
+        step_count = sum(len(task.get("steps", [])) for task in all_tasks)
+        running_attempts = sum(
+            attempt.get("status") == "running"
+            for task in all_tasks for step in task.get("steps", [])
+            for attempt in step.get("execution_attempts", [])[-20:]
+        )
+        owner_review_steps = sum(
+            bool(step.get("execution_attempts"))
+            and step.get("execution_attempts", [])[-1].get("status") == "reported"
+            and step.get("status") != "completed"
+            for task in all_tasks for step in task.get("steps", [])
+        )
+        operations_text = (
+            f"TASKS {len(all_tasks)}  /  STEPS {step_count}\n"
+            f"PENDING {task_counts['pending']}  ACTIVE {task_counts['in_progress']}  "
+            f"BLOCKED {task_counts['blocked']}  DONE {task_counts['completed']}\n"
+            f"RUNNING ATTEMPTS {running_attempts}  /  OWNER REVIEW {owner_review_steps}"
+        )
+        try:
+            latest_events = task_activity_feed(all_tasks, limit=1)
+            if latest_events:
+                latest = latest_events[0]
+                activity_text = (
+                    f"RECENT ACTIVITY  {latest.get('event_type', 'event').upper()}\n"
+                    f"{str(latest.get('task_goal', '未命名任务'))[:58]}\n"
+                    f"{str(latest.get('timestamp', '时间未记录'))}"
+                )
+            else:
+                activity_text = "RECENT ACTIVITY  暂无持久化事件"
+        except Exception as exc:
+            activity_text = f"活动数据暂不可读：{type(exc).__name__}"
     except Exception as exc:
         task_text = f"任务数据暂不可读：{type(exc).__name__}"
+        operations_text = "OPERATIONAL COUNTS  UNAVAILABLE"
+        activity_text = "RECENT ACTIVITY  UNAVAILABLE"
 
     try:
         items = capabilities.list_capabilities(limit=5)
@@ -124,9 +161,21 @@ def dashboard_snapshot(task_store: Any, capabilities: Any, memory: Any) -> dict[
         f"OWNER REVIEW QUEUE  {memory_pending + repair_pending}\n"
         f"MEMORY {memory_pending}   REPAIR {repair_pending}"
     )
+    if brain is None:
+        model_text = "MODEL  STATUS NOT PROVIDED"
+    else:
+        try:
+            model_text = (
+                f"MODEL  {'CONFIGURED' if brain.is_configured else 'NOT CONFIGURED'}\n"
+                f"MODE  {brain.status()}  /  CONFIGURATION ONLY"
+            )
+        except Exception as exc:
+            model_text = f"MODEL STATUS UNAVAILABLE  {type(exc).__name__}"
     return {
         "tasks": task_text, "capabilities": capability_text,
         "memory": memory_text, "owner_queue": owner_queue_text,
+        "operations": operations_text, "activity": activity_text,
+        "model": model_text,
     }
 
 
@@ -1171,6 +1220,11 @@ class JarvisDesktop:
         self.tasks_value = ttk.Label(task_card, text="读取任务…", style="Jarvis.TLabel",
                                      justify="left", wraplength=460)
         self.tasks_value.pack(anchor="w", fill="x", pady=(5, 0))
+        self.operations_value = ttk.Label(
+            task_card, text="", style="Jarvis.TLabel",
+            justify="left", wraplength=460, font=("Consolas", 8),
+        )
+        self.operations_value.pack(anchor="w", fill="x", pady=(8, 0))
         intelligence_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
         intelligence_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
         intelligence_heading = ttk.Frame(intelligence_card, style="Jarvis.TFrame")
@@ -1191,6 +1245,16 @@ class JarvisDesktop:
         self.owner_queue_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel",
                                            font=("Consolas", 9, "bold"))
         self.owner_queue_value.pack(anchor="w", pady=(5, 0))
+        self.activity_value = ttk.Label(
+            intelligence_card, text="", style="Jarvis.TLabel",
+            justify="left", wraplength=460, font=("Consolas", 8),
+        )
+        self.activity_value.pack(anchor="w", pady=(8, 0))
+        self.model_value = ttk.Label(
+            intelligence_card, text="", style="Jarvis.TLabel",
+            justify="left", wraplength=460, font=("Consolas", 8),
+        )
+        self.model_value.pack(anchor="w", pady=(5, 0))
         self._refresh_dashboard()
 
         self._hud_state = "STANDBY"
@@ -1226,11 +1290,16 @@ class JarvisDesktop:
 
     def _refresh_dashboard(self) -> None:
         """Refresh local read-only panels; never perform model or tool work here."""
-        snapshot = dashboard_snapshot(self.tools.task_store, self.capabilities, self.memory)
+        snapshot = dashboard_snapshot(
+            self.tools.task_store, self.capabilities, self.memory, self.brain
+        )
         self.tasks_value.configure(text=snapshot["tasks"])
+        self.operations_value.configure(text=snapshot["operations"])
         self.capabilities_value.configure(text=snapshot["capabilities"])
         self.memory_value.configure(text=snapshot["memory"])
         self.owner_queue_value.configure(text=snapshot["owner_queue"])
+        self.activity_value.configure(text=snapshot["activity"])
+        self.model_value.configure(text=snapshot["model"])
 
 
     def _show_detail_window(self, title: str, content: str) -> None:
