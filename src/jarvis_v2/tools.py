@@ -13,6 +13,7 @@ from .repair_execution import prepare_repair_change
 from .memory import Memory
 from .tasks import TaskStore
 from .windows_apps import list_applications as list_windows_applications, launch_application
+from .browser_launcher import open_url as launch_browser_url
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
@@ -35,7 +36,7 @@ class ToolRegistry:
     def __init__(self, memory: Memory | None = None, task_store: TaskStore | None = None) -> None:
         self.memory = memory
         self.task_store = task_store or TaskStore()
-        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "list_applications": self.list_applications, "open_application": self.open_application}
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "list_applications": self.list_applications, "open_application": self.open_application, "open_url": self.open_url}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
@@ -143,6 +144,10 @@ class ToolRegistry:
     def open_application(app_id: str) -> str:
         return launch_application(app_id)
 
+    @staticmethod
+    def open_url(url: str) -> str:
+        return launch_browser_url(url)
+
     def names(self) -> list[str]:
         return sorted(self._tools)
 
@@ -159,6 +164,14 @@ class ToolRegistry:
             if not isinstance(app_id, str):
                 raise ValueError("open_application 参数 app_id 必须是文本")
             return self.open_application(app_id)
+
+        if name == "open_url":
+            if not isinstance(argument, dict):
+                raise ValueError("open_url 必须提供参数对象")
+            url = argument.get("url")
+            if not isinstance(url, str):
+                raise ValueError("open_url 参数 url 必须是文本")
+            return self.open_url(url)
 
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
@@ -233,6 +246,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_applications", "description": "列出 JARVIS 允许尝试启动的 Windows 桌面应用；只返回固定白名单，不扫描或执行任意程序。", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "open_application", "description": "启动一个固定白名单中的 Windows 桌面应用。只能传入 list_applications 返回的 app_id；不接受命令行、路径、参数或 shell 命令。只在主人明确要求打开应用或执行的任务明确包含此动作时调用。", "parameters": {"type": "object", "properties": {"app_id": {"type": "string", "enum": ["notepad", "calculator", "file_explorer", "paint", "task_manager", "terminal"]}}, "required": ["app_id"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "open_url", "description": "仅在主人明确要求打开网页或任务明确包含打开页面时，调用系统默认浏览器打开一个 HTTP(S) URL。不会读取页面内容、提交表单或登录账号。", "parameters": {"type": "object", "properties": {"url": {"type": "string", "minLength": 1, "maxLength": 2048}}, "required": ["url"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成待主人审批的文件修复；修改现有文件时绑定当前 SHA-256，新建文件时 expected_sha256 使用 NEW_FILE；完整 diff 只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}, "test_target": {"type": "string", "description": "批准写入后自动执行的精确测试目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["path", "content", "expected_sha256", "test_target"], "additionalProperties": False}}},
         ]
@@ -355,6 +369,11 @@ class ToolRegistry:
             if not isinstance(app_id, str):
                 raise ValueError("open_application 参数 app_id 必须是文本")
             return self.open_application(app_id)
+        if name == "open_url":
+            url = arguments.get("url")
+            if not isinstance(url, str):
+                raise ValueError("open_url 参数 url 必须是文本")
+            return self.open_url(url)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
