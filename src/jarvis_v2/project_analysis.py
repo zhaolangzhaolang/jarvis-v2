@@ -1,4 +1,4 @@
-"""Lightweight structural analysis of a Python project."""
+"""Lightweight structural analysis of a Python project and its local import graph."""
 from __future__ import annotations
 
 import ast
@@ -8,6 +8,63 @@ from pathlib import Path
 IGNORED = {".git", ".venv", "venv", "__pycache__", "node_modules", "dist", "build"}
 MAX_PYTHON_FILES = 300
 MAX_FILE_BYTES = 256_000
+
+
+def _module_aliases(relative: str) -> list[str]:
+    parts = relative[:-3].split("/")
+    if parts[-1] == "__init__":
+        parts.pop()
+    aliases = []
+    for index in range(len(parts)):
+        candidate = ".".join(parts[index:])
+        if candidate and ( "." in candidate or len(parts) == 1):
+            aliases.append(candidate)
+    return aliases
+
+
+def _resolve_local_imports(
+    relative: str,
+    tree: ast.AST,
+    aliases_by_path: dict[str, list[str]],
+    paths_by_alias: dict[str, set[str]],
+) -> set[str]:
+    aliases = aliases_by_path.get(relative, [])
+    module_name = next((item for item in aliases if item.count(".") == max(
+        (candidate.count(".") for candidate in aliases), default=-1
+    )), relative[:-3].replace("/", "."))
+    is_package = relative.endswith("/__init__.py") or relative == "__init__.py"
+    package = module_name if is_package else module_name.rpartition(".")[0]
+    package_parts = package.split(".") if package else []
+    resolved: set[str] = set()
+
+    def add_candidate(candidate: str) -> None:
+        for path in paths_by_alias.get(candidate, set()):
+            if path != relative:
+                resolved.add(path)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                add_candidate(item.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                keep = max(0, len(package_parts) - node.level + 1)
+                prefix = package_parts[:keep]
+                if node.module:
+                    prefix.extend(node.module.split("."))
+                base = ".".join(prefix)
+                if node.module:
+                    add_candidate(base)
+                else:
+                    for item in node.names:
+                        if item.name != "*":
+                            add_candidate(f"{base}.{item.name}" if base else item.name)
+            elif node.module:
+                add_candidate(node.module)
+                for item in node.names:
+                    if item.name != "*":
+                        add_candidate(f"{node.module}.{item.name}")
+    return resolved
 
 
 def analyze_project() -> str:
@@ -32,10 +89,15 @@ def analyze_project() -> str:
         python_files = python_files[:MAX_PYTHON_FILES]
 
     modules: list[str] = []
-    imports: dict[str, set[str]] = {}
+    parsed: dict[str, ast.AST] = {}
+    aliases_by_path: dict[str, list[str]] = {}
+    paths_by_alias: dict[str, set[str]] = {}
+    sources: dict[str, str] = {}
     symbols: list[str] = []
     issues: list[str] = []
     todo: list[str] = []
+    external_imports: dict[str, set[str]] = {}
+
     for path in python_files:
         relative = path.relative_to(root).as_posix()
         try:
@@ -47,27 +109,42 @@ def analyze_project() -> str:
             issues.append(f"{relative}: 无法按 UTF-8 读取")
             continue
         modules.append(relative)
+        sources[relative] = source
+        aliases = _module_aliases(relative)
+        aliases_by_path[relative] = aliases
+        for alias in aliases:
+            paths_by_alias.setdefault(alias, set()).add(relative)
         try:
             tree = ast.parse(source, filename=relative)
         except SyntaxError as exc:
             issues.append(f"{relative}:{exc.lineno or 1}: Python 语法错误：{exc.msg}")
             continue
+        parsed[relative] = tree
         names = []
         dependencies = set()
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name not in names:
                 names.append(node.name)
             elif isinstance(node, ast.Import):
-                dependencies.update(alias.name.split(".")[0] for alias in node.names)
+                dependencies.update(alias.name for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
-                dependencies.add(node.module.split(".")[0])
+                dependencies.add(("." * node.level) + node.module)
         if names:
             symbols.append(f"{relative}: " + ", ".join(names[:12]))
         if dependencies:
-            imports[relative] = dependencies
+            external_imports[relative] = dependencies
         for line_no, line in enumerate(source.splitlines(), 1):
             if any(marker in line for marker in ("TODO", "FIXME", "XXX")):
                 todo.append(f"{relative}:{line_no}: {line.strip()[:160]}")
+
+    local_dependencies = {
+        relative: _resolve_local_imports(relative, tree, aliases_by_path, paths_by_alias)
+        for relative, tree in parsed.items()
+    }
+    reverse_dependencies: dict[str, set[str]] = {relative: set() for relative in modules}
+    for relative, dependencies in local_dependencies.items():
+        for dependency in dependencies:
+            reverse_dependencies.setdefault(dependency, set()).add(relative)
 
     lines = [
         f"项目结构分析：{root}",
@@ -79,13 +156,31 @@ def analyze_project() -> str:
     lines.extend(f"- {name}" for name in modules[:100])
     lines.extend(["", "主要类/函数："])
     lines.extend(f"- {item}" for item in symbols[:60] or ["未发现"])
-    lines.extend(["", "模块导入关系（按文件列出外部/内部顶层模块名）："])
-    lines.extend(f"- {name} -> {', '.join(sorted(deps))}" for name, deps in list(imports.items())[:60])
+    lines.extend(["", "已解析的项目内部依赖（由 AST 导入语句推导，不代表运行时调用关系）："])
+    dependency_lines = [
+        f"- {name} -> {', '.join(sorted(deps)) if deps else '无内部依赖'}"
+        for name, deps in sorted(local_dependencies.items())
+    ]
+    lines.extend(dependency_lines[:100] or ["- 未发现可解析的内部依赖"])
+    lines.extend(["", "反向依赖（哪些文件导入了该文件，可用于评估修改影响面）："])
+    reverse_lines = [
+        f"- {name} <- {', '.join(sorted(dependents)) if dependents else '无已发现的内部引用'}"
+        for name, dependents in sorted(reverse_dependencies.items())
+    ]
+    lines.extend(reverse_lines[:100] or ["- 未发现"])
+    lines.extend(["", "原始导入声明（含无法映射到本项目文件的外部/第三方模块）："])
+    lines.extend(
+        f"- {name} -> {', '.join(sorted(deps))}"
+        for name, deps in list(external_imports.items())[:60]
+    )
     lines.extend(["", "初步问题："])
     lines.extend(f"- {item}" for item in issues[:30] or ["未发现 Python 语法错误或读取问题"])
     lines.extend(["", "待办标记："])
     lines.extend(f"- {item}" for item in todo[:30] or ["未发现 TODO/FIXME/XXX"])
     if len(todo) > 30:
         lines.append(f"- 另有 {len(todo) - 30} 条未显示")
-    lines.extend(["", "说明：这是静态结构扫描，不代表运行测试、验证依赖或证明代码正确。"])
+    lines.extend([
+        "",
+        "说明：依赖图仅基于静态 import 语句，可能遗漏动态导入、插件加载和运行时调用；修改前仍须 inspect_file 核对源码与 SHA-256。静态分析不代表运行测试或证明代码正确。",
+    ])
     return "\n".join(lines)
