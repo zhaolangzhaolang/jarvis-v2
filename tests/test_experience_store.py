@@ -205,7 +205,7 @@ class ExperienceStoreTests(unittest.TestCase):
     def test_corrupt_interior_journal_record_fails_closed(self):
         self.record()
         with self.store.path.open("ab") as handle:
-            handle.write(b'{"event": broken}\\n')
+            handle.write(b'{"event": broken}\n')
         self.record(attempt_id="attempt-2")
         with self.assertRaisesRegex(ValueError, "第 2 行 JSON 损坏"):
             self.store.list_recent()
@@ -227,7 +227,7 @@ class ExperienceStoreTests(unittest.TestCase):
                 "experience_id": identity,
                 "feedback_result": "uncertain",
                 "feedback_note": str(index),
-            }, separators=(",", ":")) + "\\n"
+            }, separators=(",", ":")) + "\n"
             for index in range(5000)
         ]
         with self.store.path.open("a", encoding="utf-8") as handle:
