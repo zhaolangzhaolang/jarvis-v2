@@ -179,6 +179,7 @@ class ToolRegistry:
 
     def prepare_browser_action_plan(self, actions: list[dict]) -> str:
         """Prepare a read-only, owner-reviewable plan for ordinary text fields."""
+        self._pending_browser_action_plan = None
         raw = self.browser.inspect_controls()
         try:
             snapshot = json.loads(raw)
