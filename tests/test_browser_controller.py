@@ -152,9 +152,8 @@ class BrowserControllerTests(unittest.TestCase):
                 ("New tab", "新窗口"),
             ):
                 with self.subTest(name=name):
-                    result = json.loads(self.controller._dispatch(FakeContext(page), "click_link", name))
-                    self.assertEqual(result["status"], "error")
-                    self.assertIn(expected, result["error"])
+                    with self.assertRaisesRegex(ValueError, expected):
+                        self.controller._dispatch(FakeContext(page), "click_link", name)
 
     def test_request_guard_aborts_non_http_resources(self):
         route = FakeRoute("file:///C:/Windows/win.ini")
