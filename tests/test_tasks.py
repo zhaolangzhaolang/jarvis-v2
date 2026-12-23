@@ -836,9 +836,6 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             self.assertEqual(store.get(task["id"])["steps"][1].get("execution_attempts", []), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_browser_task_context_returns_bounded_untrusted_evidence_without_mutation(self):
         task = self.store.create("完成公开网页资料整理", ["打开网页并检查资料", "整理结果"])
@@ -865,3 +862,6 @@ if __name__ == "__main__":
             self.store.browser_task_context(task["id"], True)
         with self.assertRaisesRegex(ValueError, "步骤编号不存在"):
             self.store.browser_task_context(task["id"], 2)
+
+if __name__ == "__main__":
+    unittest.main()
