@@ -1,0 +1,91 @@
+"""Small cross-platform advisory file lock for local JSON stores."""
+from __future__ import annotations
+
+import os
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+_REGISTRY_GUARD = threading.Lock()
+_LOCKS: dict[str, threading.RLock] = {}
+_DEPTHS = threading.local()
+
+
+class InterProcessFileLock:
+    """Serialize cooperating threads and processes using one stable lock file."""
+
+    def __init__(self, path: str | Path, timeout: float = 10.0) -> None:
+        self.path = Path(path)
+        self.timeout = timeout
+        self.key = str(self.path.resolve())
+        with _REGISTRY_GUARD:
+            self._thread_lock = _LOCKS.setdefault(self.key, threading.RLock())
+
+    def _acquire_os_lock(self, stream) -> None:
+        deadline = time.monotonic() + self.timeout
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(0)
+            if not stream.read(1):
+                stream.seek(0)
+                stream.write(b"\\0")
+                stream.flush()
+            while True:
+                try:
+                    stream.seek(0)
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    return
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"等待存储锁超时：{self.path}")
+                    time.sleep(0.05)
+        else:
+            import fcntl
+            while True:
+                try:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"等待存储锁超时：{self.path}")
+                    time.sleep(0.05)
+
+    @contextmanager
+    def acquire(self) -> Iterator[None]:
+        self._thread_lock.acquire()
+        depths = getattr(_DEPTHS, "values", None)
+        if depths is None:
+            depths = {}
+            _DEPTHS.values = depths
+        depth = depths.get(self.key, 0)
+        stream = None
+        try:
+            if depth:
+                depths[self.key] = depth + 1
+            else:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                stream = self.path.open("a+b")
+                self._acquire_os_lock(stream)
+                depths[self.key] = 1
+            try:
+                yield
+            finally:
+                if depth:
+                    depths[self.key] = depth
+                else:
+                    depths.pop(self.key, None)
+                    if stream is not None:
+                        if os.name == "nt":
+                            import msvcrt
+                            stream.seek(0)
+                            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                        else:
+                            import fcntl
+                            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                        stream.close()
+        finally:
+            if stream is not None and not stream.closed:
+                stream.close()
+            self._thread_lock.release()
