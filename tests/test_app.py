@@ -974,6 +974,38 @@ class TestBrowserToolEvidence(unittest.TestCase):
         self.assertEqual(summary["result_status"], "closed")
 
 
+    def test_control_inspection_evidence_keeps_counts_not_page_labels(self):
+        raw = __import__("json").dumps({
+            "status": "controls_inspected",
+            "url": "https://example.com/form?session=secret",
+            "title": "Example",
+            "controls": [{
+                "label": "Private account label", "type": "text",
+                "name": "account", "placeholder": "private",
+            }],
+            "controls_truncated": False,
+        })
+        summary = app.summarize_tool_result("browser_inspect_controls", raw)
+        self.assertEqual(summary["kind"], "browser_controls_inspection")
+        self.assertEqual(summary["control_count"], 1)
+        self.assertEqual(summary["url"], "https://example.com/form")
+        self.assertNotIn("Private account label", str(summary))
+        self.assertNotIn("secret", str(summary))
+
+    def test_control_inspection_evidence_formatter_is_read_only(self):
+        rendered = app.format_tool_result_evidence({
+            "result_length": 100,
+            "result_evidence": {
+                "kind": "browser_controls_inspection",
+                "result_status": "controls_inspected",
+                "url": "https://example.com",
+                "control_count": 7,
+                "controls_truncated": False,
+            },
+        })
+        self.assertIn("可见控件：7", rendered)
+        self.assertIn("未读取输入值", rendered)
+
     def test_browser_url_evidence_rejects_credentials(self):
         self.assertEqual(
             app._summarize_browser_url("https://user:secret@example.com/path"),
