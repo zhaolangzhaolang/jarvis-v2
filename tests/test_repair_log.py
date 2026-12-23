@@ -75,6 +75,16 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(recovery["owner_review"]["snapshot_sha256"], result["snapshot_sha256"])
             self.assertEqual(recovery["owner_review"]["evidence"], "已核对文件哈希和当前内容。")
             self.assertEqual(recovery["owner_review"]["reviewed_at"], result["reviewed_at"])
+            from jarvis_v2.repair_log import format_repair_recovery
+            report = format_repair_recovery({
+                "recovery_status": "open_work_found",
+                "open_issue_count": 0,
+                "interrupted_batch_count": 1,
+                "interrupted_batches": recovery,
+            })
+            self.assertIn("主人最近核对：accept_snapshot", report)
+            self.assertIn("已核对文件哈希和当前内容", report)
+            self.assertIn("文件状态可能已变化", report)
             self.assertEqual(recovery["files"][0]["reconciliation"], "matches_expected")
             self.assertEqual((root / "sample.py").read_bytes(), content)
             self.assertEqual(len(read_repair_batch_recovery(workspace=root)), 1)
