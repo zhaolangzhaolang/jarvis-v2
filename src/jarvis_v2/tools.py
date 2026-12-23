@@ -166,6 +166,10 @@ class ToolRegistry:
     def browser_inspect(self) -> str:
         return self.browser.inspect()
 
+    def browser_screenshot(self) -> str:
+        """Capture a bounded viewport image for the local desktop panel."""
+        return self.browser.screenshot()
+
     def browser_click_link(self, text: str) -> str:
         return self.browser.click_link(text)
 
