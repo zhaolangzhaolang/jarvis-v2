@@ -694,6 +694,22 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("不能视为当前完成证据", prompt)
         self.assertIn("只处理第 2 步", prompt)
 
+    def test_prompt_includes_bounded_live_project_analysis(self):
+        task = {"goal": "完善项目开发流程", "id": "task-project-context"}
+        step = {"index": 1, "description": "检查当前开发模块", "status": "pending"}
+        context = "项目模块：src/jarvis_v2/app.py"
+        prompt = app.build_task_step_prompt(task, step, project_context=context)
+        self.assertIn(context, prompt)
+        self.assertIn("只读结构证据", prompt)
+        self.assertIn("不要臆造文件、类或工具", prompt)
+
+    def test_prompt_truncates_live_project_analysis(self):
+        task = {"goal": "目标", "id": "task-project-context-bounded"}
+        step = {"index": 1, "description": "检查", "status": "pending"}
+        prompt = app.build_task_step_prompt(task, step, project_context="X" * 13000)
+        self.assertIn("X" * 12000, prompt)
+        self.assertNotIn("X" * 12001, prompt)
+
     def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
         task = {"goal": "验证文件修改", "id": "task123"}
         step = {

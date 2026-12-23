@@ -392,7 +392,10 @@ def format_task_context(task: dict) -> list[str]:
     return lines
 
 
-def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None) -> str:
+def build_task_step_prompt(
+    task: dict, step: dict, memory: Memory | None = None,
+    project_context: str = "",
+) -> str:
     """Build a one-step execution prompt with persisted recovery context."""
     prompt = (
         f"请继续已保存任务“{task['goal']}”。本轮只处理第 {step['index']} 步："
@@ -401,6 +404,12 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    if isinstance(project_context, str) and project_context.strip():
+        prompt += (
+            "\\n\\n当前项目静态分析（只读结构证据，最多 12000 字符；可能不完整，必须按需读取源码核对）：\\n"
+            + project_context[:12000]
+            + "\\n不要臆造文件、类或工具；项目分析不代表文件已修改或测试已通过。"
+        )
     task_context = task.get("context")
     if isinstance(task_context, dict) and task_context.get("type") == "capability_proposal":
         proposal_id = task_context.get("proposal_id", "unknown")
@@ -1386,11 +1395,20 @@ def main() -> None:
                     print("JARVIS: 若上次尝试已结束但尚未核验，先检查实际结果；确认允许重试后，可用 /task-step <任务ID> <步骤编号> pending 显式重置，再运行 /task-work。")
                     print("JARVIS: 若仍有 running 尝试，核对外部状态后使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
+                    project_context = ""
+                    try:
+                        project_context = tools.call("analyze_project")
+                        if not isinstance(project_context, str):
+                            project_context = ""
+                    except (ValueError, OSError, RuntimeError) as analysis_error:
+                        print(f"JARVIS: 本步骤项目分析暂不可用，将继续按任务与现有证据处理：{analysis_error}")
                     owner_review_artifacts = []
                     outcome = agent.run_one_step(
                         task_id,
                         prepare_step=prepare_task_step,
-                        build_prompt=lambda current_task, current_step: build_task_step_prompt(current_task, current_step, memory),
+                        build_prompt=lambda current_task, current_step: build_task_step_prompt(
+                            current_task, current_step, memory, project_context=project_context
+                        ),
                         execute=lambda prompt, events, plan: ask_jarvis(
                             brain, memory, tools, prompt, raise_model_errors=True,
                             tool_events=events,
