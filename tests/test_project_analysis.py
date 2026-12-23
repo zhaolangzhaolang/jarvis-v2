@@ -652,18 +652,18 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "import importlib as loader\\n"
-                "from importlib import import_module as load\\n"
-                "def valid(name):\\n"
-                "    return loader.import_module(name)\\n"
-                "def parameter_shadow(load, name):\\n"
-                "    return load(name)\\n"
-                "def reassigned(name):\\n"
-                "    load = lambda value: value\\n"
-                "    return load(name)\\n"
-                "def module_shadow(name):\\n"
-                "    loader = object()\\n"
-                "    return loader.import_module(name)\\n",
+                "import importlib as loader\n"
+                "from importlib import import_module as load\n"
+                "def valid(name):\n"
+                "    return loader.import_module(name)\n"
+                "def parameter_shadow(load, name):\n"
+                "    return load(name)\n"
+                "def reassigned(name):\n"
+                "    load = lambda value: value\n"
+                "    return load(name)\n"
+                "def module_shadow(name):\n"
+                "    loader = object()\n"
+                "    return loader.import_module(name)\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
