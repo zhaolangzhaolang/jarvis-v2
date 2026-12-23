@@ -233,8 +233,19 @@ def task_execution_timeline_snapshot(task: dict) -> str:
 
     for revision in task.get("plan_revision_history", [])[-20:]:
         if isinstance(revision, dict):
+            revision_steps = revision.get("steps", [])
             add(revision.get("at"), 0,
-                f"PLAN REVISION ARCHIVED  {revision.get('revision_id', 'unknown')}")
+                f"PLAN REVISION ARCHIVED  {revision.get('revision_id', 'unknown')} / "
+                f"PRIOR GOAL={str(revision.get('goal', '未记录'))[:180]} / "
+                f"PRIORITY={revision.get('priority', '未记录')} / STEPS={len(revision_steps) if isinstance(revision_steps, list) else 'unknown'}")
+            if isinstance(revision_steps, list):
+                for prior_step in revision_steps[:50]:
+                    if isinstance(prior_step, dict):
+                        add(revision.get("at"), 1,
+                            f"PLAN REVISION STEP {prior_step.get('index', '?')}  "
+                            f"{str(prior_step.get('description', ''))[:180]} / "
+                            f"STATUS={prior_step.get('status', 'unknown')} / "
+                            f"DEPENDS ON={prior_step.get('depends_on', [])}")
 
     for step in task.get("steps", [])[:50]:
         index = step.get("index", "?")
@@ -250,7 +261,9 @@ def task_execution_timeline_snapshot(task: dict) -> str:
                 if change.get("reason"):
                     detail += f"\n  REASON: {str(change['reason'])[:240]}"
                 if change.get("evidence"):
+                    detail += f"\n  OWNER DECISION: COMPLETION CONFIRMED"
                     detail += f"\n  OWNER CONFIRMATION: {str(change['evidence'])[:500]}"
+                    detail += f"\n  CONFIRMED AT: {timestamp or '时间未记录'}"
                 add(timestamp, 1, detail)
             elif event_type == "execution_report":
                 add(step.get("result_updated_at") or timestamp, 3,
@@ -260,9 +273,22 @@ def task_execution_timeline_snapshot(task: dict) -> str:
                     f"STEP {index}  OWNER-APPROVED REPAIR LINKED  {change.get('approval_id', 'unknown')}")
         for repair in step.get("owner_approved_repairs", [])[-20:]:
             if isinstance(repair, dict):
-                add(repair.get("recorded_at"), 3,
-                    f"STEP {index}  REPAIR RESULT  {repair.get('status', 'unknown')} / "
-                    f"{repair.get('verification_status', 'unknown')} / {repair.get('path', '')}")
+                repair_detail = (
+                    f"STEP {index}  OWNER-APPROVED REPAIR RESULT  "
+                    f"{repair.get('approval_id', 'unknown')} / "
+                    f"{repair.get('status', 'unknown')} / "
+                    f"{repair.get('verification_status', 'unknown')} / "
+                    f"{repair.get('path', '')}"
+                )
+                if repair.get("verification_target"):
+                    repair_detail += f" / TARGET={str(repair['verification_target'])[:160]}"
+                if repair.get("exit_code") is not None:
+                    repair_detail += f" / EXIT={repair['exit_code']}"
+                if repair.get("duration_seconds") is not None:
+                    repair_detail += f" / DURATION={repair['duration_seconds']}s"
+                if repair.get("proposed_sha256"):
+                    repair_detail += f" / SHA256={repair['proposed_sha256']}"
+                add(repair.get("recorded_at"), 3, repair_detail)
 
         for attempt in step.get("execution_attempts", [])[-20:]:
             if not isinstance(attempt, dict):

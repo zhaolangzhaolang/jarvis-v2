@@ -541,6 +541,39 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
         self.assertLess(rendered.index("10:01:00"), rendered.index("10:03:00"))
         self.assertLess(rendered.index("10:03:00"), rendered.index("10:05:00"))
 
+    def test_timeline_exposes_owner_decisions_repair_audit_and_plan_revision(self):
+        rendered = desktop.task_execution_timeline_snapshot({
+            "id": "lifecycle-1", "goal": "统一生命周期", "status": "in_progress",
+            "plan_revision_history": [{
+                "revision_id": "rev-old", "at": "2026-12-23T07:00:00Z",
+                "goal": "旧目标", "priority": "low",
+                "steps": [{"index": 1, "description": "旧步骤", "status": "pending", "depends_on": []}],
+            }],
+            "steps": [{
+                "index": 1, "description": "主人核验与修复", "status": "completed",
+                "status_history": [{
+                    "type": "status", "from": "in_progress", "to": "completed",
+                    "at": "2026-12-23T08:00:00Z", "evidence": "主人已核对最终输出",
+                }],
+                "owner_approved_repairs": [{
+                    "approval_id": "repair-9", "recorded_at": "2026-12-23T07:30:00Z",
+                    "status": "applied", "verification_status": "verified",
+                    "path": "src/jarvis.py", "verification_target": "修复回归测试",
+                    "exit_code": 0, "duration_seconds": 12.5, "proposed_sha256": "a" * 64,
+                }],
+            }],
+        })
+        self.assertIn("PLAN REVISION ARCHIVED  rev-old", rendered)
+        self.assertIn("PRIOR GOAL=旧目标", rendered)
+        self.assertIn("PLAN REVISION STEP 1", rendered)
+        self.assertIn("OWNER DECISION: COMPLETION CONFIRMED", rendered)
+        self.assertIn("主人已核对最终输出", rendered)
+        self.assertIn("OWNER-APPROVED REPAIR RESULT  repair-9", rendered)
+        self.assertIn("TARGET=修复回归测试", rendered)
+        self.assertIn("EXIT=0", rendered)
+        self.assertIn("DURATION=12.5s", rendered)
+        self.assertIn("SHA256=" + "a" * 64, rendered)
+
     def test_timeline_handles_tasks_without_recorded_events(self):
         rendered = desktop.task_execution_timeline_snapshot({"id": "empty", "steps": []})
         self.assertIn("暂无可用的状态历史或执行事件", rendered)
