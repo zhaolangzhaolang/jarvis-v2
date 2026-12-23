@@ -463,6 +463,66 @@ def evaluate_task_repair_review_gate(task: dict, recovery_snapshot: str | dict) 
     return {"status": status, "batches": results}
 
 
+def evaluate_task_repair_review_history(task: dict, recovery_snapshot: str | dict) -> list[dict]:
+    """Compare every persisted review version with the latest read-only recovery snapshot."""
+    data = json.loads(recovery_snapshot) if isinstance(recovery_snapshot, str) else recovery_snapshot
+    if not isinstance(data, dict):
+        raise ValueError("恢复记录必须是 JSON 对象")
+    batches = {
+        item.get("batch_id"): item
+        for item in data.get("interrupted_batches", [])
+        if isinstance(item, dict) and isinstance(item.get("batch_id"), str)
+    }
+    history = []
+    for step in task.get("steps", []):
+        reviews = step.get("repair_batch_reviews", [])
+        if not isinstance(reviews, list):
+            continue
+        versions_by_batch = {}
+        for review in reviews:
+            if isinstance(review, dict) and isinstance(review.get("batch_id"), str):
+                versions_by_batch.setdefault(review["batch_id"], []).append(review)
+        for batch_id, versions in versions_by_batch.items():
+            current = batches.get(batch_id)
+            latest_version = max(
+                (item.get("record_version", 0) for item in versions
+                 if isinstance(item.get("record_version", 0), int)),
+                default=0,
+            )
+            for review in versions:
+                version = review.get("record_version", 0)
+                if current is None:
+                    state = "batch_not_in_active_recovery"
+                elif (current.get("review_summary") or {}).get("status") != "all_files_accepted_current":
+                    state = "stale_or_review_required"
+                else:
+                    files = [
+                        {
+                            "path": item.get("path"),
+                            "decision": (item.get("owner_review") or {}).get("decision"),
+                            "snapshot_sha256": (item.get("owner_review") or {}).get("snapshot_sha256"),
+                            "snapshot_current": (item.get("owner_review") or {}).get("snapshot_current"),
+                        }
+                        for item in current.get("files", [])
+                    ]
+                    encoded = json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+                    state = (
+                        "current"
+                        if review.get("snapshot_sha256") == digest
+                        and review.get("file_count") == len(files)
+                        else "stale"
+                    )
+                history.append({
+                    "task_id": task.get("id"), "step_index": step.get("index"),
+                    "batch_id": batch_id, "record_version": version,
+                    "latest_version": latest_version, "state": state,
+                    "recorded_at": review.get("recorded_at"),
+                    "snapshot_sha256": review.get("snapshot_sha256"),
+                })
+    return history
+
+
 def format_task_repair_review_gate(gate: dict) -> list[str]:
     """Render the recovery gate without granting task completion or write authorization."""
     lines = []
@@ -1510,8 +1570,21 @@ def main() -> None:
                 print(f"JARVIS: {task['goal']} [{task['status']}]")
                 for context_line in format_task_context(task):
                     print(f"  {context_line}")
+                review_history = evaluate_task_repair_review_history(task, read_repair_recovery(100))
+                reviews_by_step = {}
+                for review in review_history:
+                    reviews_by_step.setdefault(review["step_index"], []).append(review)
                 for step in task["steps"]:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
+                    for review in reviews_by_step.get(step["index"], []):
+                        print(
+                            f"      修复批次核对：{review['batch_id']} v{review['record_version']} "
+                            f"[{review['state']}]；记录时间 {review.get('recorded_at') or '未知'}"
+                        )
+                        if review["record_version"] < review["latest_version"]:
+                            print(f"        历史版本：当前最新版本为 v{review['latest_version']}，本版本保留供追溯。")
+                        if review["state"] in {"stale", "stale_or_review_required", "batch_not_in_active_recovery"}:
+                            print("        此证据当前不可作为恢复门禁依据；请重新核对并关联新版本。")
                     if step.get("required_evidence"):
                         print("      必需证据：" + "、".join(step["required_evidence"]))
                     try:

@@ -600,16 +600,26 @@ class TaskStore:
             if step is None:
                 raise ValueError("步骤编号不存在")
             recorded_at = self._now()
+            records = step.setdefault("repair_batch_reviews", [])
+            prior_versions = [
+                item.get("record_version", 0) for item in records
+                if isinstance(item, dict) and item.get("batch_id") == batch_id
+                and isinstance(item.get("record_version", 0), int)
+            ]
             record = {
                 "batch_id": batch_id, "status": "all_files_accepted_current",
+                "record_version": max(prior_versions, default=0) + 1,
                 "file_count": len(safe_files), "files": safe_files,
                 "snapshot_sha256": summary.get("snapshot_sha256"), "recorded_at": recorded_at,
             }
-            records = [item for item in step.setdefault("repair_batch_reviews", []) if item.get("batch_id") != batch_id]
             records.append(record)
-            step["repair_batch_reviews"] = records[-20:]
+            step["repair_batch_reviews"] = records[-100:]
             history = step.setdefault("status_history", [])
-            history.append({"type": "repair_batch_review_linked", "batch_id": batch_id, "at": recorded_at})
+            history.append({
+                "type": "repair_batch_review_linked", "batch_id": batch_id,
+                "record_version": record["record_version"], "snapshot_sha256": record["snapshot_sha256"],
+                "at": recorded_at,
+            })
             step["status_history"] = history[-100:]
             task["updated_at"] = recorded_at
             self._write(tasks)

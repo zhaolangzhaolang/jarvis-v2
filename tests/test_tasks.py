@@ -959,6 +959,30 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             reopened = TaskStore(home).get(task["id"])
             self.assertEqual(reopened["steps"][0]["repair_batch_reviews"], step["repair_batch_reviews"])
 
+    def test_repair_batch_review_links_are_append_only_versioned(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("保留核对版本历史", ["复核批次"])
+            summary = {
+                "status": "all_files_accepted_current", "snapshot_sha256": "c" * 64,
+                "files": [{"path": "src/a.py", "decision": "accept_current",
+                           "snapshot_sha256": "a" * 64, "snapshot_current": True}],
+            }
+            first = store.record_repair_batch_review_summary(task["id"], 1, "batch-123", summary)
+            second = store.record_repair_batch_review_summary(
+                task["id"], 1, "batch-123", dict(summary, snapshot_sha256="d" * 64)
+            )
+            versions = second["steps"][0]["repair_batch_reviews"]
+            self.assertEqual([item["record_version"] for item in versions], [1, 2])
+            self.assertEqual([item["snapshot_sha256"] for item in versions], ["c" * 64, "d" * 64])
+            self.assertEqual(
+                [item["record_version"] for item in TaskStore(home).get(task["id"])["steps"][0]["repair_batch_reviews"]],
+                [1, 2],
+            )
+            self.assertEqual(first["steps"][0]["status"], "pending")
+            self.assertEqual(second["steps"][0]["status"], "pending")
+
+
     def test_repair_batch_review_summary_rejects_stale_or_incomplete_evidence(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
