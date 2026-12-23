@@ -1,3 +1,4 @@
+import base64
 import json
 import unittest
 from unittest.mock import patch
@@ -48,6 +49,10 @@ class FakePage:
 
     def title(self):
         return self._title
+
+    def screenshot(self, **kwargs):
+        self.screenshot_options = kwargs
+        return b"fake-png-bytes"
 
     def locator(self, selector):
         if selector == "body":
@@ -100,6 +105,24 @@ class BrowserControllerTests(unittest.TestCase):
         self.assertEqual(result["status"], "navigated")
         self.assertEqual(result["url"], "https://example.com")
         self.assertEqual(result["http_status"], 200)
+
+    def test_screenshot_returns_bounded_png_payload_for_current_viewport(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        raw = self.controller._dispatch(FakeContext(page), "screenshot", None)
+        result = json.loads(raw)
+        self.assertEqual(result["status"], "screenshot")
+        self.assertEqual(result["url"], "https://example.com")
+        self.assertEqual(base64.b64decode(result["image_base64"]), b"fake-png-bytes")
+        self.assertEqual(result["image_bytes"], len(b"fake-png-bytes"))
+        self.assertFalse(page.screenshot_options["full_page"])
+        self.assertEqual(page.screenshot_options["type"], "png")
+
+    def test_screenshot_without_page_returns_no_page(self):
+        result = json.loads(
+            self.controller._dispatch(FakeContext(FakePage()), "screenshot", None)
+        )
+        self.assertEqual(result["status"], "no_page")
 
     def test_inspect_returns_bounded_untrusted_page_text_and_safe_links(self):
         page = FakePage()
