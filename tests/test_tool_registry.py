@@ -236,6 +236,17 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertEqual(result, "已提交启动请求")
         launch.assert_called_once_with("notepad")
 
+    def test_windows_application_tools_support_direct_registry_calls(self) -> None:
+        with patch("jarvis_v2.tools.list_windows_applications", return_value={"applications": []}) as listing:
+            self.assertIn("applications", self.tools.call("list_applications"))
+        listing.assert_called_once_with()
+        with patch("jarvis_v2.tools.launch_application", return_value="launched") as launch:
+            self.assertEqual(
+                self.tools.call("open_application", {"app_id": "calculator"}),
+                "launched",
+            )
+        launch.assert_called_once_with("calculator")
+
     def test_windows_application_tool_rejects_non_text_app_id(self) -> None:
         with self.assertRaisesRegex(ValueError, "app_id 必须是文本"):
             self.tools.call_from_model("open_application", {"app_id": ["notepad"]})
