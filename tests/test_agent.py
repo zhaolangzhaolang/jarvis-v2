@@ -19,6 +19,7 @@ class AgentOrchestratorTests(unittest.TestCase):
                 "execution_attempts": [{"id": "attempt123", "status": "reported"}],
             }],
         }
+        self.store.record_step_verification.return_value = self.store.finish_step_attempt.return_value
 
     def test_runs_exactly_one_step_and_persists_report_without_completing_it(self):
         execute = Mock(return_value="已检查当前步骤")
@@ -46,7 +47,6 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.store.record_step_verification.assert_called_once_with(
             "task123", 1, "attempt123", result["verification"]
         )
-        self.store.get.assert_called_once_with("task123")
         self.assertFalse(result["verification"]["goal_completed"])
 
     def test_non_ready_state_does_not_start_an_attempt(self):
