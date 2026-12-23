@@ -109,7 +109,7 @@ class BrowserPanel:
             header, text="BROWSER CONTROL", font=("Consolas", 13, "bold"), style="Jarvis.TLabel",
         ).pack(side="left")
         ttk.Label(
-            header, text="OWNER DIRECTED  /  READ + LINK NAVIGATION", style="Jarvis.TLabel",
+            header, text="OWNER DIRECTED  /  REVIEW + ONE-STEP FILL", style="Jarvis.TLabel",
         ).pack(side="right")
 
         self.status = ttk.Label(
@@ -132,7 +132,7 @@ class BrowserPanel:
         self._add_button(actions, "检查控件", lambda: self._run("inspect_controls"))
         self._add_button(actions, "关闭浏览器", lambda: self._run("close"))
         ttk.Label(
-            actions, text="不支持表单填写/提交、按钮点击或文件下载。", style="Jarvis.TLabel",
+            actions, text="仅允许逐步批准普通文本填写；不支持表单提交、按钮点击或文件下载。", style="Jarvis.TLabel",
         ).pack(side="right", padx=8)
 
         fill_review = ttk.Frame(shell, style="Jarvis.TFrame")
