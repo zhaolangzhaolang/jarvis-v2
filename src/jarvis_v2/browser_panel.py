@@ -31,6 +31,40 @@ def format_browser_link_label(link: dict) -> str:
     return f"{text}  —  {url}"
 
 
+def format_browser_controls(result: dict) -> str:
+    """Format visible control metadata without exposing any live field values."""
+    controls = result.get("controls")
+    if not isinstance(controls, list):
+        return "没有可读取的可见控件。"
+    lines = []
+    for item in controls[:40]:
+        if not isinstance(item, dict):
+            continue
+        label = " ".join(str(item.get("label") or "").split())[:120] or "未标注控件"
+        tag = str(item.get("tag") or "unknown")[:20]
+        control_type = str(item.get("type") or "")[:30]
+        placeholder = " ".join(str(item.get("placeholder") or "").split())[:120]
+        name = str(item.get("name") or "")[:80]
+        flags = []
+        if item.get("disabled"):
+            flags.append("禁用")
+        if item.get("required"):
+            flags.append("必填")
+        detail = f"{tag} {control_type}".strip()
+        if placeholder:
+            detail += f" | 提示：{placeholder}"
+        if name:
+            detail += f" | name：{name}"
+        if flags:
+            detail += " | " + "、".join(flags)
+        lines.append(f"{item.get('index', len(lines) + 1)}. {label} [{detail}]")
+    if result.get("controls_truncated"):
+        lines.append("\n[控件列表已截断，仅显示前 40 项]")
+    if not lines:
+        return "未发现可见输入框、下拉框或按钮。"
+    return "\n".join(lines)
+
+
 class BrowserPanel:
     """Tk panel that keeps browser work off the desktop event loop."""
 
@@ -94,6 +128,7 @@ class BrowserPanel:
         actions.pack(fill="x", pady=(0, 8))
         self._add_button(actions, "点击选中链接", lambda: self._run("click_link"))
         self._add_button(actions, "截图预览", lambda: self._run("screenshot"))
+        self._add_button(actions, "检查控件", lambda: self._run("inspect_controls"))
         self._add_button(actions, "关闭浏览器", lambda: self._run("close"))
         ttk.Label(
             actions, text="不支持表单填写/提交、按钮点击或文件下载。", style="Jarvis.TLabel",
@@ -109,8 +144,16 @@ class BrowserPanel:
         self.page_tabs.pack(fill="both", expand=True)
         preview_frame = ttk.Frame(self.page_tabs, style="Jarvis.TFrame")
         text_frame = ttk.Frame(self.page_tabs, style="Jarvis.TFrame")
+        controls_frame = ttk.Frame(self.page_tabs, style="Jarvis.TFrame")
         self.page_tabs.add(preview_frame, text="VISUAL PREVIEW")
         self.page_tabs.add(text_frame, text="PAGE TEXT")
+        self.page_tabs.add(controls_frame, text="CONTROLS")
+        self.controls_view = scrolledtext.ScrolledText(
+            controls_frame, wrap="word", state="disabled",
+            bg="#081827", fg="#9bdcf5", insertbackground="#ffffff",
+            relief="flat", padx=12, pady=10, font=("Consolas", 9),
+        )
+        self.controls_view.pack(fill="both", expand=True)
         self.preview_label = ttk.Label(
             preview_frame, text="打开网页后点击“截图预览”查看当前可见画面。",
             style="Jarvis.TLabel", anchor="center",
@@ -185,6 +228,8 @@ class BrowserPanel:
                     result = self.tools.browser_click_link(argument)
                 elif action == "screenshot":
                     result = self.tools.browser_screenshot()
+                elif action == "inspect_controls":
+                    result = self.tools.browser_inspect_controls()
                 elif action == "close":
                     result = self.tools.close_browser()
                 else:
@@ -231,6 +276,15 @@ class BrowserPanel:
                         )
                     except Exception as exc:
                         self.status.configure(text=f"无法显示截图：{type(exc).__name__}: {exc}")
+                elif status == "controls_inspected":
+                    self.controls_view.configure(state="normal")
+                    self.controls_view.delete("1.0", "end")
+                    self.controls_view.insert("1.0", format_browser_controls(result))
+                    self.controls_view.configure(state="disabled")
+                    self.page_tabs.select(2)
+                    self.status.configure(
+                        text=f"已检查可见控件：{len(result.get('controls') or [])} 项；未读取输入值，也未执行交互。"
+                    )
                 elif status == "inspected":
                     self._links = list(result.get("links") or [])
                     self.link_list.delete(0, "end")
@@ -252,6 +306,9 @@ class BrowserPanel:
                     self.url_entry.insert(0, result.get("url") or result.get("final_url", ""))
                     self._links = []
                     self.link_list.delete(0, "end")
+                    self.controls_view.configure(state="normal")
+                    self.controls_view.delete("1.0", "end")
+                    self.controls_view.configure(state="disabled")
                     self.page_view.configure(state="normal")
                     self.page_view.delete("1.0", "end")
                     self.page_view.configure(state="disabled")
@@ -269,6 +326,9 @@ class BrowserPanel:
                     self.preview_label.configure(image="", text="浏览器已关闭。")
                     self._links = []
                     self.link_list.delete(0, "end")
+                    self.controls_view.configure(state="normal")
+                    self.controls_view.delete("1.0", "end")
+                    self.controls_view.configure(state="disabled")
                     self.page_view.configure(state="normal")
                     self.page_view.delete("1.0", "end")
                     self.page_view.configure(state="disabled")
