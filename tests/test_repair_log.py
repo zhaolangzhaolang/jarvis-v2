@@ -770,5 +770,16 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(batch["review_summary"]["unreviewed_or_stale_count"], 1)
 
 
+    def test_corrupt_active_repair_state_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            (Path(temp) / "active-repair.json").write_text('{"broken":', encoding="utf-8")
+            report = {
+                "status": "failed", "target": "tests/test_active.py",
+                "failed_test_ids": ["test_active"], "error_summary": "AssertionError",
+            }
+            with self.assertRaisesRegex(ValueError, "活动状态文件 JSON 损坏"):
+                record_repair_tool_event("run_tests", {}, json.dumps(report))
+
+
 if __name__ == "__main__":
     unittest.main()
