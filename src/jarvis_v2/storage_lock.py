@@ -27,8 +27,7 @@ class InterProcessFileLock:
         deadline = time.monotonic() + self.timeout
         if os.name == "nt":
             import msvcrt
-            stream.seek(0)
-            if not stream.read(1):
+            if os.fstat(stream.fileno()).st_size == 0:
                 stream.seek(0)
                 stream.write(bytes([0]))
                 stream.flush()
