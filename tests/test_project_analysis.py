@@ -297,16 +297,16 @@ class ProjectAnalysisTests(unittest.TestCase):
             package = root / "samplepkg"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             (package / "consumer.py").write_text(
-                "from .base import build\\n"
-                "def handle():\\n"
-                "    try:\\n"
-                "        raise RuntimeError()\\n"
-                "    except RuntimeError as build:\\n"
-                "        return build()\\n"
-                "def unaffected():\\n"
-                "    return build()\\n",
+                "from .base import build\n"
+                "def handle():\n"
+                "    try:\n"
+                "        raise RuntimeError()\n"
+                "    except RuntimeError as build:\n"
+                "        return build()\n"
+                "def unaffected():\n"
+                "    return build()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
@@ -321,14 +321,14 @@ class ProjectAnalysisTests(unittest.TestCase):
             package = root / "samplepkg"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             (package / "consumer.py").write_text(
-                "from .base import build\\n"
-                "def choose(value):\\n"
-                "    match value:\\n"
-                "        case {'build': build}:\\n"
-                "            return build()\\n"
-                "    return build()\\n",
+                "from .base import build\n"
+                "def choose(value):\n"
+                "    match value:\n"
+                "        case {'build': build}:\n"
+                "            return build()\n"
+                "    return build()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
