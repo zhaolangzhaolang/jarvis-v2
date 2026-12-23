@@ -14,6 +14,17 @@ from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, r
 from jarvis_v2.app import format_repair_recovery
 
 
+def _record_concurrent_repair_failure(home: str, barrier, index: int) -> None:
+    os.environ["JARVIS_HOME"] = home
+    barrier.wait(timeout=10)
+    report = json.dumps({
+        "status": "failed", "target": "tests/test_concurrent.py",
+        "duration_seconds": 0.1, "exit_code": 1,
+        "failed_test_ids": ["test_concurrent_failure"], "error_summary": "AssertionError",
+    })
+    record_repair_tool_event("run_tests", {}, report)
+
+
 class RepairLogTests(unittest.TestCase):
     def test_concurrent_repair_events_preserve_all_occurrences(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
