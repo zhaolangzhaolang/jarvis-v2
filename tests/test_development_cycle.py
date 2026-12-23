@@ -24,6 +24,9 @@ class DevelopmentCycleTests(unittest.TestCase):
         self.assertEqual(evaluate_development_cycle(step)["status"], "verified")
         step["owner_approved_repairs"][0]["exit_code"] = 1
         self.assertEqual(evaluate_development_cycle(step)["status"], "needs_recovery")
+        step["owner_approved_repairs"][0]["exit_code"] = 0
+        step["owner_approved_repairs"][0].pop("verification_status")
+        self.assertEqual(evaluate_development_cycle(step)["status"], "needs_recovery")
 
     def test_failure_timeout_partial_write_and_missing_evidence(self):
         cases = [
