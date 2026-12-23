@@ -155,6 +155,43 @@ def analyze_project() -> str:
             return list(reversed(parts))
         return []
 
+    def bindings_from_import(
+        node: ast.AST, package_parts: list[str]
+    ) -> dict[str, tuple[str, str | None]]:
+        result: dict[str, tuple[str, str | None]] = {}
+        if isinstance(node, ast.ImportFrom):
+            if node.level:
+                keep = max(0, len(package_parts) - node.level + 1)
+                prefix = package_parts[:keep]
+                if node.module:
+                    prefix.extend(node.module.split("."))
+                base_name = ".".join(prefix)
+            else:
+                base_name = node.module or ""
+            base_path = resolve_module_name(base_name) if base_name else None
+            for item in node.names:
+                if item.name == "*":
+                    continue
+                local_name = item.asname or item.name
+                submodule_path = resolve_module_name(
+                    f"{base_name}.{item.name}" if base_name else item.name
+                )
+                if submodule_path:
+                    result[local_name] = (submodule_path, "__module__")
+                elif base_path:
+                    result[local_name] = (base_path, item.name)
+        elif isinstance(node, ast.Import):
+            for item in node.names:
+                if item.asname:
+                    local_name = item.asname
+                    target_path = resolve_module_name(item.name)
+                else:
+                    local_name = item.name.split(".")[0]
+                    target_path = resolve_module_name(local_name)
+                if target_path:
+                    result[local_name] = (target_path, "__module__")
+        return result
+
     for relative, tree in parsed.items():
         bindings: dict[str, tuple[str, str | None]] = {}
         aliases = aliases_by_path.get(relative, [])
@@ -194,37 +231,8 @@ def analyze_project() -> str:
                 stack.extend(reversed(list(ast.iter_child_nodes(current))))
 
         for node in module_scope_nodes(tree):
-            if isinstance(node, ast.ImportFrom):
-                if node.level:
-                    keep = max(0, len(package_parts) - node.level + 1)
-                    prefix = package_parts[:keep]
-                    if node.module:
-                        prefix.extend(node.module.split("."))
-                    base_name = ".".join(prefix)
-                else:
-                    base_name = node.module or ""
-                base_path = resolve_module_name(base_name) if base_name else None
-                for item in node.names:
-                    if item.name == "*":
-                        continue
-                    local_name = item.asname or item.name
-                    submodule_path = resolve_module_name(
-                        f"{base_name}.{item.name}" if base_name else item.name
-                    )
-                    if submodule_path:
-                        bindings[local_name] = (submodule_path, "__module__")
-                    elif base_path:
-                        bindings[local_name] = (base_path, item.name)
-            elif isinstance(node, ast.Import):
-                for item in node.names:
-                    if item.asname:
-                        local_name = item.asname
-                        target_path = resolve_module_name(item.name)
-                    else:
-                        local_name = item.name.split(".")[0]
-                        target_path = resolve_module_name(local_name)
-                    if target_path:
-                        bindings[local_name] = (target_path, "__module__")
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                bindings.update(bindings_from_import(node, package_parts))
         import_bindings[relative] = bindings
 
     # Scope analysis must cover every parsed module, not only the last tree.
@@ -280,6 +288,61 @@ def analyze_project() -> str:
         bound.difference_update(redirected)
         scope_bindings[scope] = bound
 
+    scope_import_bindings: dict[ast.AST, dict[str, tuple[str, str | None]]] = {}
+    scope_types = (
+        ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda,
+        ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
+    )
+    for relative, tree in parsed.items():
+        aliases = aliases_by_path.get(relative, [])
+        module_name = next((item for item in aliases if item.count(".") == max(
+            (candidate.count(".") for candidate in aliases), default=-1
+        )), relative[:-3].replace("/", "."))
+        is_package = relative.endswith("/__init__.py") or relative == "__init__.py"
+        package = module_name if is_package else module_name.rpartition(".")[0]
+        package_parts = package.split(".") if package else []
+        for scope in ast.walk(tree):
+            if not isinstance(scope, scope_types):
+                continue
+            scoped: dict[str, tuple[str, str | None]] = {}
+            stack = list(reversed(list(ast.iter_child_nodes(scope))))
+            while stack:
+                child = stack.pop()
+                if isinstance(child, scope_types):
+                    continue
+                if isinstance(child, (ast.Import, ast.ImportFrom)):
+                    scoped.update(bindings_from_import(child, package_parts))
+                stack.extend(reversed(list(ast.iter_child_nodes(child))))
+            scope_import_bindings[scope] = scoped
+
+    def resolve_visible_binding(
+        node: ast.AST, name: str, module_bindings: dict[str, tuple[str, str | None]]
+    ) -> tuple[str, str | None] | None:
+        current = parents.get(node)
+        while current is not None:
+            if isinstance(current, scope_types):
+                if isinstance(current, ast.ClassDef):
+                    # A class namespace is visible in its body, not in methods.
+                    parent = parents.get(current)
+                    inside_method = False
+                    probe = parents.get(node)
+                    while probe is not None and probe is not current:
+                        if isinstance(probe, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                            inside_method = True
+                            break
+                        probe = parents.get(probe)
+                    if inside_method:
+                        current = parent
+                        continue
+                if name in scope_import_bindings.get(current, {}):
+                    return scope_import_bindings[current][name]
+                if name in scope_bindings.get(current, set()):
+                    return None
+            current = parents.get(current)
+        if name in module_bindings:
+            return module_bindings[name]
+        return None
+
     def is_shadowed(node: ast.AST, name: str) -> bool:
         """Conservatively suppress references shadowed by nearer lexical scopes."""
         scopes: list[ast.AST] = []
@@ -304,16 +367,15 @@ def analyze_project() -> str:
             symbol_name: str | None = None
             evidence = "引用"
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                if is_shadowed(node, node.id):
-                    continue
-                binding = bindings.get(node.id)
+                binding = resolve_visible_binding(node, node.id, bindings)
                 if binding and binding[1] is not None:
                     target_path, symbol_name = binding
                     evidence = f"名称引用 {node.id}"
             elif isinstance(node, ast.Attribute):
                 parts = dotted_name(node)
-                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(node, parts[0]):
-                    bound_path, bound_symbol = bindings[parts[0]]
+                binding = resolve_visible_binding(node, parts[0], bindings) if len(parts) >= 2 else None
+                if binding:
+                    bound_path, bound_symbol = binding
                     if bound_symbol == "__module__":
                         # Resolve module aliases such as "import pkg.mod as m; m.Symbol".
                         if len(parts) == 2:
@@ -335,14 +397,15 @@ def analyze_project() -> str:
             func = call.func
             target_path = None
             symbol_name = None
-            if isinstance(func, ast.Name) and func.id in bindings and not is_shadowed(func, func.id):
-                bound_path, bound_symbol = bindings[func.id]
+            if isinstance(func, ast.Name) and (binding := resolve_visible_binding(func, func.id, bindings)):
+                bound_path, bound_symbol = binding
                 if bound_symbol != "__module__":
                     target_path, symbol_name = bound_path, bound_symbol
             elif isinstance(func, ast.Attribute):
                 parts = dotted_name(func)
-                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(func, parts[0]):
-                    bound_path, bound_symbol = bindings[parts[0]]
+                binding = resolve_visible_binding(func, parts[0], bindings) if len(parts) >= 2 else None
+                if binding:
+                    bound_path, bound_symbol = binding
                     if bound_symbol == "__module__":
                         if len(parts) == 2:
                             target_path, symbol_name = bound_path, parts[-1]

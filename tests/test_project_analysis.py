@@ -107,7 +107,7 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("consumer.py:13 调用候选 build", report)
             self.assertNotIn("consumer.py:5 调用候选 build", report)
             self.assertNotIn("consumer.py:8 调用候选 build", report)
-            self.assertNotIn("consumer.py:10 调用候选 build", report)
+            self.assertIn("consumer.py:10 调用候选 build", report)
 
     def test_symbol_resolution_handles_nested_closures_and_class_scopes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -241,6 +241,54 @@ class ProjectAnalysisTests(unittest.TestCase):
 
             self.assertIn("consumer.py:8 调用候选 build", report)
             self.assertIn("consumer.py:9 调用候选 create", report)
+
+
+    def test_local_imports_are_resolved_per_function_without_cross_scope_leakage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "first.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "second.py").write_text("def build():\\n    return 2\\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "def use_first():\\n"
+                "    from .first import build\\n"
+                "    return build()\\n"
+                "def use_second():\\n"
+                "    from .second import build as make\\n"
+                "    return make()\\n"
+                "def no_import():\\n"
+                "    return build()\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:3 调用候选 build", report)
+            self.assertIn("consumer.py:6 调用候选 build", report)
+            self.assertNotIn("consumer.py:9 调用候选 build", report)
+            self.assertIn("名称引用 make", report)
+
+    def test_nested_function_can_see_outer_function_local_import(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "def outer():\\n"
+                "    from .base import build\\n"
+                "    def inner():\\n"
+                "        return build()\\n"
+                "    return inner()\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:4 调用候选 build", report)
 
 
 
