@@ -974,6 +974,13 @@ class TestBrowserToolEvidence(unittest.TestCase):
         self.assertEqual(summary["result_status"], "closed")
 
 
+    def test_browser_url_evidence_rejects_credentials(self):
+        self.assertEqual(
+            app._summarize_browser_url("https://user:secret@example.com/path"),
+            "",
+        )
+
+
 class TestAskJarvisToolRouting(unittest.TestCase):
     def test_task_allowlist_filters_model_tool_schemas(self):
         brain = Mock()
