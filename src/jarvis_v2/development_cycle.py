@@ -49,9 +49,9 @@ def evaluate_development_cycle(step: dict[str, Any], repair_batches: list[dict[s
                 return result("verification_timeout", "最近一次获批修复的测试验证超时。")
             if status == "verification_failed" or verification_status == "failed":
                 return result("verification_failed", "最近一次获批修复的测试验证失败。")
-            if status == "verified" and verification_status in {"passed", "success", "verified"} and repair.get("exit_code") == 0:
+            if status in {"verified", "success"} and verification_status in {"passed", "success", "verified"} and repair.get("exit_code") == 0:
                 return result("verified", "获批修复具有测试通过及零退出码证据。")
-            if status == "verified":
+            if status in {"verified", "success"}:
                 return result("needs_recovery", "修复记录标记为 verified，但缺少测试通过或零退出码证据；拒绝提升为已验证。")
             if status in {"partial_write_failure", "write_failed"}:
                 return result("partial_write", "获批修复记录显示写入失败或部分写入。")

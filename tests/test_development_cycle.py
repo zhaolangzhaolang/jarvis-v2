@@ -24,6 +24,10 @@ class DevelopmentCycleTests(unittest.TestCase):
     def test_verified_repair_requires_passed_test_and_zero_exit(self):
         step = {"owner_approved_repairs": [{"status": "verified", "verification_status": "passed", "exit_code": 0}]}
         self.assertEqual(evaluate_development_cycle(step)["status"], "verified")
+        legacy = {"owner_approved_repairs": [{"status": "success", "verification_status": "passed", "exit_code": 0}]}
+        self.assertEqual(evaluate_development_cycle(legacy)["status"], "verified")
+        legacy["owner_approved_repairs"][0].pop("verification_status")
+        self.assertEqual(evaluate_development_cycle(legacy)["status"], "needs_recovery")
         step["owner_approved_repairs"][0]["exit_code"] = 1
         self.assertEqual(evaluate_development_cycle(step)["status"], "needs_recovery")
         step["owner_approved_repairs"][0]["exit_code"] = 0
