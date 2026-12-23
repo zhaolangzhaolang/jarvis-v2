@@ -163,6 +163,55 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("CONFIGURATION ONLY", rendered["model"])
 
 
+
+class TestDesktopGrowthAndToolTelemetry(unittest.TestCase):
+    def test_tool_activity_uses_persisted_events_and_attempt_end_time(self):
+        rendered = desktop.dashboard_tool_activity_snapshot([{
+            "goal": "检查 Windows",
+            "steps": [{"execution_attempts": [{
+                "status": "reported", "ended_at": "2026-12-23T08:10:00Z",
+                "tool_events": [
+                    {"tool_name": "inspect_file", "status": "success"},
+                    {"tool_name": "run_tests", "status": "failed"},
+                ],
+            }]}],
+        }])
+        self.assertIn("TOOL CALLS  2", rendered)
+        self.assertIn("inspect_file / success", rendered)
+        self.assertIn("run_tests / failed", rendered)
+        self.assertIn("2026-12-23T08:10:00Z", rendered)
+        self.assertIn("未记录独立调用时间", rendered)
+
+    def test_tool_activity_handles_empty_and_malformed_events(self):
+        self.assertIn("暂无持久化工具调用", desktop.dashboard_tool_activity_snapshot([]))
+        rendered = desktop.dashboard_tool_activity_snapshot([{
+            "steps": [{"execution_attempts": [{"tool_events": [None, "invalid"]}]}],
+        }])
+        self.assertIn("暂无持久化工具调用", rendered)
+
+    def test_capability_growth_shows_only_recorded_verification_and_approval(self):
+        rendered = desktop.capability_growth_snapshot([{
+            "capability_id": "memory-search", "name": "记忆检索",
+            "status": "available", "owner_approved_at": "2026-12-23T08:00:00Z",
+            "verification_history": [{
+                "version": "1.2", "status": "passed",
+                "verified_at": "2026-12-23T07:59:00Z",
+            }],
+        }])
+        self.assertIn("OWNER-ACTIVATED  1", rendered)
+        self.assertIn("OWNER APPROVED  记忆检索", rendered)
+        self.assertIn("VERIFY PASSED  记忆检索 v1.2", rendered)
+
+    def test_capability_growth_does_not_infer_missing_lifecycle_events(self):
+        rendered = desktop.capability_growth_snapshot([{
+            "capability_id": "planned", "name": "待开发", "status": "planned",
+            "verification_history": [],
+        }])
+        self.assertIn("OWNER-ACTIVATED  0", rendered)
+        self.assertIn("尚无已记录的验收或主人激活事件", rendered)
+
+
+
 class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
     def test_lifecycle_snapshot_aggregates_tasks_steps_attempts_and_evidence(self):
         task_store = Mock()

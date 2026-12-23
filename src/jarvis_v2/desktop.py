@@ -175,8 +175,78 @@ def dashboard_snapshot(
         "tasks": task_text, "capabilities": capability_text,
         "memory": memory_text, "owner_queue": owner_queue_text,
         "operations": operations_text, "activity": activity_text,
-        "model": model_text,
+        "model": model_text,\n        "tool_activity": dashboard_tool_activity_snapshot(all_tasks if "all_tasks" in locals() else []),\n        "growth": capability_growth_snapshot(all_items if "all_items" in locals() else []),
     }
+
+
+
+def dashboard_tool_activity_snapshot(tasks: list[dict]) -> str:
+    """Summarize persisted tool calls; their time is anchored to the parent attempt."""
+    events = []
+    for task in tasks:
+        for step in task.get("steps", []):
+            for attempt in step.get("execution_attempts", [])[-20:]:
+                tool_events = attempt.get("tool_events", [])
+                ended_at = attempt.get("ended_at") or "时间未记录"
+                for event in tool_events if isinstance(tool_events, list) else []:
+                    if isinstance(event, dict):
+                        events.append({
+                            "tool": str(event.get("tool_name") or "unknown"),
+                            "status": str(event.get("status") or "unknown"),
+                            "at": ended_at,
+                            "task": str(task.get("goal") or "未命名任务"),
+                        })
+    if not events:
+        return "TOOL ACTIVITY  暂无持久化工具调用"
+    counts = {}
+    for event in events:
+        key = (event["tool"], event["status"])
+        counts[key] = counts.get(key, 0) + 1
+    summary = "  ".join(
+        f"{name} {status.upper()} x{count}"
+        for (name, status), count in sorted(counts.items())
+    )
+    latest = events[-3:]
+    lines = [f"TOOL CALLS  {len(events)}  /  {summary[:180]}"]
+    for event in latest:
+        lines.append(
+            f"{event['tool']} / {event['status']}  ·  {event['at']}  ·  {event['task'][:36]}"
+        )
+    lines.append("工具时间锚定所属执行尝试结束时间；未记录独立调用时间。")
+    return "\\n".join(lines)
+
+
+def capability_growth_snapshot(items: list[dict]) -> str:
+    """Show persisted capability lifecycle evidence without inferring status transitions."""
+    if not items:
+        return "CAPABILITY GROWTH  暂无能力成长记录"
+    reports = []
+    for item in items:
+        for report in item.get("verification_history", [])[-20:]:
+            if isinstance(report, dict):
+                reports.append((
+                    str(report.get("verified_at") or ""),
+                    str(item.get("name") or item.get("capability_id") or "unknown"),
+                    str(report.get("status") or "unknown"),
+                    str(report.get("version") or "unknown"),
+                ))
+    reports.sort(key=lambda entry: entry[0])
+    lines = [
+        f"CAPABILITY LIFECYCLE  {len(items)} REGISTERED",
+        f"OWNER-ACTIVATED  {sum(item.get('status') == 'available' and bool(item.get('owner_approved_at')) for item in items)}",
+        f"VERIFICATION RECORDS  {len(reports)}",
+    ]
+    for item in items[:3]:
+        if item.get("owner_approved_at"):
+            lines.append(
+                f"OWNER APPROVED  {item.get('name') or item.get('capability_id')}  ·  {item['owner_approved_at']}"
+            )
+    for at, name, status, version in reports[-3:][::-1]:
+        lines.append(f"VERIFY {status.upper()}  {name} v{version}  ·  {at or '时间未记录'}")
+    if not reports and not any(item.get("owner_approved_at") for item in items):
+        lines.append("尚无已记录的验收或主人激活事件。")
+    return "\\n".join(lines)
+
 
 
 def task_detail_snapshot(task: dict) -> str:
@@ -1224,7 +1294,7 @@ class JarvisDesktop:
             task_card, text="", style="Jarvis.TLabel",
             justify="left", wraplength=460, font=("Consolas", 8),
         )
-        self.operations_value.pack(anchor="w", fill="x", pady=(8, 0))
+        self.operations_value.pack(anchor="w", fill="x", pady=(8, 0))\n        self.tool_activity_value = ttk.Label(\n            task_card, text="", style="Jarvis.TLabel", justify="left",\n            wraplength=460, font=("Consolas", 8),\n        )\n        self.tool_activity_value.pack(anchor="w", fill="x", pady=(7, 0))
         intelligence_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
         intelligence_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
         intelligence_heading = ttk.Frame(intelligence_card, style="Jarvis.TFrame")
@@ -1239,7 +1309,7 @@ class JarvisDesktop:
                    command=self._show_latest_capability_detail).pack(side="right")
         self.capabilities_value = ttk.Label(intelligence_card, text="读取能力…", style="Jarvis.TLabel",
                                             justify="left", wraplength=460)
-        self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))
+        self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))\n        self.growth_value = ttk.Label(\n            intelligence_card, text="", style="Jarvis.TLabel", justify="left",\n            wraplength=460, font=("Consolas", 8),\n        )\n        self.growth_value.pack(anchor="w", fill="x", pady=(7, 0))
         self.memory_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel")
         self.memory_value.pack(anchor="w", pady=(5, 0))
         self.owner_queue_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel",
@@ -1294,8 +1364,8 @@ class JarvisDesktop:
             self.tools.task_store, self.capabilities, self.memory, self.brain
         )
         self.tasks_value.configure(text=snapshot["tasks"])
-        self.operations_value.configure(text=snapshot["operations"])
-        self.capabilities_value.configure(text=snapshot["capabilities"])
+        self.operations_value.configure(text=snapshot["operations"])\n        self.tool_activity_value.configure(text=snapshot["tool_activity"])
+        self.capabilities_value.configure(text=snapshot["capabilities"])\n        self.growth_value.configure(text=snapshot["growth"])
         self.memory_value.configure(text=snapshot["memory"])
         self.owner_queue_value.configure(text=snapshot["owner_queue"])
         self.activity_value.configure(text=snapshot["activity"])
