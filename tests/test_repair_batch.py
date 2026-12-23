@@ -115,7 +115,7 @@ class RepairBatchTests(unittest.TestCase):
         self.assertFalse((self.root / "new_module.py").exists())
         self.assertEqual(
             (self.root / "existing.py").read_text(encoding="utf-8"),
-            "VALUE = 1\\n",
+            "VALUE = 1" + chr(10),
         )
 
     def test_batch_task_context_is_returned_after_approved_execution(self):
