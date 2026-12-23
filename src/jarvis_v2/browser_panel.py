@@ -434,6 +434,12 @@ class BrowserPanel:
                         self.status.configure(text=f"无法显示截图：{type(exc).__name__}: {exc}")
                 elif status == "plan_prepared":
                     self._pending_fill = result
+                    task_binding = result.get("task_binding")
+                    self.evidence_task_id_entry.delete(0, "end")
+                    self.evidence_step_index_entry.delete(0, "end")
+                    if isinstance(task_binding, dict):
+                        self.evidence_task_id_entry.insert(0, str(task_binding.get("task_id", "")))
+                        self.evidence_step_index_entry.insert(0, str(task_binding.get("step_index", "")))
                     step = (result.get("steps") or [{}])[0]
                     control = step.get("control") or {}
                     review = (
