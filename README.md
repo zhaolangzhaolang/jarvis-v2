@@ -40,6 +40,8 @@ py -3.11 -m playwright install chromium
 
 模型只能在主人明确要求时调用浏览器工具：导航到公开 HTTP(S) 页面、读取当前页面正文/链接、按主人给出的精确文字点击唯一可见链接，或关闭浏览器。当前不支持自动登录、填写/提交表单、点击按钮或下载文件。网页脚本会在独立浏览器配置中运行；网页正文始终是不可信数据。
 
+Windows 桌面端顶部的 **BROWSER** 按钮也可直接打开浏览器控制面板：输入地址、检查渲染页面、选择并点击唯一链接。该面板在后台线程运行浏览器请求，不阻塞 JARVIS 聊天窗口。
+
 浏览器配置和网站会话保存在 `%USERPROFILE%\\.jarvis-v2\\browser-profile`（或 `JARVIS_HOME\\browser-profile`），因此请只在该专用配置中登录你愿意让 JARVIS 使用的网站。该配置与日常 Chrome/Edge 配置分离；关闭 JARVIS 会话不会清除保存的 cookies。要清除登录状态，请关闭 JARVIS 后手动删除该目录。
 
 ## 接入模型
