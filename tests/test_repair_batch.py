@@ -16,7 +16,7 @@ class RepairBatchTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        (self.root / "existing.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (self.root / "existing.py").write_bytes(b"VALUE = 1\n")
         (self.root / "tests").mkdir()
         (self.root / "tests" / "test_sample.py").write_text(
             "import unittest\nclass SampleTests(unittest.TestCase):\n"
