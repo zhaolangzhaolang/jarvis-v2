@@ -37,6 +37,15 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("run_tests", names)
         self.assertNotIn("write_file", names)
 
+    def test_multi_file_implementation_step_routes_to_batch_approval(self):
+        result = self.planner.plan("分析当前项目并制定多文件代码开发方案，识别涉及模块并实现新功能")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("repair", result["matched_categories"])
+        self.assertIn("prepare_repair_batch", names)
+        self.assertIn("inspect_file", names)
+        self.assertIn("run_tests", names)
+        self.assertNotIn("write_file", names)
+
     def test_reports_known_capability_gap_without_inventing_tool(self):
         result = self.planner.plan("请帮我发一封邮件并查看日历会议")
         self.assertEqual(result["status"], "no_match")
