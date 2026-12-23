@@ -135,21 +135,40 @@ def analyze_project() -> str:
             if any(marker in line for marker in ("TODO", "FIXME", "XXX")):
                 todo.append(f"{relative}:{line_no}: {line.strip()[:160]}")
 
-    # Index top-level and nested class/function definitions so references can be
-    # connected across files without executing project code.
+    # Build exact import bindings before matching references. This deliberately
+    # avoids global same-name matching, which produced many false positives.
     symbol_definitions: dict[str, set[str]] = {}
-    definitions_by_module: dict[str, list[str]] = {}
     class_bases: dict[str, list[str]] = {}
-    references_by_module: dict[str, set[str]] = {}
+    import_bindings: dict[str, dict[str, tuple[str, str | None]]] = {}
+
+    def resolve_module_name(name: str) -> str | None:
+        matches = paths_by_alias.get(name, set())
+        return sorted(matches)[0] if len(matches) == 1 else None
+
+    def dotted_name(node: ast.AST) -> list[str]:
+        parts: list[str] = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if isinstance(node, ast.Name):
+            parts.append(node.id)
+            return list(reversed(parts))
+        return []
+
     for relative, tree in parsed.items():
-        definitions: list[str] = []
-        references: set[str] = set()
-        bases: list[str] = []
+        bindings: dict[str, tuple[str, str | None]] = {}
+        aliases = aliases_by_path.get(relative, [])
+        module_name = next((item for item in aliases if item.count(".") == max(
+            (candidate.count(".") for candidate in aliases), default=-1
+        )), relative[:-3].replace("/", "."))
+        is_package = relative.endswith("/__init__.py") or relative == "__init__.py"
+        package = module_name if is_package else module_name.rpartition(".")[0]
+        package_parts = package.split(".") if package else []
         for node in ast.walk(tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                definitions.append(f"{node.name} (行 {node.lineno})")
                 symbol_definitions.setdefault(node.name, set()).add(relative)
                 if isinstance(node, ast.ClassDef):
+                    bases = class_bases.setdefault(relative, [])
                     for base_node in node.bases:
                         try:
                             base_name = ast.unparse(base_node)
@@ -157,22 +176,81 @@ def analyze_project() -> str:
                             base_name = ""
                         if base_name:
                             bases.append(f"{node.name} -> {base_name} (行 {node.lineno})")
-            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                references.add(node.id)
-            elif isinstance(node, ast.Attribute):
-                references.add(node.attr)
-        definitions_by_module[relative] = definitions
-        references_by_module[relative] = references
-        class_bases[relative] = bases
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    keep = max(0, len(package_parts) - node.level + 1)
+                    prefix = package_parts[:keep]
+                    if node.module:
+                        prefix.extend(node.module.split("."))
+                    base_name = ".".join(prefix)
+                else:
+                    base_name = node.module or ""
+                base_path = resolve_module_name(base_name) if base_name else None
+                for item in node.names:
+                    if item.name == "*":
+                        continue
+                    local_name = item.asname or item.name
+                    target_path = base_path or resolve_module_name(
+                        f"{base_name}.{item.name}" if base_name else item.name
+                    )
+                    if target_path:
+                        bindings[local_name] = (target_path, None if base_path else item.name)
+            elif isinstance(node, ast.Import):
+                for item in node.names:
+                    if item.asname:
+                        local_name = item.asname
+                        target_path = resolve_module_name(item.name)
+                    else:
+                        local_name = item.name.split(".")[0]
+                        target_path = resolve_module_name(local_name)
+                    if target_path:
+                        bindings[local_name] = (target_path, "__module__")
+        import_bindings[relative] = bindings
 
     symbol_references: dict[str, set[str]] = {}
-    for relative, references in references_by_module.items():
-        for name in references:
-            for defining_path in symbol_definitions.get(name, set()):
-                if defining_path != relative:
-                    symbol_references.setdefault(defining_path, set()).add(
-                        f"{relative} 引用了 {name}"
-                    )
+    for relative, tree in parsed.items():
+        bindings = import_bindings.get(relative, {})
+        for node in ast.walk(tree):
+            target_path: str | None = None
+            symbol_name: str | None = None
+            evidence = "引用"
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                binding = bindings.get(node.id)
+                if binding and binding[1] is not None:
+                    target_path, symbol_name = binding
+                    evidence = "名称引用"
+            elif isinstance(node, ast.Attribute):
+                parts = dotted_name(node)
+                if len(parts) >= 2 and parts[0] in bindings:
+                    bound_path, bound_symbol = bindings[parts[0]]
+                    if bound_symbol == "__module__":
+                        # Resolve module aliases such as "import pkg.mod as m; m.Symbol".
+                        if len(parts) == 2:
+                            target_path, symbol_name = bound_path, parts[1]
+                        else:
+                            suffix = ".".join(parts[1:-1])
+                            module_alias = next((alias for alias in paths_by_alias
+                                                 if alias.endswith("." + suffix) or alias == suffix), None)
+                            candidate_path = resolve_module_name(module_alias) if module_alias else None
+                            target_path, symbol_name = candidate_path or bound_path, parts[-1]
+                    evidence = "属性引用"
+            if target_path and symbol_name and symbol_name in {
+                name for name, paths in symbol_definitions.items() if target_path in paths
+            } and target_path != relative:
+                symbol_references.setdefault(target_path, set()).add(
+                    f"{relative}:{getattr(node, 'lineno', 1)} {evidence} {symbol_name}"
+                )
+            if isinstance(node, ast.Call):
+                func = node.func
+                call_name = func.id if isinstance(func, ast.Name) else (
+                    func.attr if isinstance(func, ast.Attribute) else None
+                )
+                if call_name and call_name in bindings and bindings[call_name][1] is not None:
+                    target_path, symbol_name = bindings[call_name]
+                    if target_path != relative:
+                        symbol_references.setdefault(target_path, set()).add(
+                            f"{relative}:{node.lineno} 调用候选 {symbol_name}"
+                        )
 
     local_dependencies = {
         relative: _resolve_local_imports(relative, tree, aliases_by_path, paths_by_alias)
@@ -205,7 +283,7 @@ def analyze_project() -> str:
         for name, bases in sorted(class_bases.items()) if bases
     ]
     lines.extend(base_lines[:80] or ["- 未发现类继承声明"])
-    lines.extend(["", "跨文件符号引用候选（按同名定义与 AST 名称/属性引用匹配；可能有同名误匹配，需读取源码确认）："])
+    lines.extend(["", "跨文件符号引用候选（仅依据可解析的本地 import 绑定与 AST 名称/属性/调用位置；仍需读取源码确认）："])
     reference_lines = [
         f"- {name}: {'; '.join(sorted(refs)[:12])}"
         for name, refs in sorted(symbol_references.items())
