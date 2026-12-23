@@ -829,9 +829,9 @@ class ProjectAnalysisTests(unittest.TestCase):
             (root / "loader.py").write_text(
                 "def outer():\n"
                 "    from importlib import import_module as load_outer\n"
+                "    outer_before = load_outer('outer')\n"
                 "    def middle():\n"
                 "        from importlib import import_module as load_middle\n"
-                "    outer_before = load_outer('outer')\n"
                 "        before = load_middle('middle')\n"
                 "        def inner(name):\n"
                 "            nonlocal load_outer, load_middle\n"
