@@ -13,7 +13,7 @@ from .tools import ToolRegistry
 from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
-from .repair_batch import execute_approved_repair_batch
+from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
@@ -169,6 +169,27 @@ def ask_jarvis(
                     if not isinstance(arguments, dict):
                         raise ValueError("工具参数必须是 JSON 对象")
                     result = tools.call_from_model(name, arguments)
+                    if name == "prepare_repair_batch":
+                        try:
+                            batch_preview = json.loads(result) if isinstance(result, str) else result
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            batch_preview = None
+                        if (
+                            isinstance(batch_preview, dict)
+                            and batch_preview.get("status") == "awaiting_owner_approval"
+                            and batch_preview.get("write_performed") is False
+                            and isinstance(batch_preview.get("approval_id"), str)
+                            and isinstance(batch_preview.get("files"), list)
+                            and isinstance(batch_preview.get("test_target"), str)
+                        ):
+                            if repair_task_context is not None:
+                                attach_repair_batch_task_context(
+                                    batch_preview["approval_id"],
+                                    repair_task_context.get("task_id"),
+                                    repair_task_context.get("step_index"),
+                                )
+                            if owner_review_artifacts is not None and len(owner_review_artifacts) < 5:
+                                owner_review_artifacts.append(batch_preview)
                     if name == "prepare_repair_change" and owner_review_artifacts is not None:
                         try:
                             preview = json.loads(result) if isinstance(result, str) else result
@@ -1559,7 +1580,29 @@ def main() -> None:
             approval_id = user_text[len("/approve-repair-batch "):].strip()
             try:
                 print("JARVIS: 执行主人明确批准的多文件修复批次：")
-                print(execute_approved_repair_batch(approval_id))
+                raw_result = execute_approved_repair_batch(approval_id)
+                print(raw_result)
+                try:
+                    batch_result = json.loads(raw_result)
+                    task_context = batch_result.get("task_context") if isinstance(batch_result, dict) else None
+                    if isinstance(task_context, dict):
+                        verification = batch_result.get("verification")
+                        if not isinstance(verification, dict):
+                            verification = {}
+                        task_store.record_approved_repair_result(
+                            task_context.get("task_id"), task_context.get("step_index"), {
+                                "approval_id": approval_id,
+                                "path": f"batch ({len(batch_result.get('written_files', []))} files)",
+                                "verification_target": batch_result.get("verification_target") or "not_run",
+                                "status": batch_result.get("status", "verification_error"),
+                                "verification_status": verification.get("status", "not_run"),
+                                "exit_code": verification.get("exit_code"),
+                                "duration_seconds": verification.get("duration_seconds"),
+                            },
+                        )
+                        print("JARVIS: 已将多文件批次结果关联回原任务步骤；步骤仍需主人使用 /task-confirm 核验完成。")
+                except (ValueError, OSError, TypeError, json.JSONDecodeError) as link_error:
+                    print(f"JARVIS: 批次已执行，但关联回原任务失败：{link_error}")
             except Exception as exc:
                 print(f"批次修复执行被拒绝：{exc}")
             continue

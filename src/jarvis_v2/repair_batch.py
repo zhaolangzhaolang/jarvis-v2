@@ -108,6 +108,18 @@ def prepare_repair_batch(changes: list[dict[str, str]], test_target: str = "all"
     }, ensure_ascii=False, indent=2)
 
 
+def attach_repair_batch_task_context(approval_id: str, task_id: str, step_index: int) -> None:
+    """Attach originating task metadata to a pending batch approval."""
+    pending = _PENDING_BATCHES.get(approval_id)
+    if pending is None:
+        raise ValueError("待审批批次不存在，无法关联任务")
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise ValueError("任务 ID 无效")
+    if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+        raise ValueError("步骤编号无效")
+    pending["task_context"] = {"task_id": task_id.strip(), "step_index": step_index}
+
+
 def execute_approved_repair_batch(approval_id: str) -> str:
     """Revalidate every file before writing; preserve and report any partial write."""
     if not isinstance(approval_id, str) or not approval_id.strip():
@@ -164,6 +176,7 @@ def execute_approved_repair_batch(approval_id: str) -> str:
                 "failed_path": change["path"],
                 "error": f"{type(exc).__name__}: {exc}",
                 "verification": "not_run",
+                "task_context": pending.get("task_context"),
                 "next_step": "保留当前现场；批次未自动回滚或重试。先检查已写入文件和失败原因，再决定后续操作。",
             }, ensure_ascii=False, indent=2)
 
@@ -219,6 +232,7 @@ def execute_approved_repair_batch(approval_id: str) -> str:
         "full_suite_verified": pending["test_target"] == "all" and status == "verified",
         "verification": verification,
         "repair_records": records,
+        "task_context": pending.get("task_context"),
         "next_step": (
             "批次文件全部写入，测试通过。" if status == "verified"
             else "批次文件已全部写入，但验证未通过或结果异常；保留现场，检查报告后再决定下一步，不自动回滚或重试。"

@@ -73,6 +73,15 @@ class RepairBatchTests(unittest.TestCase):
         self.assertFalse((self.root / "new_module.py").exists())
         self.assertEqual((self.root / "existing.py").read_text(encoding="utf-8"), "VALUE = external\n")
 
+    def test_batch_task_context_is_returned_after_approved_execution(self):
+        proposal = json.loads(repair_batch.prepare_repair_batch(
+            self._changes(), "test_sample.py"
+        ))
+        repair_batch.attach_repair_batch_task_context(proposal["approval_id"], "task-123", 2)
+        with patch("jarvis_v2.repair_batch.run_workspace_tests", return_value=self._report()):
+            result = json.loads(repair_batch.execute_approved_repair_batch(proposal["approval_id"]))
+        self.assertEqual(result["task_context"], {"task_id": "task-123", "step_index": 2})
+
     def test_batch_executes_all_files_after_one_approval_and_verifies_once(self):
         proposal = json.loads(repair_batch.prepare_repair_batch(
             self._changes(), "test_sample.py"
