@@ -167,15 +167,25 @@ def task_evidence_review_snapshot(task: dict) -> str:
     for step in steps:
         index = step.get('index', '?')
         lines.append(f"STEP {index}  {str(step.get('status', 'unknown')).upper()}  {str(step.get('description', ''))[:160]}")
-        required = step.get('required_evidence_types', [])
+        required = step.get('required_evidence', [])
         lines.append(f"REQUIRED EVIDENCE  {', '.join(str(item) for item in required) or 'NONE RECORDED'}")
+        if step.get('last_result'): lines.append(f"LATEST STEP REPORT  {str(step['last_result'])[:1000]}")
         attempts = step.get('execution_attempts', [])
         latest = attempts[-1] if attempts else None
         lines.append(f"LATEST ATTEMPT  {latest.get('id', 'unknown')} / {latest.get('status', 'unknown')}" if latest else 'LATEST ATTEMPT  NONE')
-        if latest and latest.get('summary'): lines.append(f"ATTEMPT SUMMARY  {str(latest['summary'])[:500]}")
+        for attempt in attempts[-5:]:
+            lines.append(f"  ATTEMPT {attempt.get('id', 'unknown')} / {attempt.get('status', 'unknown')} / START {attempt.get('started_at', '未记录')} / END {attempt.get('ended_at', '未记录')}")
+            if attempt.get('summary'): lines.append(f"    SUMMARY  {str(attempt['summary'])[:500]}")
+            for event in attempt.get('tool_events', [])[:20]:
+                evidence = event.get('result_evidence') if isinstance(event, dict) else None
+                evidence_kind = evidence.get('kind', 'tool_return') if isinstance(evidence, dict) else 'no structured evidence'
+                lines.append(f"    TOOL  {event.get('tool_name', 'unknown')} / {event.get('status', 'unknown')} / {evidence_kind}")
         if step.get('completion_evidence'):
             lines.append(f"OWNER CONFIRMATION  {str(step['completion_evidence'])[:1000]}")
             lines.append(f"CONFIRMED AT  {step.get('completion_confirmed_at', '时间未记录')}")
+        for repair in step.get('owner_approved_repairs', [])[-10:]:
+            if isinstance(repair, dict):
+                lines.append(f"OWNER-APPROVED REPAIR  {repair.get('approval_id', 'unknown')} / {repair.get('status', 'unknown')} / {repair.get('verification_status', 'unknown')} / {repair.get('path', '')}")
         try:
             checked = verify_execution_evidence(step)
             lines.append(f"EVIDENCE STATUS  {checked.get('status', 'needs_review')}  / READY FOR OWNER REVIEW={bool(checked.get('ready_for_owner_review'))}  / GOAL COMPLETED={bool(checked.get('goal_completed', False))}")
@@ -183,8 +193,8 @@ def task_evidence_review_snapshot(task: dict) -> str:
             for issue in checked.get('issues', [])[:10]: lines.append(f"  ISSUE  {str(issue)[:300]}")
         except (TypeError, ValueError): lines.append('EVIDENCE STATUS  needs_review')
         lines.append('')
-    lines.append('核验只评估已保存证据；不会执行工具、修改步骤状态或替主人确认目标完成。')
-    return '\n'.join(lines)[:16000]
+    lines.append('核验只评估最近一次已保存尝试；不会执行工具、修改步骤状态或替主人确认目标完成。')
+    return '\\n'.join(lines)[:18000]
 
 def task_execution_timeline_snapshot(task: dict) -> str:
     """Render persisted task events using the actual TaskStore timestamp schema."""
