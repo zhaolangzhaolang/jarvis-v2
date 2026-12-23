@@ -1,3 +1,4 @@
+import multiprocessing
 import os
 import tempfile
 import unittest
@@ -7,6 +8,14 @@ from unittest.mock import patch
 from jarvis_v2.tasks import TaskStore
 from jarvis_v2.app import format_task_step_context, prepare_task_step
 from jarvis_v2.tools import ToolRegistry
+
+
+
+
+def _create_task_in_process(home, barrier, index):
+    store = TaskStore(home)
+    barrier.wait(timeout=15)
+    store.create(f"并发任务 {index}", [f"步骤 {index}"])
 
 
 class TaskStoreTests(unittest.TestCase):
@@ -1000,6 +1009,44 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
                 with self.subTest(summary=summary), self.assertRaises(ValueError):
                     store.record_repair_batch_review_summary(task["id"], 1, "batch-x", summary)
 
+
+
+class TestTaskStoreMultiprocessSerialization(unittest.TestCase):
+    def test_concurrent_process_creates_do_not_lose_tasks(self):
+        with tempfile.TemporaryDirectory() as home:
+            context = multiprocessing.get_context("spawn")
+            worker_count = 6
+            barrier = context.Barrier(worker_count)
+            processes = [
+                context.Process(
+                    target=_create_task_in_process,
+                    args=(home, barrier, index),
+                )
+                for index in range(worker_count)
+            ]
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(timeout=25)
+            still_running = [process for process in processes if process.is_alive()]
+            for process in still_running:
+                process.terminate()
+                process.join(timeout=5)
+            self.assertEqual(still_running, [], "并发任务写入进程未能及时结束")
+            self.assertEqual([process.exitcode for process in processes], [0] * worker_count)
+            tasks = TaskStore(home).list_tasks(limit=20)
+            self.assertEqual(len(tasks), worker_count)
+            self.assertEqual(
+                {task["goal"] for task in tasks},
+                {f"并发任务 {index}" for index in range(worker_count)},
+            )
+
+    def test_nested_task_store_mutations_share_one_reentrant_transaction(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("嵌套事务", ["确认步骤"])
+            result = store.confirm_step(task["id"], 1, "主人检查后确认")
+            self.assertEqual(result["steps"][0]["status"], "completed")
 
 if __name__ == "__main__":
     unittest.main()
