@@ -1019,6 +1019,41 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(recovered[0]["files"][0]["state"], "write_started_unconfirmed")
             self.assertEqual(recovered[0]["status"], "interrupted_or_incomplete")
 
+    def test_batch_completion_cannot_reuse_verification_from_before_last_write(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            proposed = b"PROPOSED"
+            (root / "sample.py").write_bytes(proposed)
+            record_repair_batch_event(
+                "stale-verification", "file_planned", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(b"ORIGINAL").hexdigest(),
+                proposed_sha256=hashlib.sha256(proposed).hexdigest(),
+            )
+            record_repair_batch_event("stale-verification", "batch_started", test_target="all")
+            record_repair_batch_event(
+                "stale-verification", "verification_completed", test_target="all",
+                status="passed", exit_code=0,
+            )
+            record_repair_batch_event(
+                "stale-verification", "file_write_started", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(b"ORIGINAL").hexdigest(),
+                proposed_sha256=hashlib.sha256(proposed).hexdigest(),
+            )
+            record_repair_batch_event(
+                "stale-verification", "file_write_completed", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(b"ORIGINAL").hexdigest(),
+                proposed_sha256=hashlib.sha256(proposed).hexdigest(),
+                result_sha256=hashlib.sha256(proposed).hexdigest(),
+            )
+            record_repair_batch_event(
+                "stale-verification", "batch_completed", test_target="all", status="verified",
+            )
+            recovered = read_repair_batch_recovery(workspace=root)
+            self.assertEqual(len(recovered), 1)
+            self.assertIsNone(recovered[0]["verification"])
+            self.assertEqual(recovered[0]["files"][0]["state"], "written")
+
 
 if __name__ == "__main__":
     unittest.main()
