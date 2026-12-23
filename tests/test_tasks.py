@@ -145,6 +145,13 @@ class TaskStoreTests(unittest.TestCase):
                     task["id"], 1, "主人已独立检查实际结果并确认本步骤完成"
                 )
                 self.assertEqual(confirmed["steps"][0]["status"], "completed")
+                reopened_after_confirmation = TaskStore(home).get(task["id"])["steps"][0]
+                self.assertEqual(reopened_after_confirmation["status"], "completed")
+                self.assertEqual(
+                    reopened_after_confirmation["completion_evidence"],
+                    "主人已独立检查实际结果并确认本步骤完成",
+                )
+                self.assertTrue(reopened_after_confirmation["completion_confirmed_at"])
 
     def test_task_persists_and_resumes_after_reopening(self):
         task = self.store.create("完成Windows版大脑", ["整理任务", "实现状态保存"])
