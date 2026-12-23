@@ -1205,3 +1205,65 @@ class TestDesktopCapabilityDevelopmentTask(unittest.TestCase):
                     registry, store, {"capability_id": "other", "name": "Other",
                                       "proposal_id": "missing"}, proposal_root,
                 )
+
+
+
+class TestDesktopTaskExecution(unittest.TestCase):
+    def test_blocked_task_is_not_started_or_retried(self):
+        with patch.object(
+            desktop, "prepare_task_step",
+            return_value={
+                "status": "blocked",
+                "task": {"id": "task-1"},
+                "step": {"index": 2, "description": "等待外部批准"},
+            },
+        ), patch.object(desktop, "AgentOrchestrator") as orchestrator:
+            result = desktop.execute_desktop_task_step(
+                Mock(), Mock(), Mock(), Mock(), Mock(), "task-1",
+            )
+        self.assertIn("被阻塞", result)
+        self.assertIn("等待外部批准", result)
+        orchestrator.assert_not_called()
+
+    def test_reported_step_is_presented_without_auto_confirmation(self):
+        task = {"id": "task-1", "goal": "完成一项工作"}
+        step = {"index": 1, "description": "检查工作区"}
+        attempt = {
+            "tool_call_assessment": {
+                "call_count": 1, "successful_returns": 1, "failed_calls": 0,
+            },
+        }
+        outcome = {
+            "status": "reported",
+            "attempt": attempt,
+            "verification": {
+                "status": "needs_review", "issues": ["仍需主人核对实际结果"],
+            },
+            "execution_review": {
+                "decision": "owner_review", "recommended_action": "review",
+                "reason": "执行结果需要主人确认",
+            },
+            "growth_proposal": None,
+            "experience_id": None,
+            "result": "已完成只读检查。",
+        }
+        with (
+            patch.object(
+                desktop, "prepare_task_step",
+                return_value={"status": "ready", "task": task, "step": step},
+            ),
+            patch.object(desktop, "ExperienceStore"),
+            patch.object(desktop, "KnowledgeReasoner"),
+            patch.object(desktop, "CapabilityPlanner"),
+            patch.object(desktop, "DynamicExecutionPlanner"),
+            patch.object(desktop, "CapabilityGrowthEngine"),
+            patch.object(desktop, "AgentOrchestrator") as orchestrator,
+        ):
+            orchestrator.return_value.run_one_step.return_value = outcome
+            result = desktop.execute_desktop_task_step(
+                Mock(), Mock(), Mock(), Mock(), Mock(), "task-1",
+            )
+        self.assertIn("已完成只读检查", result)
+        self.assertIn("needs_review", result)
+        self.assertIn("不会自动进入下一步或宣告任务完成", result)
+        orchestrator.return_value.run_one_step.assert_called_once()
