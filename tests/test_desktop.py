@@ -728,7 +728,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("主人已核对输出", rendered)
         self.assertIn("OWNER-APPROVED REPAIR  repair-1", rendered)
         self.assertIn("EVIDENCE STATUS  needs_review", rendered)
-        self.assertIn("缺少必需证据：test_report", rendered)
+        self.assertIn("尚未核验必需证据：test_report", rendered)
         self.assertIn("不会执行工具", rendered)
 
     def test_evidence_review_handles_empty_task(self):
