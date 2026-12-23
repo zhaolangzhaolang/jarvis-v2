@@ -1531,6 +1531,85 @@ class JarvisDesktop:
         search_entry = ttk.Entry(filters, textvariable=search_var, width=34)
         search_entry.pack(side="left", padx=(0, 8))
         search_entry.insert(0, "")
+        def show_global_activity() -> None:
+            try:
+                tasks = self.tools.task_store.list_tasks(limit=50)
+                events = task_activity_feed(tasks, limit=200)
+            except Exception as exc:
+                self._show_detail_window(
+                    "JARVIS / GLOBAL ACTIVITY",
+                    f"活动时间线暂不可读：{type(exc).__name__}",
+                )
+                return
+            activity = self._tk.Toplevel(window)
+            activity.title("JARVIS / GLOBAL ACTIVITY")
+            activity.geometry("980x640")
+            activity.configure(bg="#07111f")
+            panel = ttk.Frame(activity, style="Jarvis.TFrame", padding=12)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(
+                panel, text=f"GLOBAL ACTIVITY  /  {len(events)} EVENTS",
+                style="Jarvis.TLabel", font=("Consolas", 11, "bold"),
+            ).pack(anchor="w", pady=(0, 8))
+            listing = self._tk.Listbox(
+                panel, height=13, bg="#081827", fg="#d8f3ff",
+                selectbackground="#075985", relief="flat",
+                font=("Consolas", 9), exportselection=False,
+            )
+            listing.pack(fill="x", expand=False, pady=(0, 8))
+            detail_view = self._tk.Text(
+                panel, wrap="word", bg="#081827", fg="#d8f3ff",
+                insertbackground="#ffffff", relief="flat",
+                padx=12, pady=12, font=("Consolas", 9),
+            )
+            detail_view.pack(fill="both", expand=True)
+            detail_view.configure(state="disabled")
+            colors = {
+                "owner": "#f6c85f", "evidence": "#70d6ff", "tool": "#80ed99",
+                "attempt": "#a0c4ff", "plan": "#cdb4db", "status": "#d8f3ff",
+            }
+            for item in events:
+                listing.insert(
+                    "end",
+                    f"[{item['event_type'].upper()}] {item['timestamp']}  "
+                    f"{item['task_goal'][:42]}  /  {item['title'][:70]}",
+                )
+                listing.itemconfig("end", foreground=colors.get(item["event_type"], "#d8f3ff"))
+
+            def show_event(_event: Any = None) -> None:
+                selection = listing.curselection()
+                if not selection:
+                    return
+                item = events[selection[0]]
+                content = (
+                    f"TASK  {item['task_goal']}\n"
+                    f"TASK ID  {item['task_id']}\n"
+                    f"EVENT TYPE  {item['event_type']}\n"
+                    f"TIMESTAMP  {item['timestamp']}\n"
+                    f"STEP  {item['step_index'] if item['step_index'] is not None else 'task-level'}\n"
+                    f"EVIDENCE HINTS  {', '.join(item['evidence_refs']) or 'none'}\n\n"
+                    f"{item['detail']}\n\n"
+                    "READ-ONLY FEED / event timestamps are shown only when persisted."
+                )
+                detail_view.configure(state="normal")
+                detail_view.delete("1.0", "end")
+                detail_view.insert("1.0", content)
+                detail_view.configure(state="disabled")
+
+            listing.bind("<<ListboxSelect>>", show_event)
+            if events:
+                listing.selection_set(0)
+                show_event()
+            else:
+                detail_view.configure(state="normal")
+                detail_view.insert("1.0", "暂无跨任务活动记录。")
+                detail_view.configure(state="disabled")
+
+        ttk.Button(
+            filters, text="GLOBAL ACTIVITY", style="Jarvis.TButton",
+            command=show_global_activity,
+        ).pack(side="right")
+
         status_picker = ttk.Combobox(
             filters, textvariable=status_var, width=14, state="readonly",
             values=("all", "pending", "in_progress", "blocked", "completed"),
