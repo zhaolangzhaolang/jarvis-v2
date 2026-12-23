@@ -6,6 +6,52 @@ from unittest.mock import Mock, patch
 from jarvis_v2 import app
 
 
+
+class TestTaskRepairRecovery(unittest.TestCase):
+    def test_task_recovery_includes_only_batches_linked_to_requested_task(self):
+        snapshot = {
+            "recovery_status": "open_work_found",
+            "open_issue_count": 0,
+            "interrupted_batch_count": 2,
+            "interrupted_batches": [
+                {
+                    "batch_id": "batch-for-task-a",
+                    "task_context": {"task_id": "task-a", "step_index": 2},
+                    "last_event": "file_write_started",
+                    "test_target": "python -m unittest",
+                    "automatic_retry": False,
+                    "files": [{
+                        "path": "src/a.py", "operation": "replace",
+                        "state": "write_started_unconfirmed",
+                        "reconciliation": "matches_expected",
+                        "current_sha256": "current",
+                        "expected_sha256": "expected",
+                        "proposed_sha256": "proposed",
+                    }],
+                    "recommended_action": "人工核对。",
+                },
+                {
+                    "batch_id": "batch-for-task-b",
+                    "task_context": {"task_id": "task-b", "step_index": 1},
+                    "files": [],
+                    "automatic_retry": False,
+                },
+            ],
+        }
+        report = app.format_task_repair_recovery("task-a", snapshot)
+        self.assertIn("batch-for-task-a", report)
+        self.assertIn("src/a.py", report)
+        self.assertIn("禁止直接重复执行修复步骤", "禁止直接重复执行修复步骤")
+        self.assertNotIn("batch-for-task-b", report)
+
+    def test_task_recovery_returns_none_when_task_has_no_interrupted_batch(self):
+        snapshot = {"interrupted_batches": [{
+            "batch_id": "other-task",
+            "task_context": {"task_id": "task-b", "step_index": 1},
+        }]}
+        self.assertIsNone(app.format_task_repair_recovery("task-a", snapshot))
+
+
 class TestStartupGuidance(unittest.TestCase):
     def test_unconfigured_startup_explains_demo_mode_and_model_setup(self):
         output = io.StringIO()

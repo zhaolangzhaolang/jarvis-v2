@@ -375,6 +375,28 @@ def format_task_step_context(step: dict) -> list[str]:
     return details
 
 
+
+def format_task_repair_recovery(task_id: str, recovery_snapshot: str | dict) -> str | None:
+    """Render only unfinished repair batches linked to one task; never mutate task state."""
+    data = json.loads(recovery_snapshot) if isinstance(recovery_snapshot, str) else recovery_snapshot
+    if not isinstance(data, dict):
+        raise ValueError("恢复记录必须是 JSON 对象")
+    batches = [
+        batch for batch in data.get("interrupted_batches", [])
+        if isinstance(batch, dict)
+        and isinstance(batch.get("task_context"), dict)
+        and batch["task_context"].get("task_id") == task_id
+    ]
+    if not batches:
+        return None
+    scoped = dict(data)
+    scoped["open_issue_count"] = 0
+    scoped["open_issues"] = []
+    scoped["interrupted_batches"] = batches
+    scoped["interrupted_batch_count"] = len(batches)
+    return format_repair_recovery(scoped)
+
+
 def format_task_context(task: dict) -> list[str]:
     """Show safe, concise provenance for persisted task context."""
     context = task.get("context")
@@ -1440,6 +1462,12 @@ def main() -> None:
                     print(f"JARVIS: 任务 {task['id']} 可从第 {step['index']} 步继续：{step['description']}（当前状态：{step['status']}）。")
                     for detail in format_task_step_context(step):
                         print(f"JARVIS: {detail}")
+                linked_recovery = format_task_repair_recovery(
+                    task["id"], read_repair_recovery(50)
+                )
+                if linked_recovery:
+                    print("JARVIS: 发现与此任务关联的未完成修复批次；先核对恢复记录，禁止直接重复执行修复步骤：")
+                    print(linked_recovery)
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务恢复失败：{exc}")
             continue
