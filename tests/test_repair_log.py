@@ -880,5 +880,25 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(recovery["open_issues"][0]["target"], failed["target"])
 
 
+    def test_experience_search_and_feedback_include_history_beyond_default_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            from jarvis_v2.repair_log import _append
+            failed = {
+                "status": "failed", "target": "tests/test_historical.py",
+                "failed_test_ids": ["test_historical"], "error_summary": "HistoricalAssertion",
+            }
+            record_repair_tool_event("run_tests", {}, json.dumps(failed))
+            fingerprint = json.loads(find_repair_experience("HistoricalAssertion"))[0]["fingerprint"]
+            for index in range(2105):
+                _append({"event": "unrelated_audit_event", "sequence": index})
+            found = json.loads(find_repair_experience("HistoricalAssertion"))
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0]["target"], failed["target"])
+            record_experience_feedback(fingerprint, failed["target"], "ignored", "历史记录仍可定位")
+            stats = json.loads(read_experience_feedback_stats())
+            self.assertEqual(stats["summary"]["feedback_records"], 1)
+            self.assertEqual(stats["summary"]["ignored"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
