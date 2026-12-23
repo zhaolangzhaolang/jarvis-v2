@@ -71,7 +71,7 @@ class FakePage:
             return FakeLocator(text=self.body)
         if selector == "a[href]":
             return FakeLocator(links=self.links)
-        if selector == "input, textarea, select, button, [role='button']":
+        if selector in {"input, textarea, select, button, [role='button']", "input:visible, textarea:visible, select:visible, button:visible, [role='button']:visible"}:
             return FakeLocator(controls=self.controls)
         raise AssertionError(selector)
 
