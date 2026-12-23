@@ -340,6 +340,29 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("consumer.py:6 调用候选 build", report)
             self.assertIn("consumer.py:8 调用候选 build", report)
 
+    def test_walrus_in_comprehension_binds_containing_function_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\n"
+                "def shadow(values):\n"
+                "    [(build := value) for value in values]\n"
+                "    return build()\n"
+                "def unaffected():\n"
+                "    return build()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertNotIn("consumer.py:4 调用候选 build", report)
+            self.assertIn("consumer.py:6 调用候选 build", report)
+
+
 
 if __name__ == "__main__":
     unittest.main()

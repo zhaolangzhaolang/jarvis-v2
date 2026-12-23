@@ -315,6 +315,27 @@ def analyze_project() -> str:
                     continue
             if isinstance(child, (ast.Global, ast.Nonlocal)):
                 redirected.update(child.names)
+        # PEP 572: assignment expressions inside comprehensions bind in
+        # the nearest containing function/lambda scope, not the comprehension.
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            pending = [(child, False) for child in reversed(list(ast.iter_child_nodes(scope)))]
+            while pending:
+                child, in_comprehension = pending.pop()
+                if child is not scope and isinstance(
+                    child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+                ):
+                    continue
+                is_comprehension = isinstance(
+                    child, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+                )
+                active_comprehension = in_comprehension or is_comprehension
+                if active_comprehension and isinstance(child, ast.NamedExpr):
+                    if isinstance(child.target, ast.Name):
+                        bound.add(child.target.id)
+                pending.extend(
+                    (descendant, active_comprehension)
+                    for descendant in reversed(list(ast.iter_child_nodes(child)))
+                )
         bound.difference_update(redirected)
         scope_bindings[scope] = bound
 
