@@ -950,9 +950,9 @@ class ProjectAnalysisTests(unittest.TestCase):
             root = Path(directory)
             (root / "loader.py").write_text(
                 "from importlib import import_module as load\n"
-                "def run(names):\\n"
-                "    values = [(load := custom_loader)(name) for name in names]\\n"
-                "    return load('target')\\n",
+                "def run(names):\n"
+                "    values = [(load := custom_loader)(name) for name in names]\n"
+                "    return load('target')\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
