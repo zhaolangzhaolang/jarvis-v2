@@ -377,6 +377,10 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
         batch["timeline"].append(timeline_item)
         if len(batch["timeline"]) > 100:
             del batch["timeline"][:-100]
+        # Any later write attempt invalidates prior test evidence. A new
+        # verification_started also clears the previous result until completion.
+        if name in {"file_write_started", "file_write_completed", "file_write_failed", "verification_started"}:
+            batch["verification"] = None
         if name == "verification_completed":
             batch["verification"] = {
                 key: event.get(key) for key in (
