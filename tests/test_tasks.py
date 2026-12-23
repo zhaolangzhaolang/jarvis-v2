@@ -872,31 +872,35 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
 
 
     def test_resume_selects_a_later_step_when_earlier_step_has_forward_dependency(self):
-        task = self.store.create(
-            "支持前向依赖调度",
-            ["需要后续步骤先准备", "准备前置条件"],
-            step_dependencies={1: [2]},
-        )
-        resumed = self.store.resume(task["id"])
-        self.assertEqual(resumed["next_step"]["index"], 2)
-        self.assertEqual(resumed["waiting_on_dependencies"], [])
-        self.store.update_step(task["id"], 2, "in_progress")
-        self.store.confirm_step(task["id"], 2, "前置条件已核验")
-        resumed = self.store.resume(task["id"])
-        self.assertEqual(resumed["next_step"]["index"], 1)
-        self.assertEqual(resumed["waiting_on_dependencies"], [])
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create(
+                "支持前向依赖调度",
+                ["需要后续步骤先准备", "准备前置条件"],
+                step_dependencies={1: [2]},
+            )
+            resumed = store.resume(task["id"])
+            self.assertEqual(resumed["next_step"]["index"], 2)
+            self.assertEqual(resumed["waiting_on_dependencies"][0]["index"], 1)
+            store.update_step(task["id"], 2, "in_progress")
+            store.confirm_step(task["id"], 2, "前置条件已核验")
+            resumed = store.resume(task["id"])
+            self.assertEqual(resumed["next_step"]["index"], 1)
+            self.assertEqual(resumed["waiting_on_dependencies"], [])
 
-    def test_resume_reports_waiting_dependencies_instead_of_false_completion(self):
-        task = self.store.create(
-            "等待运行中的前置步骤",
-            ["后续步骤", "前置步骤"],
-            step_dependencies={1: [2]},
-        )
-        self.store.update_step(task["id"], 2, "in_progress")
-        resumed = self.store.resume(task["id"])
-        self.assertIsNone(resumed["next_step"])
-        self.assertEqual(resumed["waiting_on_dependencies"][0]["index"], 1)
-        self.assertEqual(resumed["waiting_on_dependencies"][0]["unfinished_dependencies"], [2])
+    def test_resume_reports_waiting_dependencies_without_hiding_runnable_prerequisite(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create(
+                "等待运行中的前置步骤",
+                ["后续步骤", "前置步骤"],
+                step_dependencies={1: [2]},
+            )
+            store.update_step(task["id"], 2, "in_progress")
+            resumed = store.resume(task["id"])
+            self.assertEqual(resumed["next_step"]["index"], 2)
+            self.assertEqual(resumed["waiting_on_dependencies"][0]["index"], 1)
+            self.assertEqual(resumed["waiting_on_dependencies"][0]["unfinished_dependencies"], [2])
 
 if __name__ == "__main__":
     unittest.main()
