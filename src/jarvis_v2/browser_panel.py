@@ -189,6 +189,16 @@ class BrowserPanel:
         )
         self.send_evidence_button.pack(side="left", padx=(0, 6))
 
+        task_link = ttk.Frame(shell, style="Jarvis.TFrame")
+        task_link.pack(fill="x", pady=(0, 8))
+        ttk.Label(task_link, text="关联任务 ID（可选）", style="Jarvis.TLabel").pack(side="left")
+        self.evidence_task_id_entry = ttk.Entry(task_link, width=18)
+        self.evidence_task_id_entry.pack(side="left", padx=(5, 12))
+        ttk.Label(task_link, text="步骤编号", style="Jarvis.TLabel").pack(side="left")
+        self.evidence_step_index_entry = ttk.Entry(task_link, width=5)
+        self.evidence_step_index_entry.pack(side="left", padx=5)
+        ttk.Label(task_link, text="填写任务 ID 和步骤编号后，复查证据会持久关联到该步骤。", style="Jarvis.TLabel").pack(side="left", padx=8)
+
         panes = ttk.Panedwindow(shell, orient="horizontal")
         panes.pack(fill="both", expand=True)
         page_frame = ttk.Frame(panes, style="Jarvis.TFrame")
