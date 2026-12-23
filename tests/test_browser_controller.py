@@ -11,16 +11,17 @@ class FakeResponse:
 
 
 class FakeLocator:
-    def __init__(self, *, text="", links=None, link=None):
+    def __init__(self, *, text="", links=None, link=None, controls=None):
         self.text = text
         self.links = links or []
         self.link = link
+        self.controls = controls or []
 
     def inner_text(self, timeout=None):
         return self.text
 
     def evaluate_all(self, _script):
-        return self.links
+        return self.controls if self.controls else self.links
 
     def count(self):
         return 1 if self.link is not None else len(self.links)
@@ -41,6 +42,7 @@ class FakePage:
         self._title = "JARVIS test page"
         self.body = "Readable content"
         self.links = []
+        self.controls = []
         self.link_locators = {}
 
     def goto(self, url, wait_until=None, timeout=None):
@@ -59,6 +61,8 @@ class FakePage:
             return FakeLocator(text=self.body)
         if selector == "a[href]":
             return FakeLocator(links=self.links)
+        if selector == "input, textarea, select, button, [role='button']":
+            return FakeLocator(controls=self.controls)
         raise AssertionError(selector)
 
     def get_by_role(self, role, name, exact):
@@ -105,6 +109,29 @@ class BrowserControllerTests(unittest.TestCase):
         self.assertEqual(result["status"], "navigated")
         self.assertEqual(result["url"], "https://example.com")
         self.assertEqual(result["http_status"], 200)
+
+    def test_inspect_controls_returns_only_visible_control_metadata(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        page.controls = [{
+            "index": 1, "tag": "input", "role": "", "type": "email",
+            "label": "Email", "placeholder": "name@example.com",
+            "name": "email", "disabled": False, "required": True,
+        }]
+        result = json.loads(
+            self.controller._dispatch(FakeContext(page), "inspect_controls", None)
+        )
+        self.assertEqual(result["status"], "controls_inspected")
+        self.assertEqual(len(result["controls"]), 1)
+        self.assertEqual(result["controls"][0]["label"], "Email")
+        self.assertTrue(result["controls"][0]["required"])
+        self.assertNotIn("value", result["controls"][0])
+
+    def test_inspect_controls_without_page_returns_no_page(self):
+        result = json.loads(
+            self.controller._dispatch(FakeContext(FakePage()), "inspect_controls", None)
+        )
+        self.assertEqual(result["status"], "no_page")
 
     def test_screenshot_returns_bounded_png_payload_for_current_viewport(self):
         page = FakePage()
