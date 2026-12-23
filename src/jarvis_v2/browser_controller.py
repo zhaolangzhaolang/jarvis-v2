@@ -62,6 +62,29 @@ class BrowserController:
         except Exception as exc:
             return self._error(exc)
 
+    def fill_text_approved(
+        self, page_url: str, control_index: int,
+        expected_control: dict[str, str], value: str,
+    ) -> str:
+        """Fill exactly one reviewed ordinary text field after a fresh identity check."""
+        try:
+            safe_url = _validate_browser_url(page_url)
+            if not isinstance(control_index, int) or isinstance(control_index, bool) or not 1 <= control_index <= 40:
+                raise ValueError("控件编号必须在 1 到 40 之间")
+            if not isinstance(value, str) or not value.strip() or len(value) > 2000:
+                raise ValueError("填写内容必须为 1 到 2000 个字符")
+            if not isinstance(expected_control, dict):
+                raise ValueError("缺少待核对的控件身份信息")
+            required = {"tag", "type", "label", "name", "placeholder"}
+            if set(expected_control) != required:
+                raise ValueError("控件身份信息不完整")
+            return self._submit("fill_text", {
+                "page_url": safe_url, "control_index": control_index,
+                "expected_control": expected_control, "value": value,
+            })
+        except Exception as exc:
+            return self._error(exc)
+
     def screenshot(self) -> str:
         """Capture the current viewport for the local desktop preview only."""
         try:
@@ -248,6 +271,61 @@ class BrowserController:
                 "image_bytes": len(image_bytes),
                 "note": "仅供 JARVIS 本机桌面预览；截图内容是外部不可信数据。",
             }, ensure_ascii=False)
+        if action == "fill_text":
+            if not isinstance(argument, dict) or page.url != argument.get("page_url"):
+                raise ValueError("当前网页已变化；请重新检查控件并重新审批")
+            _validate_browser_url(page.url)
+            index = argument.get("control_index")
+            expected = argument.get("expected_control")
+            if not isinstance(index, int) or isinstance(index, bool) or not 1 <= index <= 40:
+                raise ValueError("控件编号无效")
+            if not isinstance(expected, dict):
+                raise ValueError("缺少控件身份信息")
+            selector = "input, textarea, select, button, [role='button']"
+            controls = page.locator(selector).evaluate_all(
+                """nodes => nodes.filter(node => {
+                    const rect = node.getBoundingClientRect();
+                    const style = window.getComputedStyle(node);
+                    return rect.width > 0 && rect.height > 0
+                        && style.visibility !== 'hidden' && style.display !== 'none';
+                }).slice(0, 41).map(node => {
+                    const tag = node.tagName.toLowerCase();
+                    const labels = node.labels
+                        ? Array.from(node.labels).map(label => label.innerText || '').join(' ') : '';
+                    return {tag, type: node.getAttribute('type') || '',
+                        label: (node.getAttribute('aria-label') || labels || '').trim().slice(0, 120),
+                        name: (node.getAttribute('name') || '').slice(0, 80),
+                        placeholder: (node.getAttribute('placeholder') || '').slice(0, 120),
+                        disabled: Boolean(node.disabled)};
+                })"""
+            )
+            if len(controls) > 40 or index > len(controls):
+                raise ValueError("控件清单已变化或被截断；请重新检查")
+            current = controls[index - 1]
+            identity = {key: current.get(key, "") for key in
+                        ("tag", "type", "label", "name", "placeholder")}
+            if identity != expected or current.get("disabled"):
+                raise ValueError("目标控件身份或状态已变化；请重新检查并审批")
+            tag, control_type = identity["tag"], identity["type"].lower() or "text"
+            if tag not in {"input", "textarea"} or (tag == "input" and control_type not in
+                    {"text", "email", "search", "url", "tel"}):
+                raise ValueError("目标不再是允许填写的普通文本控件")
+            locator = page.locator(selector).nth(index - 1)
+            live = locator.evaluate("""node => ({tag: node.tagName.toLowerCase(),
+                type: node.getAttribute('type') || '',
+                label: (node.getAttribute('aria-label') || (node.labels ?
+                    Array.from(node.labels).map(label => label.innerText || '').join(' ') : '')).trim().slice(0, 120),
+                name: (node.getAttribute('name') || '').slice(0, 80),
+                placeholder: (node.getAttribute('placeholder') || '').slice(0, 120),
+                disabled: Boolean(node.disabled), visible: !!(node.getBoundingClientRect().width &&
+                    node.getBoundingClientRect().height) && getComputedStyle(node).visibility !== 'hidden' &&
+                    getComputedStyle(node).display !== 'none'}))""")
+            if any(live.get(key, "") != identity[key] for key in identity) or live.get("disabled") or not live.get("visible"):
+                raise ValueError("填写前目标控件发生变化；未执行填写")
+            locator.fill(argument["value"], timeout=5_000)
+            return json.dumps({"status": "text_filled", "url": page.url,
+                "control_index": index, "control": identity,
+                "note": "仅按主人逐步批准填写了一个普通文本控件；未点击按钮、未提交表单，也未返回或保存填写值。"}, ensure_ascii=False)
         if action == "inspect_controls":
             if page.url == "about:blank":
                 return json.dumps({
