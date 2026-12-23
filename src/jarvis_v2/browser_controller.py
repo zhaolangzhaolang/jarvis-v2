@@ -75,7 +75,7 @@ class BrowserController:
                 raise ValueError("填写内容必须为 1 到 2000 个字符")
             if not isinstance(expected_control, dict):
                 raise ValueError("缺少待核对的控件身份信息")
-            required = {"tag", "type", "label", "name", "placeholder"}
+            required = {"tag", "id", "type", "label", "name", "placeholder"}
             if set(expected_control) != required:
                 raise ValueError("控件身份信息不完整")
             return self._submit("fill_text", {
@@ -318,6 +318,7 @@ class BrowserController:
                 raise ValueError("目标不再是允许填写的普通文本控件")
             locator = page.locator("input:visible, textarea:visible, select:visible, button:visible, [role='button']:visible").nth(index - 1)
             live = locator.evaluate("""node => ({tag: node.tagName.toLowerCase(),
+                id: (node.id || '').slice(0, 120),
                 type: node.getAttribute('type') || '',
                 label: (node.getAttribute('aria-label') || (node.labels ?
                     Array.from(node.labels).map(label => label.innerText || '').join(' ') : '')).trim().slice(0, 120),
