@@ -112,6 +112,29 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "重复记录"):
             self.store.record_approved_repair_result(task["id"], 1, record)
 
+    def test_owner_requested_browser_evidence_is_linked_to_task_step_without_completing_it(self):
+        task = self.store.create("处理网页任务", ["填写并复查网页"])
+        evidence = "页面复查：成功\\n控件复查：成功\\n网页正文：外部不可信数据"
+
+        linked = self.store.record_browser_evidence(task["id"], 1, evidence)
+
+        step = linked["steps"][0]
+        self.assertEqual(step["browser_evidence"][0]["kind"], "browser_post_action_review")
+        self.assertEqual(step["browser_evidence"][0]["evidence"], evidence)
+        self.assertEqual(step["status"], "pending")
+        self.assertNotIn("completion_evidence", step)
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        self.assertEqual(reopened["steps"][0]["browser_evidence"], step["browser_evidence"])
+
+    def test_browser_evidence_rejects_invalid_task_step_and_payload(self):
+        task = self.store.create("校验网页证据", ["复查"])
+        with self.assertRaisesRegex(ValueError, "正整数"):
+            self.store.record_browser_evidence(task["id"], True, "证据")
+        with self.assertRaisesRegex(ValueError, "不能为空"):
+            self.store.record_browser_evidence(task["id"], 1, "  ")
+        with self.assertRaisesRegex(ValueError, "步骤编号不存在"):
+            self.store.record_browser_evidence(task["id"], 2, "证据")
+
     def test_task_persists_and_resumes_after_reopening(self):
         task = self.store.create("完成Windows版大脑", ["整理任务", "实现状态保存"])
         self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
