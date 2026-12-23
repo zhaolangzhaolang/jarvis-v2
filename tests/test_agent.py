@@ -43,6 +43,10 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["status"], "reported")
         self.assertEqual(result["step"]["status"], "in_progress")
         self.assertEqual(result["attempt"]["status"], "reported")
+        self.store.record_step_verification.assert_called_once_with(
+            "task123", 1, "attempt123", result["verification"]
+        )
+        self.store.get.assert_called_once_with("task123")
         self.assertFalse(result["verification"]["goal_completed"])
 
     def test_non_ready_state_does_not_start_an_attempt(self):
