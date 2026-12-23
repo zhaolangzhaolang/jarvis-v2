@@ -423,7 +423,7 @@ def build_task_step_prompt(
 
     development_text = f"{task.get('goal', '')} {step.get('description', '')}".casefold()
     development_keywords = (
-        "代码", "开发", "修复", "重构", "模块", "源码", "文件",
+        "代码", "开发", "修复", "重构", "模块", "源码",
         "实现", "bug", "code", "develop", "refactor", "implement",
     )
     if any(keyword in development_text for keyword in development_keywords):

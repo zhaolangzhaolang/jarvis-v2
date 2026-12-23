@@ -725,6 +725,11 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         prompt = app.build_task_step_prompt(task, step)
         self.assertNotIn("prepare_repair_batch", prompt)
         self.assertNotIn("inspect_file", prompt)
+        file_task = {"goal": "整理项目文件并归档文档", "id": "task-files"}
+        file_step = {"index": 1, "description": "列出需要归档的文件", "status": "pending"}
+        file_prompt = app.build_task_step_prompt(file_task, file_step)
+        self.assertNotIn("prepare_repair_batch", file_prompt)
+        self.assertNotIn("inspect_file", file_prompt)
     def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
         task = {"goal": "验证文件修改", "id": "task123"}
         step = {
