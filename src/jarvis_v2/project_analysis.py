@@ -82,7 +82,7 @@ def select_affected_files(
         source_path, separator, detail = raw.partition(":")
         if not separator or not source_path or source_path == target:
             return
-        key = (kind, raw)
+        key = (kind, target, raw)
         entry = evidence_by_file.setdefault(source_path, {}).setdefault(key, {
             "kind": kind, "target_path": target, "detail": detail,
             "heuristic": True, "included": included,

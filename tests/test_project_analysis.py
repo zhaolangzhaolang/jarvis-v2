@@ -599,5 +599,29 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("无法静态确认目标", report)
 
 
+    def test_multi_target_reverse_import_evidence_preserves_each_target(self) -> None:
+        selected = select_affected_files(
+            ["pkg/api.py", "pkg/models.py"],
+            {},
+            {},
+            {
+                "pkg/api.py": ["pkg/shared.py"],
+                "pkg/models.py": ["pkg/shared.py"],
+            },
+        )
+        self.assertEqual(len(selected), 1)
+        shared = selected[0]
+        self.assertEqual(shared["path"], "pkg/shared.py")
+        self.assertFalse(shared["included"])
+        self.assertEqual(
+            [item["target_path"] for item in shared["evidence"]],
+            ["pkg/api.py", "pkg/models.py"],
+        )
+        self.assertEqual(
+            {item["kind"] for item in shared["evidence"]},
+            {"reverse_import"},
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
