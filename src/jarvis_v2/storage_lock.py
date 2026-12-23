@@ -27,14 +27,17 @@ class InterProcessFileLock:
         deadline = time.monotonic() + self.timeout
         if os.name == "nt":
             import msvcrt
-            if os.fstat(stream.fileno()).st_size == 0:
-                stream.seek(0)
-                stream.write(bytes([0]))
-                stream.flush()
             while True:
                 try:
+                    # Lock byte zero before initializing it. Initializing before
+                    # acquiring the OS lock races when several processes create
+                    # the same empty lock file at startup.
                     stream.seek(0)
                     msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    if os.fstat(stream.fileno()).st_size == 0:
+                        stream.seek(0)
+                        stream.write(bytes([0]))
+                        stream.flush()
                     return
                 except OSError:
                     if time.monotonic() >= deadline:
