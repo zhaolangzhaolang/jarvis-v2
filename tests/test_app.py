@@ -721,6 +721,9 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("A -> B 表示 A 导入 B", prompt)
         self.assertIn("不得仅因存在 import", prompt)
         self.assertIn("不得把静态 import 图误称为函数调用图", prompt)
+        self.assertIn("跨文件符号引用候选", prompt)
+        self.assertIn("不得把候选引用当作确定调用链", prompt)
+        self.assertIn("核对 import alias、作用域、类继承", prompt)
         self.assertIn("/approve-repair-batch", prompt)
         self.assertIn("禁止调用 write_file", prompt)
     def test_non_development_task_prompt_omits_code_repair_instructions(self):
