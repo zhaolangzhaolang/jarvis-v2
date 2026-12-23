@@ -355,6 +355,13 @@ class ToolRegistry:
             if isinstance(limit, bool) or not isinstance(limit, int):
                 raise ValueError("list_tasks 参数 limit 必须是整数")
             return self.list_tasks(limit)
+        if name == "list_applications":
+            return self.list_applications()
+        if name == "open_application":
+            app_id = arguments.get("app_id")
+            if not isinstance(app_id, str):
+                raise ValueError("open_application 参数 app_id 必须是文本")
+            return self.open_application(app_id)
         raise KeyError(f"未授权或不存在的工具：{name}")
 
     @staticmethod
