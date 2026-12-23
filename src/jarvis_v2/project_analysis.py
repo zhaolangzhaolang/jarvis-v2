@@ -352,7 +352,7 @@ def analyze_project() -> str:
         # PEP 572: assignment expressions inside comprehensions bind in
         # the nearest containing function/lambda scope, not the comprehension.
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            pending = [(child, False) for child in reversed(list(scope.body))]
+            pending = [(child, False) for child in reversed(scope_roots(scope))]
             while pending:
                 child, in_comprehension = pending.pop()
                 if child is not scope and isinstance(
