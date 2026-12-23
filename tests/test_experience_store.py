@@ -1,5 +1,6 @@
 """Tests for persistent, owner-reviewed task experiences."""
 import json
+import multiprocessing
 import tempfile
 import unittest
 from unittest.mock import Mock
@@ -8,6 +9,42 @@ from pathlib import Path
 
 from jarvis_v2.experience_store import ExperienceStore
 from jarvis_v2.agent import AgentOrchestrator
+
+
+def _record_experience_in_process(path: str, barrier, index: int) -> None:
+    store = ExperienceStore(path)
+    barrier.wait(timeout=10)
+    store.record_attempt(
+        task_id=f"task-{index}", attempt_id=f"attempt-{index}",
+        goal="Concurrent persistence", step="Record experience",
+        outcome="reported", verification_status="needs_review",
+        tool_events=[],
+    )
+
+
+class ExperienceStoreMultiprocessTests(unittest.TestCase):
+    def test_concurrent_process_appends_preserve_all_experiences(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = str(Path(temp) / "experiences.jsonl")
+            context = multiprocessing.get_context("spawn")
+            count = 5
+            barrier = context.Barrier(count)
+            processes = [
+                context.Process(target=_record_experience_in_process, args=(path, barrier, i))
+                for i in range(count)
+            ]
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(20)
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+            self.assertEqual([process.exitcode for process in processes], [0] * count)
+            items = ExperienceStore(path).list_recent(limit=20)
+            self.assertEqual({item["attempt_id"] for item in items},
+                             {f"attempt-{i}" for i in range(count)})
 
 
 class ExperienceStoreTests(unittest.TestCase):
