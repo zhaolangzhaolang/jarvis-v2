@@ -95,6 +95,13 @@ class ExperienceStoreTests(unittest.TestCase):
             "steps": [{"index": 1, "status": "in_progress",
                        "execution_attempts": [{"id": "attempt-2", "status": "reported"}]}]
         }
+        task_store.record_step_verification.return_value = {
+            "steps": [{"index": 1, "status": "in_progress",
+                       "execution_attempts": [{
+                           "id": "attempt-2", "status": "reported",
+                           "verification": {"status": "needs_review", "issues": []},
+                       }]}]
+        }
         agent = AgentOrchestrator(task_store, experience_store=self.store)
         prompt_step = {}
         result = agent.run_one_step(
