@@ -328,6 +328,8 @@ class ProjectAnalysisTests(unittest.TestCase):
                 "    match value:\n"
                 "        case {'build': build}:\n"
                 "            return build()\n"
+                "    return build()\n"
+                "def unaffected():\n"
                 "    return build()\n",
                 encoding="utf-8",
             )
@@ -335,8 +337,8 @@ class ProjectAnalysisTests(unittest.TestCase):
                 report = analyze_project()
 
             self.assertNotIn("consumer.py:5 调用候选 build", report)
-            self.assertIn("consumer.py:6 调用候选 build", report)
-
+            self.assertNotIn("consumer.py:6 调用候选 build", report)
+            self.assertIn("consumer.py:8 调用候选 build", report)
 
 
 if __name__ == "__main__":
