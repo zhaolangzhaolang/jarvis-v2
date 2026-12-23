@@ -3025,8 +3025,23 @@ class JarvisDesktop:
         self._pending_chat_tool_names = None
         self._submit_message(message, tool_names=tool_names)
 
-    def _send_browser_evidence(self, message: str) -> None:
-        """Submit browser evidence after the owner explicitly requests analysis."""
+    def _send_browser_evidence(
+        self, message: str, task_id: str | None = None, step_index: int | None = None,
+    ) -> None:
+        """Submit owner-requested browser evidence and optionally persist its task link."""
+        if task_id is not None or step_index is not None:
+            if not task_id or step_index is None:
+                self.status.configure(text="任务关联信息不完整；证据未发送。")
+                return
+            try:
+                self.tools.task_store.record_browser_evidence(task_id, step_index, message)
+            except (AttributeError, ValueError, OSError, RuntimeError) as exc:
+                self.status.configure(text=f"任务证据关联失败，未发送分析请求：{type(exc).__name__}: {exc}")
+                return
+            message = (
+                f"本次浏览器复查证据已持久关联到任务 {task_id} 的步骤 {step_index}。"
+                "该记录不会改变任务步骤状态，也不代表步骤完成。\n\n" + message
+            )
         if self._busy:
             self.input.delete(0, "end")
             self.input.insert(0, message)

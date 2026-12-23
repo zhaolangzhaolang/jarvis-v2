@@ -542,6 +542,46 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_browser_evidence(
+        self, task_id: str, step_index: int, evidence: str,
+    ) -> dict:
+        """Attach an owner-requested browser review record to a task step."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(evidence, str) or not evidence.strip():
+            raise ValueError("浏览器复查证据不能为空")
+        safe_evidence = evidence.strip()[:6000]
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            recorded_at = self._now()
+            record = {
+                "id": uuid.uuid4().hex[:12],
+                "kind": "browser_post_action_review",
+                "recorded_at": recorded_at,
+                "evidence": safe_evidence,
+                "truncated": len(evidence.strip()) > len(safe_evidence),
+            }
+            records = step.setdefault("browser_evidence", [])
+            records.append(record)
+            step["browser_evidence"] = records[-10:]
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "browser_evidence_recorded", "evidence_id": record["id"],
+                "at": recorded_at,
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def start_step_attempt(
         self, task_id: str, step_index: int, input_summary: str | None = None,
     ) -> dict:

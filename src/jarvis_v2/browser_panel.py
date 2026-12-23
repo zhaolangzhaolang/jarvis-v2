@@ -189,6 +189,16 @@ class BrowserPanel:
         )
         self.send_evidence_button.pack(side="left", padx=(0, 6))
 
+        task_link = ttk.Frame(shell, style="Jarvis.TFrame")
+        task_link.pack(fill="x", pady=(0, 8))
+        ttk.Label(task_link, text="关联任务 ID（可选）", style="Jarvis.TLabel").pack(side="left")
+        self.evidence_task_id_entry = ttk.Entry(task_link, width=18)
+        self.evidence_task_id_entry.pack(side="left", padx=(5, 12))
+        ttk.Label(task_link, text="步骤编号", style="Jarvis.TLabel").pack(side="left")
+        self.evidence_step_index_entry = ttk.Entry(task_link, width=5)
+        self.evidence_step_index_entry.pack(side="left", padx=5)
+        ttk.Label(task_link, text="填写任务 ID 和步骤编号后，复查证据会持久关联到该步骤。", style="Jarvis.TLabel").pack(side="left", padx=8)
+
         panes = ttk.Panedwindow(shell, orient="horizontal")
         panes.pack(fill="both", expand=True)
         page_frame = ttk.Frame(panes, style="Jarvis.TFrame")
@@ -257,8 +267,22 @@ class BrowserPanel:
         if not self._last_action_evidence or not callable(self.on_evidence):
             self.status.configure(text="没有可发送的复查证据。")
             return
-        self.on_evidence(format_browser_evidence_prompt(self._last_action_evidence))
-        self.status.configure(text="已将复查证据交给 JARVIS 分析；不会因此自动执行下一步。")
+        task_id = self.evidence_task_id_entry.get().strip() if hasattr(self, "evidence_task_id_entry") else ""
+        step_text = self.evidence_step_index_entry.get().strip() if hasattr(self, "evidence_step_index_entry") else ""
+        if bool(task_id) != bool(step_text):
+            self.status.configure(text="如需关联任务，请同时填写任务 ID 和步骤编号；也可都留空。")
+            return
+        step_index = None
+        if step_text:
+            try:
+                step_index = int(step_text)
+                if step_index < 1:
+                    raise ValueError
+            except ValueError:
+                self.status.configure(text="任务步骤编号必须是正整数。")
+                return
+        self.on_evidence(format_browser_evidence_prompt(self._last_action_evidence), task_id or None, step_index)
+        self.status.configure(text="复查证据已交给 JARVIS 分析；" + ("并已请求关联到指定任务步骤。" if task_id else "本次未关联任务。") + "不会因此自动执行下一步。")
 
     def _run(self, action: str) -> None:
         if self._busy:
