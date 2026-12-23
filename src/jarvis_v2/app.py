@@ -88,7 +88,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 summary.update({
                     "kind": "browser_inspection",
                     "result_status": status,
-                    "url": str(browser_result.get("url", ""))[:2048],
+                    "url": _summarize_browser_url(browser_result.get("url", "")),
                     "title": title,
                     "content_chars": len(content) if isinstance(content, str) else 0,
                     "link_count": len(links) if isinstance(links, list) else 0,
@@ -388,7 +388,7 @@ def format_tool_result_evidence(event: dict) -> str | None:
     if kind == "browser_inspection":
         return (
             f"浏览器页面读取：{evidence.get('result_status', 'unknown')}；"
-            f"标题：{evidence.get('title', 'unknown')}；"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}；"
             f"URL：{evidence.get('url', 'unknown')}；"
             f"正文字符：{evidence.get('content_chars', 0)}；"
             f"链接：{evidence.get('link_count', 0)}；"
