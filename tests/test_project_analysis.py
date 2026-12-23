@@ -945,6 +945,21 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("load(name)", report)
             self.assertEqual(report.count("无法静态确认目标"), 0)
 
+    def test_comprehension_walrus_target_shadows_enclosing_function_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "from importlib import import_module as load\\n"
+                "def run(names):\\n"
+                "    values = [(load := custom_loader)(name) for name in names]\\n"
+                "    return load('target')\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertNotIn("load('target')", report)
+            self.assertEqual(report.count("无法静态确认目标"), 0)
+
     def test_dynamic_import_aliases_ignore_deletion_and_conditional_reassignment(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

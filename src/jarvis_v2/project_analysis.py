@@ -201,17 +201,25 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         )
 
         def lexical_scope(node: ast.AST) -> ast.AST:
+            # Assignment-expression targets in comprehensions bind in the
+            # containing scope, not in the comprehension's implicit scope.
+            named_expr_target = (
+                isinstance(node, ast.Name)
+                and isinstance(parent_by_id.get(id(node)), ast.NamedExpr)
+                and parent_by_id[id(node)].target is node
+            )
             # The outermost iterable is evaluated in the enclosing scope;
             # targets, filters, later iterables and result expressions live
             # in the comprehension's implicit function scope.
-            first_iterable_ancestors: set[int] = set()
             current = node
             while id(current) in parent_by_id:
                 current = parent_by_id[id(current)]
                 if isinstance(current, comprehension_scopes):
+                    if named_expr_target:
+                        continue
                     first_iterable = current.generators[0].iter
-                    first_iterable_ancestors = {id(item) for item in ast.walk(first_iterable)}
-                    if id(node) in first_iterable_ancestors:
+                    first_iterable_node_ids = {id(item) for item in ast.walk(first_iterable)}
+                    if id(node) in first_iterable_node_ids:
                         continue
                     return current
                 if isinstance(
