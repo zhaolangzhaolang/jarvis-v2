@@ -23,6 +23,31 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("语法错误", report)
             self.assertIn("不代表运行测试", report)
 
+    def test_reports_cross_file_symbol_references_and_class_inheritance(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text(
+                "class Base:\n    def run(self):\n        return 1\n",
+                encoding="utf-8",
+            )
+            (package / "feature.py").write_text(
+                "from samplepkg.base import Base\n"
+                "class Feature(Base):\n"
+                "    def execute(self):\n"
+                "        return Base().run()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("Feature -> Base", report)
+            self.assertIn("feature.py 引用了 Base", report)
+            self.assertIn("跨文件符号引用候选", report)
+            self.assertIn("需读取源码确认", report)
+
     def test_resolves_local_relative_absolute_and_reverse_import_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
