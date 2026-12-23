@@ -580,6 +580,29 @@ def approved_batch_file_summaries(batch_result: dict) -> list[dict]:
     return summaries
 
 
+def link_approved_batch_task_result(task_store, approval_id: str, batch_result: dict) -> bool:
+    """Persist a batch outcome against its originating task without completing it."""
+    task_context = batch_result.get("task_context")
+    if not isinstance(task_context, dict):
+        return False
+    verification = batch_result.get("verification")
+    if not isinstance(verification, dict):
+        verification = {}
+    task_store.record_approved_repair_result(
+        task_context.get("task_id"), task_context.get("step_index"), {
+            "approval_id": approval_id,
+            "path": f"batch ({len(batch_result.get('written_files', []))} files)",
+            "verification_target": batch_result.get("verification_target") or "not_run",
+            "status": batch_result.get("status", "verification_error"),
+            "verification_status": verification.get("status", "not_run"),
+            "exit_code": verification.get("exit_code"),
+            "duration_seconds": verification.get("duration_seconds"),
+        },
+        files=approved_batch_file_summaries(batch_result),
+    )
+    return True
+
+
 def main() -> None:
     try:
         brain = Brain()
@@ -1666,23 +1689,9 @@ def main() -> None:
                 print(raw_result)
                 try:
                     batch_result = json.loads(raw_result)
-                    task_context = batch_result.get("task_context") if isinstance(batch_result, dict) else None
-                    if isinstance(task_context, dict):
-                        verification = batch_result.get("verification")
-                        if not isinstance(verification, dict):
-                            verification = {}
-                        task_store.record_approved_repair_result(
-                            task_context.get("task_id"), task_context.get("step_index"), {
-                                "approval_id": approval_id,
-                                "path": f"batch ({len(batch_result.get('written_files', []))} files)",
-                                "verification_target": batch_result.get("verification_target") or "not_run",
-                                "status": batch_result.get("status", "verification_error"),
-                                "verification_status": verification.get("status", "not_run"),
-                                "exit_code": verification.get("exit_code"),
-                                "duration_seconds": verification.get("duration_seconds"),
-                            },
-                            files=approved_batch_file_summaries(batch_result),
-                        )
+                    if isinstance(batch_result, dict) and link_approved_batch_task_result(
+                        task_store, approval_id, batch_result
+                    ):
                         print("JARVIS: 已将多文件批次结果关联回原任务步骤；步骤仍需主人使用 /task-confirm 核验完成。")
                 except (ValueError, OSError, TypeError, json.JSONDecodeError) as link_error:
                     print(f"JARVIS: 批次已执行，但关联回原任务失败：{link_error}")

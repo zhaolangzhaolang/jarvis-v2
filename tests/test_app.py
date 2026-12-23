@@ -1299,3 +1299,59 @@ class TestApprovedBatchTaskFileSummaries(unittest.TestCase):
             [(item["path"], item["write_status"]) for item in summaries],
             [("src/first.py", "written"), ("src/second.py", "failed")],
         )
+
+
+class TestApprovedBatchTaskLinking(unittest.TestCase):
+    def test_preflight_failure_links_task_context_without_recording_file_writes(self):
+        task_store = Mock()
+        linked = app.link_approved_batch_task_result(task_store, "approval-preflight", {
+            "status": "preflight_failed",
+            "task_context": {"task_id": "task-1", "step_index": 2},
+            "verification_target": "tests/test_repair.py",
+            "verification": {"status": "not_run"},
+            "written_files": [],
+            "failed_path": "src/changed.py",
+        })
+        self.assertTrue(linked)
+        task_store.record_approved_repair_result.assert_called_once_with(
+            "task-1", 2,
+            {
+                "approval_id": "approval-preflight",
+                "path": "batch (0 files)",
+                "verification_target": "tests/test_repair.py",
+                "status": "preflight_failed",
+                "verification_status": "not_run",
+                "exit_code": None,
+                "duration_seconds": None,
+            },
+            files=[],
+        )
+
+    def test_partial_write_links_only_actual_written_and_failed_files(self):
+        task_store = Mock()
+        linked = app.link_approved_batch_task_result(task_store, "approval-partial", {
+            "status": "partial_write_failure",
+            "task_context": {"task_id": "task-2", "step_index": 1},
+            "verification_target": "tests/test_repair.py",
+            "verification": {"status": "not_run"},
+            "written_files": [{
+                "path": "src/first.py", "operation": "replace",
+                "previous_sha256": "a" * 64, "proposed_sha256": "b" * 64,
+            }],
+            "failed_path": "src/second.py",
+        })
+        self.assertTrue(linked)
+        args, kwargs = task_store.record_approved_repair_result.call_args
+        self.assertEqual(args[0:2], ("task-2", 1))
+        self.assertEqual(args[2]["status"], "partial_write_failure")
+        self.assertEqual(
+            [(item["path"], item["write_status"]) for item in kwargs["files"]],
+            [("src/first.py", "written"), ("src/second.py", "failed")],
+        )
+
+    def test_batch_without_task_context_is_not_linked(self):
+        task_store = Mock()
+        self.assertFalse(app.link_approved_batch_task_result(
+            task_store, "approval-unlinked", {"status": "verified"}
+        ))
+        task_store.record_approved_repair_result.assert_not_called()
