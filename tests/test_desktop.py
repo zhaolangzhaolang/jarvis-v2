@@ -478,6 +478,43 @@ class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
             desktop.task_scheduler_recommendations(task_store, limit=0)
 
 
+class TestDesktopExecutionTimeline(unittest.TestCase):
+    def test_timeline_orders_status_attempt_and_tool_events(self):
+        task = {
+            "id": "timeline-1", "goal": "检查执行过程", "status": "in_progress",
+            "steps": [{
+                "index": 1, "description": "读取并核验",
+                "status_history": [
+                    {"timestamp": "2026-12-22T10:00:00Z", "status": "in_progress"},
+                    {"timestamp": "2026-12-22T10:05:00Z", "status": "blocked",
+                     "reason": "等待主人提供输入"},
+                ],
+                "execution_attempts": [{
+                    "id": "attempt-1", "status": "reported",
+                    "started_at": "2026-12-22T10:01:00Z",
+                    "finished_at": "2026-12-22T10:04:00Z",
+                    "summary": "读取完成，等待主人核验",
+                    "tool_events": [{
+                        "timestamp": "2026-12-22T10:02:00Z",
+                        "tool_name": "inspect_file", "status": "success",
+                    }],
+                }],
+            }],
+        }
+        rendered = desktop.task_execution_timeline_snapshot(task)
+        self.assertLess(rendered.index("10:00:00"), rendered.index("10:01:00"))
+        self.assertLess(rendered.index("10:01:00"), rendered.index("10:02:00"))
+        self.assertLess(rendered.index("10:02:00"), rendered.index("10:04:00"))
+        self.assertIn("等待主人提供输入", rendered)
+        self.assertIn("inspect_file", rendered)
+        self.assertIn("READ-ONLY", rendered)
+        self.assertIn("不执行工具", rendered)
+
+    def test_timeline_handles_tasks_without_recorded_events(self):
+        rendered = desktop.task_execution_timeline_snapshot({"id": "empty", "steps": []})
+        self.assertIn("暂无可用的状态历史或执行事件", rendered)
+
+
 class TestDesktopTaskCommandCenterMetrics(unittest.TestCase):
     def test_metrics_unify_task_attempt_and_evidence_review_counts(self):
         tasks = [

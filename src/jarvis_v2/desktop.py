@@ -155,6 +155,61 @@ def task_detail_snapshot(task: dict) -> str:
     return "\n".join(lines)[:16000]
 
 
+
+def task_execution_timeline_snapshot(task: dict) -> str:
+    """Render a chronological, read-only view of persisted task and execution events."""
+    events: list[tuple[str, int, str]] = []
+    goal = str(task.get("goal", "未命名任务"))
+    for step in task.get("steps", [])[:50]:
+        index = step.get("index", "?")
+        description = str(step.get("description", ""))[:100]
+        for change in step.get("status_history", [])[-30:]:
+            if not isinstance(change, dict):
+                continue
+            timestamp = str(change.get("timestamp") or change.get("created_at") or "")
+            status = str(change.get("status") or change.get("to_status") or "unknown")
+            reason = str(change.get("reason") or change.get("block_reason") or "")
+            events.append((timestamp, 1, f"STEP {index}  {status.upper()}  {description}" +
+                           (f"\n  REASON: {reason[:240]}" if reason else "")))
+        for attempt in step.get("execution_attempts", [])[-20:]:
+            if not isinstance(attempt, dict):
+                continue
+            attempt_id = str(attempt.get("id", "unknown"))
+            for key, label in (("started_at", "ATTEMPT STARTED"),
+                               ("finished_at", f"ATTEMPT {str(attempt.get('status', 'unknown')).upper()}")):
+                timestamp = str(attempt.get(key) or "")
+                if timestamp:
+                    events.append((timestamp, 2, f"{label}  STEP {index}  {attempt_id}"))
+            summary = str(attempt.get("summary") or "")
+            if summary:
+                timestamp = str(attempt.get("finished_at") or attempt.get("started_at") or "")
+                events.append((timestamp, 3, f"ATTEMPT REPORT  STEP {index}\n  {summary[:700]}"))
+            for tool_event in attempt.get("tool_events", [])[:30]:
+                if not isinstance(tool_event, dict):
+                    continue
+                timestamp = str(tool_event.get("timestamp") or tool_event.get("created_at") or "")
+                label = (f"TOOL {tool_event.get('tool_name', 'unknown')} / "
+                         f"{tool_event.get('status', 'unknown')}")
+                if tool_event.get("error_type"):
+                    label += f" / ERROR {tool_event['error_type']}"
+                events.append((timestamp, 4, f"{label}  STEP {index}  {attempt_id}"))
+    events.sort(key=lambda item: (item[0] or "9999", item[1]))
+    lines = [
+        "JARVIS / EXECUTION TIMELINE",
+        f"TASK  {goal}",
+        f"ID  {task.get('id', 'unknown')}  /  {str(task.get('status', 'unknown')).upper()}",
+        "MODE  READ-ONLY / OWNER-DIRECTED",
+        "",
+    ]
+    if not events:
+        lines.append("暂无可用的状态历史或执行事件。")
+    else:
+        for timestamp, _, description in events:
+            lines.append(f"{timestamp or 'TIME NOT RECORDED'}  |  {description}")
+    lines.extend(["", "该时间线只展示已持久化事件；不执行工具、不重试任务，也不代表目标已完成。"])
+    return "\n".join(lines)[:18000]
+
+
 def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
     """Summarize persisted task, step, attempt, and evidence states without mutations."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
@@ -1347,6 +1402,21 @@ class JarvisDesktop:
         ttk.Button(actions, text="全局推荐", command=open_recommendations).pack(side="left")
         ttk.Button(actions, text="打开所选任务详情", style="Jarvis.TButton",
                    command=show_selected).pack(side="left", padx=8)
+        def open_timeline() -> None:
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            try:
+                current = self.tools.task_store.get(task["id"])
+                self._show_detail_window(
+                    "JARVIS / EXECUTION TIMELINE",
+                    task_execution_timeline_snapshot(current),
+                )
+            except Exception as exc:
+                show_content(f"执行时间线暂不可读：{type(exc).__name__}")
+        ttk.Button(actions, text="执行时间线",
+                   command=open_timeline).pack(side="left", padx=8)
         ttk.Button(actions, text="打开计划审阅",
                    command=self._open_plan_review).pack(side="left")
         ttk.Button(actions, text="刷新", command=refresh).pack(side="right")
