@@ -581,6 +581,49 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
 
 
 
+class TestDesktopTimelineFilters(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = (
+            "JARVIS / EXECUTION TIMELINE\\n"
+            "TASK  检查任务\\n"
+            "ID  timeline-filter / IN_PROGRESS\\n"
+            "MODE  READ-ONLY / OWNER-DIRECTED\\n\\n"
+            "2026-12-23T08:00:00Z  |  STEP 1  STATUS  pending -> in_progress\\n"
+            "2026-12-23T08:01:00Z  |  STEP 1  ATTEMPT STARTED  a-1\\n"
+            "2026-12-23T08:02:00Z  |  STEP 1  TOOL inspect_file / success\\n"
+            "2026-12-23T08:03:00Z  |  STEP 1  EVIDENCE REVIEW  evidence_verified\\n"
+            "2026-12-23T08:04:00Z  |  STEP 1  OWNER DECISION: COMPLETION CONFIRMED\\n"
+            "2026-12-23T08:05:00Z  |  PLAN REVISION ARCHIVED  rev-1\\n\\n"
+            "说明：工具调用仅保存摘要，不含独立调用时间；时间线不会伪造时间戳。\\n"
+            "该视图只展示已持久化事件；不执行工具、不重试任务，也不代表目标已完成。"
+        )
+
+    def test_filter_selects_owner_events_and_preserves_timeline_header(self):
+        rendered = desktop.filter_task_timeline_snapshot(self.snapshot, "owner")
+        self.assertIn("JARVIS / EXECUTION TIMELINE", rendered)
+        self.assertIn("OWNER DECISION: COMPLETION CONFIRMED", rendered)
+        self.assertNotIn("ATTEMPT STARTED", rendered)
+
+    def test_filter_searches_timestamp_or_event_text_and_category(self):
+        rendered = desktop.filter_task_timeline_snapshot(
+            self.snapshot, "all", "08:02:00",
+        )
+        self.assertIn("TOOL inspect_file", rendered)
+        self.assertNotIn("EVIDENCE REVIEW", rendered)
+        filtered = desktop.filter_task_timeline_snapshot(
+            self.snapshot, "attempts", "a-1",
+        )
+        self.assertIn("ATTEMPT STARTED  a-1", filtered)
+
+    def test_filter_handles_no_matches_and_rejects_invalid_filters(self):
+        rendered = desktop.filter_task_timeline_snapshot(self.snapshot, "plans", "missing")
+        self.assertIn("没有符合当前事件类型和搜索条件的记录", rendered)
+        with self.assertRaises(ValueError):
+            desktop.filter_task_timeline_snapshot(self.snapshot, "unknown")
+        with self.assertRaises(ValueError):
+            desktop.filter_task_timeline_snapshot(self.snapshot, "all", 42)
+
+
 class TestDesktopTaskCommandCenterMetrics(unittest.TestCase):
     def test_metrics_unify_task_attempt_and_evidence_review_counts(self):
         tasks = [

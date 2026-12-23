@@ -374,6 +374,71 @@ def task_execution_timeline_snapshot(task: dict) -> str:
     ])
     return "\n".join(lines)[:18000]
 
+def filter_task_timeline_snapshot(
+    snapshot: str, event_filter: str = "all", query: str = "",
+) -> str:
+    """Filter already-rendered timeline events without changing persisted task data."""
+    categories = {"all", "owner", "attempts", "evidence", "tools", "plans", "status"}
+    if event_filter not in categories:
+        raise ValueError("不支持的时间线事件筛选类型")
+    if not isinstance(query, str):
+        raise ValueError("时间线搜索词必须是文本")
+    lines = snapshot.splitlines()
+    event_blocks: list[list[str]] = []
+    header: list[str] = []
+    footer: list[str] = []
+    current: list[str] | None = None
+    in_footer = False
+    for line in lines:
+        if "  |  " in line:
+            if current is not None:
+                event_blocks.append(current)
+            current = [line]
+            in_footer = False
+        elif current is not None and not in_footer:
+            if line.startswith("说明：") or line.startswith("该视图只展示"):
+                event_blocks.append(current)
+                current = None
+                footer.append(line)
+                in_footer = True
+            else:
+                current.append(line)
+        elif in_footer:
+            footer.append(line)
+        else:
+            header.append(line)
+    if current is not None:
+        event_blocks.append(current)
+
+    markers = {
+        "owner": ("OWNER DECISION", "OWNER CONFIRMATION", "OWNER-APPROVED REPAIR"),
+        "attempts": ("ATTEMPT STARTED", "ATTEMPT ", "INPUT SUMMARY", "OUTPUT SUMMARY"),
+        "evidence": ("EVIDENCE REVIEW", "VERIFIED EVIDENCE", "EVIDENCE ISSUE"),
+        "tools": (" TOOL ", "TOOL CALL ASSESSMENT"),
+        "plans": ("PLAN REVISION", "TASK PRIORITY"),
+        "status": (" STATUS ",),
+    }
+    needle = query.strip().casefold()
+    selected = []
+    for block in event_blocks:
+        rendered = "\\n".join(block)
+        if event_filter != "all" and not any(
+            marker in rendered for marker in markers[event_filter]
+        ):
+            continue
+        if needle and needle not in rendered.casefold():
+            continue
+        selected.append(block)
+    result = header[:]
+    if selected:
+        for block in selected:
+            result.extend(block)
+    else:
+        result.append("没有符合当前事件类型和搜索条件的记录。")
+    result.extend(footer)
+    return "\\n".join(result)[:18000]
+
+
 def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
     """Summarize persisted task, step, attempt, and evidence states without mutations."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
@@ -1422,6 +1487,19 @@ class JarvisDesktop:
         workspace.add(detail_tab, text="任务详情")
         workspace.add(timeline_tab, text="执行时间线")
         workspace.add(evidence_tab, text="证据审阅")
+        timeline_controls = ttk.Frame(timeline_tab, style="Jarvis.TFrame")
+        timeline_controls.pack(fill="x", padx=10, pady=(8, 2))
+        ttk.Label(timeline_controls, text="EVENT FILTER", style="Jarvis.TLabel").pack(side="left")
+        timeline_filter_var = self._tk.StringVar(value="all")
+        timeline_filter = ttk.Combobox(
+            timeline_controls, textvariable=timeline_filter_var, width=12,
+            state="readonly", values=("all", "owner", "attempts", "evidence", "tools", "plans", "status"),
+        )
+        timeline_filter.pack(side="left", padx=(8, 10))
+        timeline_query_var = self._tk.StringVar(value="")
+        timeline_query = ttk.Entry(timeline_controls, textvariable=timeline_query_var, width=28)
+        timeline_query.pack(side="left", padx=(0, 8))
+        ttk.Label(timeline_controls, text="时间 / 关键词", style="Jarvis.TLabel").pack(side="left")
 
         def make_workspace_text(parent: Any) -> Any:
             widget = self._tk.Text(parent, wrap="word", bg="#081827", fg="#d8f3ff",
@@ -1439,7 +1517,7 @@ class JarvisDesktop:
             "timeline": (timeline_tab, timeline_detail),
             "evidence": (evidence_tab, evidence_detail),
         }
-        state: dict[str, Any] = {"tasks": [], "visible_tasks": []}
+        state: dict[str, Any] = {"tasks": [], "visible_tasks": [], "timeline_snapshot": ""}
 
         def set_workspace_text(widget: Any, content: str) -> None:
             widget.configure(state="normal")
@@ -1460,8 +1538,24 @@ class JarvisDesktop:
                 step_filter_var.set("all")
             selected_step = None if step_filter_var.get() == "all" else int(step_filter_var.get())
             snapshots = task_workspace_snapshots(task, selected_step)
+            state["timeline_snapshot"] = snapshots["timeline"]
             for key, content in snapshots.items():
+                if key == "timeline":
+                    content = filter_task_timeline_snapshot(
+                        content, timeline_filter_var.get(), timeline_query_var.get(),
+                    )
                 set_workspace_text(workspace_text[key][1], content)
+
+        def apply_timeline_filters(_event: Any = None) -> None:
+            content = filter_task_timeline_snapshot(
+                state.get("timeline_snapshot", ""),
+                timeline_filter_var.get(), timeline_query_var.get(),
+            )
+            set_workspace_text(timeline_detail, content)
+
+        timeline_filter.bind("<<ComboboxSelected>>", apply_timeline_filters)
+        timeline_query.bind("<Return>", apply_timeline_filters)
+        ttk.Button(timeline_controls, text="筛选", command=apply_timeline_filters).pack(side="left")
 
         def show_step_scope(_event: Any = None) -> None:
             task = selected_task()
@@ -1506,6 +1600,8 @@ class JarvisDesktop:
             try:
                 current = self.tools.task_store.get(task["id"])
                 step_filter_var.set("all")
+                timeline_filter_var.set("all")
+                timeline_query_var.set("")
                 render_task_workspace(current)
                 workspace.select(detail_tab)
             except Exception as exc:
