@@ -77,7 +77,7 @@ class RepairBatchTests(unittest.TestCase):
         self.assertEqual(result["failed_path"], "existing.py")
         self.assertEqual(result["verification"]["status"], "not_run")
         self.assertEqual(result["task_context"], {"task_id": "task-preflight", "step_index": 1})
-        self.assertIn("没有写入", result["next_step"])
+        self.assertIn("未写入", result["next_step"])
         self.assertFalse((self.root / "new_module.py").exists())
         self.assertEqual((self.root / "existing.py").read_text(encoding="utf-8"), "VALUE = external\n")
 
