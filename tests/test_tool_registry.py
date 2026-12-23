@@ -388,7 +388,7 @@ class ToolRegistryTests(unittest.TestCase):
             specs["browser_navigate"]["parameters"]["required"], ["url"],
         )
         self.assertIn("主人明确要求", specs["browser_navigate"]["description"])
-        self.assertIn("不提交表单", specs["browser_navigate"]["description"])
+        self.assertIn("填写或提交表单", specs["browser_navigate"]["description"])
         self.assertIn("唯一匹配", specs["browser_click_link"]["description"])
         self.assertIn("不填写或提交表单", specs["browser_click_link"]["description"])
         self.assertFalse(specs["browser_inspect"]["parameters"]["additionalProperties"])
