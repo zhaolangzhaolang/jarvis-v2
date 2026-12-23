@@ -290,24 +290,81 @@ def capability_growth_snapshot(items: list[dict], tasks: list[dict] | None = Non
     return "\n".join(lines)
 
 
-def capability_proposal_snapshot(item: dict, proposal_root: str | Path) -> str:
-    """Read the linked owner-reviewable proposal without modifying it."""
+def load_capability_proposal(item: dict, proposal_root: str | Path) -> tuple[str, str]:
+    """Load a linked proposal only from the configured proposal directory."""
     proposal_id = item.get("proposal_id")
     if not isinstance(proposal_id, str) or not proposal_id.strip():
-        return "当前能力没有关联提案。"
+        raise ValueError("当前能力没有关联提案")
     proposal_id = proposal_id.strip()
     if (len(proposal_id) > 240 or proposal_id in {".", ".."}
             or "/" in proposal_id or "\\" in proposal_id):
-        return "提案标识无效；拒绝访问路径。"
+        raise ValueError("提案标识无效；拒绝访问路径")
     root = Path(proposal_root).expanduser()
     path = root / f"{proposal_id}.md"
     try:
         if path.resolve().parent != root.resolve() or not path.is_file():
-            return f"关联提案文件不存在：{proposal_id}"
+            raise ValueError(f"关联提案文件不存在：{proposal_id}")
         content = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError, RuntimeError):
-        return f"关联提案暂不可读：{proposal_id}"
-    return f"JARVIS / CAPABILITY PROPOSAL\nPROPOSAL ID  {proposal_id}\nMODE  READ-ONLY / OWNER REVIEW\n\n{content[:12000]}"
+    except (OSError, UnicodeError, RuntimeError) as exc:
+        raise ValueError(f"关联提案暂不可读：{proposal_id}") from exc
+    return proposal_id, content[:12000]
+
+
+def capability_proposal_snapshot(item: dict, proposal_root: str | Path) -> str:
+    """Render a linked proposal without modifying it."""
+    try:
+        proposal_id, content = load_capability_proposal(item, proposal_root)
+    except ValueError as exc:
+        return str(exc)
+    return (
+        f"JARVIS / CAPABILITY PROPOSAL\nPROPOSAL ID  {proposal_id}"
+        f"\nMODE  READ-ONLY / OWNER REVIEW\n\n{content}"
+    )
+
+
+def create_capability_development_task(
+    capability_registry: Any, task_store: Any, item: dict,
+    proposal_root: str | Path,
+) -> dict:
+    """Create an owner-reviewable task from a proposal; never execute or activate it."""
+    capability_id = item.get("capability_id")
+    name = item.get("name") or capability_id
+    if not isinstance(capability_id, str) or not capability_id.strip():
+        raise ValueError("能力标识无效")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("能力名称无效")
+    proposal_id, proposal_content = load_capability_proposal(item, proposal_root)
+    linked_task_id = item.get("development_task_id")
+    if isinstance(linked_task_id, str) and linked_task_id.strip():
+        try:
+            existing = task_store.get(linked_task_id)
+        except (ValueError, KeyError):
+            existing = None
+        if existing is not None:
+            reused = dict(existing)
+            reused["_reused"] = True
+            return reused
+    goal = f"能力开发审阅：{name.strip()}（{capability_id.strip()}）"
+    steps = [
+        "只读检查 JARVIS 当前架构、相关模块和现有能力，确认提案缺口仍然存在。",
+        "分析关联提案，明确实现范围、输入输出、依赖和失败处理。",
+        "形成最小实施方案与可检查的验收标准，优先考虑 Windows 使用。",
+        "将实施方案提交主人审阅；在获得明确批准前不得修改产品代码或执行外部操作。",
+        "仅在主人批准后实施，并补充针对性测试与 Windows 验证。",
+        "核验实现和验收证据，汇报结果；能力激活仍须单独经过主人批准。",
+    ]
+    task = task_store.create(
+        goal, steps,
+        context={
+            "kind": "capability_development",
+            "capability_id": capability_id.strip(),
+            "proposal_id": proposal_id,
+            "proposal_content": proposal_content[:10000],
+        },
+    )
+    linked = capability_registry.link_development_task(capability_id, task["id"])
+    task["_capability_linked"] = linked.get("development_task_id") == task["id"]
+    return task
 
 
 def filter_capability_items(items: list[dict], status: str = "all", query: str = "") -> list[dict]:
@@ -2399,6 +2456,44 @@ class JarvisDesktop:
                 task_detail_snapshot(task),
             )
 
+        def create_development_task() -> None:
+            item = selected_item()
+            if item is None:
+                messagebox.showinfo("JARVIS", "请先选择一项能力。", parent=window)
+                return
+            try:
+                task = create_capability_development_task(
+                    self.capabilities, self.tools.task_store, item, self.evolution.proposals,
+                )
+            except Exception as exc:
+                messagebox.showerror(
+                    "JARVIS", f"无法创建能力开发任务：{type(exc).__name__}: {exc}",
+                    parent=window,
+                )
+                return
+            refresh(False)
+            self._show_detail_window(
+                "JARVIS / CAPABILITY DEVELOPMENT TASK",
+                task_detail_snapshot(task),
+            )
+            if task.get("_reused"):
+                messagebox.showinfo(
+                    "JARVIS", "已存在关联开发任务，已打开现有任务；未创建重复任务。",
+                    parent=window,
+                )
+            elif task.get("_capability_linked"):
+                messagebox.showinfo(
+                    "JARVIS",
+                    "开发任务已创建并关联。任务仍为 pending，未执行、未修改代码、未激活能力。",
+                    parent=window,
+                )
+            else:
+                messagebox.showwarning(
+                    "JARVIS",
+                    "开发任务已创建，但能力关联未能确认。请检查任务上下文；任务尚未执行。",
+                    parent=window,
+                )
+
         listing.bind("<<ListboxSelect>>", show_selected)
         search_entry.bind("<KeyRelease>", lambda _event: refresh())
         status_filter.bind("<<ComboboxSelected>>", lambda _event: refresh())
@@ -2411,6 +2506,10 @@ class JarvisDesktop:
         ttk.Button(
             actions, text="打开关联开发任务", style="Jarvis.TButton",
             command=open_development_task,
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            actions, text="从提案创建开发任务", style="Jarvis.TButton",
+            command=create_development_task,
         ).pack(side="left", padx=(8, 0))
         ttk.Button(
             actions, text="刷新能力清单", style="Jarvis.TButton",

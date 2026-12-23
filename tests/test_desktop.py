@@ -4,6 +4,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from jarvis_v2 import desktop
+from jarvis_v2.capability_registry import CapabilityRegistry
+from jarvis_v2.tasks import TaskStore
 
 
 class TestDesktopStartupMessage(unittest.TestCase):
@@ -1150,3 +1152,55 @@ class TestDesktopCapabilityProposalReview(unittest.TestCase):
         self.assertIn("文件不存在", missing)
         self.assertIn("拒绝访问路径", unsafe)
         self.assertIn("没有关联提案", desktop.capability_proposal_snapshot({}, directory))
+
+
+class TestDesktopCapabilityDevelopmentTask(unittest.TestCase):
+    def test_creates_pending_task_links_capability_and_preserves_owner_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proposal_root = Path(directory) / "proposals"
+            proposal_root.mkdir()
+            (proposal_root / "proposal-a.md").write_text(
+                "# Browser capability\\nImplement a local browser adapter.",
+                encoding="utf-8",
+            )
+            registry = CapabilityRegistry(directory)
+            registry.link_proposal("browser", "Browser automation", "proposal-a")
+            task_store = TaskStore(directory)
+            item = registry.get("browser")
+            task = desktop.create_capability_development_task(
+                registry, task_store, item, proposal_root,
+            )
+            linked = registry.get("browser")
+            persisted = task_store.get(task["id"])
+            self.assertEqual(linked["development_task_id"], task["id"])
+            self.assertEqual(linked["status"], "planned")
+            self.assertIsNone(linked["owner_approved_at"])
+            self.assertEqual(persisted["status"], "pending")
+            self.assertEqual(persisted["context"]["proposal_id"], "proposal-a")
+            self.assertIn("local browser adapter", persisted["context"]["proposal_content"])
+            self.assertTrue(all(step["status"] == "pending" for step in persisted["steps"]))
+            self.assertIn("主人审阅", persisted["steps"][2]["description"])
+
+    def test_reuses_existing_linked_task_and_rejects_missing_proposal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proposal_root = Path(directory) / "proposals"
+            proposal_root.mkdir()
+            (proposal_root / "proposal-b.md").write_text("# Proposal", encoding="utf-8")
+            registry = CapabilityRegistry(directory)
+            registry.link_proposal("calendar", "Calendar", "proposal-b")
+            store = TaskStore(directory)
+            item = registry.get("calendar")
+            first = desktop.create_capability_development_task(
+                registry, store, item, proposal_root,
+            )
+            second = desktop.create_capability_development_task(
+                registry, store, registry.get("calendar"), proposal_root,
+            )
+            self.assertEqual(second["id"], first["id"])
+            self.assertTrue(second["_reused"])
+            self.assertEqual(len(store.list_tasks(limit=10)), 1)
+            with self.assertRaises(ValueError):
+                desktop.create_capability_development_task(
+                    registry, store, {"capability_id": "other", "name": "Other",
+                                      "proposal_id": "missing"}, proposal_root,
+                )
