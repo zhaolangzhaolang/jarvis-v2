@@ -221,5 +221,34 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIn("category", specs["search_facts"]["parameters"]["properties"])
 
 
+
+    def test_windows_application_tools_are_registered_and_routed(self) -> None:
+        self.assertIn("list_applications", self.tools.names())
+        self.assertIn("open_application", self.tools.names())
+        with patch("jarvis_v2.tools.list_windows_applications", return_value={
+            "platform": "windows", "supported_on_current_platform": True, "applications": [],
+        }) as listing:
+            result = self.tools.call_from_model("list_applications", {})
+        self.assertIn("supported_on_current_platform", result)
+        listing.assert_called_once_with()
+        with patch("jarvis_v2.tools.launch_application", return_value="已提交启动请求") as launch:
+            result = self.tools.call_from_model("open_application", {"app_id": "notepad"})
+        self.assertEqual(result, "已提交启动请求")
+        launch.assert_called_once_with("notepad")
+
+    def test_windows_application_tool_rejects_non_text_app_id(self) -> None:
+        with self.assertRaisesRegex(ValueError, "app_id 必须是文本"):
+            self.tools.call_from_model("open_application", {"app_id": ["notepad"]})
+
+    def test_windows_application_schema_is_allowlisted(self) -> None:
+        specs = {item["function"]["name"]: item["function"]
+                 for item in self.tools.model_tool_specs()}
+        allowed = specs["open_application"]["parameters"]["properties"]["app_id"]["enum"]
+        self.assertEqual(
+            allowed,
+            ["notepad", "calculator", "file_explorer", "paint", "task_manager", "terminal"],
+        )
+        self.assertFalse(specs["open_application"]["parameters"]["additionalProperties"])
+
 if __name__ == "__main__":
     unittest.main()
