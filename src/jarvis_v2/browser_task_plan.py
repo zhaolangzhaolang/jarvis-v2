@@ -51,7 +51,7 @@ def build_browser_action_plan(page_url: str, controls_result: str, actions: list
             raise ValueError(f"第 {position} 步目标控件已禁用")
         steps.append({
             "step": position, "action": "fill_text", "control_index": index,
-            "control": {"tag": tag, "type": ctype,
+            "control": {"tag": tag, "id": str(control.get("id") or "")[:120], "type": ctype,
                         "label": " ".join(str(control.get("label") or "").split())[:120] or "未标注控件",
                         "name": str(control.get("name") or "")[:80],
                         "placeholder": " ".join(str(control.get("placeholder") or "").split())[:120]},
