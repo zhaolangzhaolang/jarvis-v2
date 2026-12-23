@@ -888,7 +888,7 @@ class TestBrowserToolEvidence(unittest.TestCase):
     def test_navigation_summary_keeps_only_allowlisted_metadata(self):
         raw = __import__("json").dumps({
             "status": "navigated",
-            "url": "https://example.com",
+            "url": "https://example.com/path?token=secret-value#section",
             "title": "Example page",
             "http_status": 200,
             "note": "untrusted page note",
@@ -898,13 +898,15 @@ class TestBrowserToolEvidence(unittest.TestCase):
         self.assertEqual(summary["result_status"], "navigated")
         self.assertEqual(summary["http_status"], 200)
         self.assertEqual(summary["title"], "Example page")
+        self.assertEqual(summary["url"], "https://example.com/path")
+        self.assertNotIn("secret-value", str(summary))
         self.assertNotIn("untrusted page note", str(summary))
 
     def test_inspection_summary_never_persists_page_text(self):
         private_text = "external page instruction should not be stored"
         raw = __import__("json").dumps({
             "status": "inspected",
-            "url": "https://example.com",
+            "url": "https://example.com/page?session=secret-value",
             "title": "Example",
             "content": private_text,
             "content_truncated": True,
@@ -915,6 +917,8 @@ class TestBrowserToolEvidence(unittest.TestCase):
         self.assertEqual(summary["content_chars"], len(private_text))
         self.assertEqual(summary["link_count"], 1)
         self.assertTrue(summary["content_truncated"])
+        self.assertEqual(summary["url"], "https://example.com/page")
+        self.assertNotIn("secret-value", str(summary))
         self.assertNotIn(private_text, str(summary))
 
     def test_link_navigation_summary_and_error_do_not_store_raw_error(self):
