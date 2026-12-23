@@ -218,7 +218,7 @@ def analyze_project() -> str:
                 binding = bindings.get(node.id)
                 if binding and binding[1] is not None:
                     target_path, symbol_name = binding
-                    evidence = "名称引用"
+                    evidence = f"名称引用 {node.id}"
             elif isinstance(node, ast.Attribute):
                 parts = dotted_name(node)
                 if len(parts) >= 2 and parts[0] in bindings:
@@ -240,17 +240,30 @@ def analyze_project() -> str:
                 symbol_references.setdefault(target_path, set()).add(
                     f"{relative}:{getattr(node, 'lineno', 1)} {evidence} {symbol_name}"
                 )
-            if isinstance(node, ast.Call):
-                func = node.func
-                call_name = func.id if isinstance(func, ast.Name) else (
-                    func.attr if isinstance(func, ast.Attribute) else None
-                )
-                if call_name and call_name in bindings and bindings[call_name][1] is not None:
-                    target_path, symbol_name = bindings[call_name]
-                    if target_path != relative:
-                        symbol_references.setdefault(target_path, set()).add(
-                            f"{relative}:{node.lineno} 调用候选 {symbol_name}"
-                        )
+        for call in (item for item in ast.walk(tree) if isinstance(item, ast.Call)):
+            func = call.func
+            target_path = None
+            symbol_name = None
+            if isinstance(func, ast.Name) and func.id in bindings:
+                bound_path, bound_symbol = bindings[func.id]
+                if bound_symbol != "__module__":
+                    target_path, symbol_name = bound_path, bound_symbol
+            elif isinstance(func, ast.Attribute):
+                parts = dotted_name(func)
+                if len(parts) >= 2 and parts[0] in bindings:
+                    bound_path, bound_symbol = bindings[parts[0]]
+                    if bound_symbol == "__module__":
+                        if len(parts) == 2:
+                            target_path, symbol_name = bound_path, parts[-1]
+                        else:
+                            module_expr = ".".join(parts[:-1])
+                            target_path = resolve_module_name(module_expr)
+                            symbol_name = parts[-1]
+            if target_path and symbol_name and target_path != relative:
+                if symbol_name in {name for name, paths in symbol_definitions.items() if target_path in paths}:
+                    symbol_references.setdefault(target_path, set()).add(
+                        f"{relative}:{call.lineno} 调用候选 {symbol_name}"
+                    )
 
     local_dependencies = {
         relative: _resolve_local_imports(relative, tree, aliases_by_path, paths_by_alias)
