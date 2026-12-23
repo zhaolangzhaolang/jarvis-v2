@@ -939,72 +939,96 @@ def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
     return "\n".join(lines)
 
 def find_repair_experience(query: str, limit: int = 10) -> str:
-    """Search prior issue fingerprints, outcomes, and associated repair steps."""
+    """Search complete repair history with bounded per-fingerprint aggregation."""
     if not isinstance(query, str) or not query.strip():
         raise ValueError("经验检索关键词不能为空")
-    terms = [term.casefold() for term in re.findall(r"[\w.-]+", query) if term]
-    events = list(_iter_events())
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for event in events:
+    terms = [term.casefold() for term in re.findall(r"[\\w.-]+", query) if term]
+    states: dict[str, dict[str, Any]] = {}
+    step_events = {"file_inspected", "file_written", "repair_execution_completed"}
+    for event in _iter_events():
         fingerprint = event.get("issue_fingerprint")
-        if fingerprint:
-            grouped.setdefault(fingerprint, []).append(event)
-    matches = []
-    for fingerprint, items in grouped.items():
-        observed = next((x for x in reversed(items) if x.get("event") == "issue_observed"), {})
-        haystack = " ".join([observed.get("target", ""), observed.get("error_summary", ""),
-                             *observed.get("failed_test_ids", [])]).casefold()
-        if not terms or any(term in haystack for term in terms):
-            issue_indexes = [i for i, x in enumerate(items) if x.get("event") == "issue_observed"]
-            latest_issue_index = issue_indexes[-1] if issue_indexes else 0
-            latest_issue = items[latest_issue_index] if items else observed
-            latest_lifecycle = [
-                x for x in items[latest_issue_index:]
-                if x.get("event") in {"issue_observed", "issue_resolved", "repair_execution_completed"}
-            ]
-            terminal_event = latest_lifecycle[-1] if latest_lifecycle else latest_issue
-            execution_verified = (
-                terminal_event.get("event") == "repair_execution_completed"
-                and terminal_event.get("status") == "verified"
-                and terminal_event.get("test_status") == "passed"
-                and terminal_event.get("test_exit_code") == 0
-            )
-            resolved = terminal_event.get("event") == "issue_resolved" or execution_verified
-            resolved_event = terminal_event if resolved else None
-            repair_steps = [
-                {"event": "file_written" if x.get("event") == "repair_execution_completed" else x.get("event"),
-                 "path": x.get("path"), "previous_sha256": x.get("previous_sha256"),
-                 "new_sha256": x.get("new_sha256")}
-                for x in items[latest_issue_index:]
-                if x.get("event") in {"file_inspected", "file_written", "repair_execution_completed"}
-            ]
-            resolved_target = (
-                resolved_event.get("test_target") if execution_verified
-                else resolved_event.get("target") if resolved_event else None
-            )
-            resolved_exit_code = (
-                resolved_event.get("test_exit_code") if execution_verified
-                else resolved_event.get("exit_code") if resolved_event else None
-            )
-            match = {"fingerprint": fingerprint[:12], "occurrences": len(issue_indexes),
-                     "status": "resolved" if resolved else "unverified/open",
-                     "target": latest_issue.get("target"), "error_summary": latest_issue.get("error_summary"),
-                     "failed_test_ids": latest_issue.get("failed_test_ids", []), "observed_at": latest_issue.get("timestamp"),
-                     "resolved_at": resolved_event.get("timestamp") if resolved else None, "steps": repair_steps}
-            if resolved and any(step["event"] == "file_written" for step in repair_steps):
-                match["verified_solution"] = {
-                    "steps": repair_steps,
-                    "verification": {"status": "verified" if execution_verified else resolved_event.get("status"),
-                                     "target": resolved_target,
-                                     "exit_code": resolved_exit_code,
-                                     "verification_scope": resolved_event.get("verification_scope", "targeted"),
-                                     "full_suite_verified": bool(resolved_event.get("full_suite_verified", False)),
-                                     "baseline_status": resolved_event.get("baseline_status", "not_run"),
-                                     "regression_assessment": resolved_event.get("regression_assessment", "not_assessed")},
-                    "note": "仅代表该历史目标在当时的复测通过；应用到当前问题前必须重新检查代码并运行当前测试。"
+        if not isinstance(fingerprint, str) or not fingerprint:
+            continue
+        name = event.get("event")
+        state = states.setdefault(fingerprint, {
+            "occurrences": 0, "steps": deque(maxlen=100),
+            "steps_truncated": False, "terminal": None,
+        })
+        if name == "issue_observed":
+            state["occurrences"] += 1
+            state["latest_issue"] = event
+            state["steps"].clear()
+            state["steps_truncated"] = False
+            state["terminal"] = event
+        elif "latest_issue" in state:
+            if name in step_events:
+                step = {
+                    "event": "file_written" if name == "repair_execution_completed" else name,
+                    "path": event.get("path"),
+                    "previous_sha256": event.get("previous_sha256"),
+                    "new_sha256": event.get("new_sha256"),
                 }
-            matches.append(match)
-    matches.sort(key=lambda x: x["occurrences"], reverse=True)
+                if len(state["steps"]) == state["steps"].maxlen:
+                    state["steps_truncated"] = True
+                state["steps"].append(step)
+            if name in {"issue_resolved", "repair_execution_completed"}:
+                state["terminal"] = event
+
+    matches = []
+    for fingerprint, state in states.items():
+        observed = state.get("latest_issue", {})
+        haystack = " ".join([
+            observed.get("target", ""), observed.get("error_summary", ""),
+            *observed.get("failed_test_ids", []),
+        ]).casefold()
+        if terms and not any(term in haystack for term in terms):
+            continue
+        terminal = state.get("terminal") or observed
+        execution_verified = (
+            terminal.get("event") == "repair_execution_completed"
+            and terminal.get("status") == "verified"
+            and terminal.get("test_status") == "passed"
+            and terminal.get("test_exit_code") == 0
+        )
+        resolved = terminal.get("event") == "issue_resolved" or execution_verified
+        resolved_event = terminal if resolved else None
+        steps = list(state["steps"])
+        resolved_target = (
+            resolved_event.get("test_target") if execution_verified
+            else resolved_event.get("target") if resolved_event else None
+        )
+        resolved_exit_code = (
+            resolved_event.get("test_exit_code") if execution_verified
+            else resolved_event.get("exit_code") if resolved_event else None
+        )
+        match = {
+            "fingerprint": fingerprint[:12],
+            "occurrences": state["occurrences"],
+            "status": "resolved" if resolved else "unverified/open",
+            "target": observed.get("target"),
+            "error_summary": observed.get("error_summary"),
+            "failed_test_ids": observed.get("failed_test_ids", []),
+            "observed_at": observed.get("timestamp"),
+            "resolved_at": resolved_event.get("timestamp") if resolved else None,
+            "steps": steps,
+            "steps_truncated": state["steps_truncated"],
+        }
+        if resolved and any(step["event"] == "file_written" for step in steps):
+            match["verified_solution"] = {
+                "steps": steps,
+                "verification": {
+                    "status": "verified" if execution_verified else resolved_event.get("status"),
+                    "target": resolved_target,
+                    "exit_code": resolved_exit_code,
+                    "verification_scope": resolved_event.get("verification_scope", "targeted"),
+                    "full_suite_verified": bool(resolved_event.get("full_suite_verified", False)),
+                    "baseline_status": resolved_event.get("baseline_status", "not_run"),
+                    "regression_assessment": resolved_event.get("regression_assessment", "not_assessed"),
+                },
+                "note": "仅代表该历史目标在当时的复测通过；应用到当前问题前必须重新检查代码并运行当前测试。",
+            }
+        matches.append(match)
+    matches.sort(key=lambda item: (item["occurrences"], item.get("observed_at") or ""), reverse=True)
     return json.dumps(matches[:max(1, min(limit, 50))], ensure_ascii=False, indent=2) if matches else "没有找到匹配的历史修复经验。"
 
 
@@ -1063,15 +1087,19 @@ def find_repair_patterns(query: str, limit: int = 10) -> str:
 
 
 def read_experience_feedback_stats(limit: int = 20) -> str:
-    """Summarize recorded feedback without treating usage as proof of success."""
+    """Aggregate feedback in one pass without retaining raw journal events."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("经验统计条数必须在 1 到 100 之间")
-    feedback = [
-        event for event in _iter_events()
-        if event.get("event") == "repair_experience_feedback"
-        and isinstance(event.get("historical_experience_fingerprint"), str)
-    ]
-    for event in feedback:
+    grouped: dict[str, dict[str, Any]] = {}
+    totals = {
+        "feedback_records": 0, "applied": 0, "ignored": 0,
+        "applied_verified": 0, "applied_unverified": 0,
+    }
+    for event in _iter_events():
+        if (event.get("event") != "repair_experience_feedback"
+                or not isinstance(event.get("historical_experience_fingerprint"), str)):
+            continue
+        totals["feedback_records"] += 1
         decision = event.get("decision")
         verified = event.get("current_application_verified") is True
         if decision == "applied":
@@ -1081,13 +1109,9 @@ def read_experience_feedback_stats(limit: int = 20) -> str:
             totals["ignored"] += 1
         fingerprint = event["historical_experience_fingerprint"]
         item = grouped.setdefault(fingerprint, {
-            "fingerprint": fingerprint[:12],
-            "feedback_records": 0,
-            "applied": 0,
-            "ignored": 0,
-            "applied_verified": 0,
-            "applied_unverified": 0,
-            "latest_feedback_at": None,
+            "fingerprint": fingerprint[:12], "feedback_records": 0,
+            "applied": 0, "ignored": 0, "applied_verified": 0,
+            "applied_unverified": 0, "latest_feedback_at": None,
             "latest_test_status": None,
         })
         item["feedback_records"] += 1
@@ -1100,10 +1124,9 @@ def read_experience_feedback_stats(limit: int = 20) -> str:
         item["latest_test_status"] = event.get("current_test_status", "unknown")
     ordered = sorted(grouped.values(), key=lambda item: item.get("latest_feedback_at") or "", reverse=True)
     return json.dumps({
-        "summary": totals,
-        "experiences": ordered[:limit],
+        "summary": totals, "experiences": ordered[:limit],
         "interpretation": "applied 仅表示曾采用；只有 current_application_verified=true 才表示对应记录的当前测试通过。未验证记录不计为成功。",
-        "source": "repair_experience_feedback events only",
+        "source": "complete repair_experience_feedback journal",
     }, ensure_ascii=False, indent=2)
 
 
