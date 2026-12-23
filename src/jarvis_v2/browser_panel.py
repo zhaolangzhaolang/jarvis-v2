@@ -77,6 +77,7 @@ class BrowserPanel:
         self._busy = False
         self._links: list[dict] = []
         self._buttons: list[Any] = []
+        self._pending_fill: dict | None = None
 
     def open(self) -> None:
         import tkinter as tk
@@ -133,6 +134,17 @@ class BrowserPanel:
         ttk.Label(
             actions, text="不支持表单填写/提交、按钮点击或文件下载。", style="Jarvis.TLabel",
         ).pack(side="right", padx=8)
+
+        fill_review = ttk.Frame(shell, style="Jarvis.TFrame")
+        fill_review.pack(fill="x", pady=(0, 8))
+        ttk.Label(fill_review, text="控件编号", style="Jarvis.TLabel").pack(side="left")
+        self.fill_index_entry = ttk.Entry(fill_review, width=6)
+        self.fill_index_entry.pack(side="left", padx=(5, 10))
+        ttk.Label(fill_review, text="拟填写内容", style="Jarvis.TLabel").pack(side="left")
+        self.fill_value_entry = ttk.Entry(fill_review)
+        self.fill_value_entry.pack(side="left", fill="x", expand=True, padx=5)
+        self._add_button(fill_review, "生成填写预览", lambda: self._run("prepare_fill"))
+        self._add_button(fill_review, "批准并填写此一步", lambda: self._run("approve_fill"))
 
         panes = ttk.Panedwindow(shell, orient="horizontal")
         panes.pack(fill="both", expand=True)
@@ -206,6 +218,34 @@ class BrowserPanel:
             if not argument:
                 self.status.configure(text="请先输入公开 HTTP(S) 网页地址。")
                 return
+        elif action == "prepare_fill":
+            try:
+                control_index = int(self.fill_index_entry.get().strip())
+            except (TypeError, ValueError):
+                self.status.configure(text="请填写有效的控件编号。")
+                return
+            value = self.fill_value_entry.get()
+            if not value.strip() or len(value) > 2000:
+                self.status.configure(text="拟填写内容必须为 1 到 2000 个字符。")
+                return
+            argument = {"control_index": control_index, "value": value}
+        elif action == "approve_fill":
+            if not self._pending_fill:
+                self.status.configure(text="没有待审批的填写步骤；请先生成预览。")
+                return
+            from tkinter import messagebox
+            step = (self._pending_fill.get("steps") or [{}])[0]
+            control = step.get("control") or {}
+            prompt = (
+                f"确认仅填写这一个控件？\n\n页面：{self._pending_fill.get('page_url', '')}\n"
+                f"控件：{control.get('label') or '未标注控件'} ({control.get('tag')}/{control.get('type')})\n"
+                f"拟填写内容：\n{step.get('proposed_value', '')}\n\n"
+                "不会点击按钮或提交表单。"
+            )
+            if not messagebox.askyesno("JARVIS / 单步操作审批", prompt, parent=self.window):
+                self.status.configure(text="已取消；页面未发生填写操作。")
+                return
+            argument = self._pending_fill
         elif action == "click_link":
             selection = self.link_list.curselection()
             if not selection:
@@ -224,6 +264,17 @@ class BrowserPanel:
                     result = self.tools.browser_navigate(argument)
                 elif action == "inspect":
                     result = self.tools.browser_inspect()
+                elif action == "prepare_fill":
+                    result = self.tools.prepare_browser_action_plan([{
+                        "action": "fill_text", "control_index": argument["control_index"],
+                        "value": argument["value"],
+                    }])
+                elif action == "approve_fill":
+                    step = argument["steps"][0]
+                    result = self.tools.browser_fill_text_approved(
+                        argument["page_url"], step["control_index"],
+                        step["control"], step["proposed_value"],
+                    )
                 elif action == "click_link":
                     result = self.tools.browser_click_link(argument)
                 elif action == "screenshot":
@@ -276,7 +327,31 @@ class BrowserPanel:
                         )
                     except Exception as exc:
                         self.status.configure(text=f"无法显示截图：{type(exc).__name__}: {exc}")
+                elif status == "plan_prepared":
+                    self._pending_fill = result
+                    step = (result.get("steps") or [{}])[0]
+                    control = step.get("control") or {}
+                    review = (
+                        "待主人审批 / REVIEW ONLY\n"
+                        f"页面：{result.get('page_url', '')}\n"
+                        f"目标：{control.get('label') or '未标注控件'} "
+                        f"[{control.get('tag')}/{control.get('type')}]\n"
+                        f"控件编号：{step.get('control_index')}\n\n"
+                        f"拟填写内容：\n{step.get('proposed_value', '')}\n\n"
+                        "只有点击“批准并填写此一步”并再次确认后才会填写。"
+                    )
+                    self.controls_view.configure(state="normal")
+                    self.controls_view.delete("1.0", "end")
+                    self.controls_view.insert("1.0", review)
+                    self.controls_view.configure(state="disabled")
+                    self.page_tabs.select(2)
+                    self.status.configure(text="填写计划已生成；尚未修改网页。请审阅后决定是否批准。")
+                elif status == "text_filled":
+                    self._pending_fill = None
+                    self.fill_value_entry.delete(0, "end")
+                    self.status.configure(text="已按批准填写一个控件；没有提交表单。")
                 elif status == "controls_inspected":
+                    self._pending_fill = None
                     self.controls_view.configure(state="normal")
                     self.controls_view.delete("1.0", "end")
                     self.controls_view.insert("1.0", format_browser_controls(result))
@@ -300,6 +375,7 @@ class BrowserPanel:
                     self.url_entry.delete(0, "end")
                     self.url_entry.insert(0, result.get("url", ""))
                 elif status in {"navigated", "link_clicked"}:
+                    self._pending_fill = None
                     self._preview_image = None
                     self.preview_label.configure(image="", text="页面已变化。点击“截图预览”刷新画面。")
                     self.url_entry.delete(0, "end")
@@ -316,6 +392,8 @@ class BrowserPanel:
                         text=f"页面已导航：{result.get('title', '')}。可点击“检查页面”读取内容。"
                     )
                 elif status == "error":
+                    if action == "approve_fill":
+                        self._pending_fill = None
                     self.status.configure(text=f"浏览器错误：{result.get('error', '未知错误')}")
                 elif status == "no_page":
                     self.status.configure(text=result.get("message", "当前没有打开的页面。"))
