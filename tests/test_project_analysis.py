@@ -214,6 +214,35 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("a_consumer.py:2 调用候选 build", report)
 
 
+    def test_module_scope_imports_inside_control_blocks_are_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text(
+                "def build():\\n    return 1\\ndef create():\\n    return 2\\n",
+                encoding="utf-8",
+            )
+            (package / "consumer.py").write_text(
+                "if True:\\n"
+                "    from .base import build\\n"
+                "try:\\n"
+                "    from .base import create\\n"
+                "except ImportError:\\n"
+                "    create = None\\n"
+                "def use():\\n"
+                "    build()\\n"
+                "    create()\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:8 调用候选 build", report)
+            self.assertIn("consumer.py:9 调用候选 create", report)
+
+
 
 if __name__ == "__main__":
     unittest.main()

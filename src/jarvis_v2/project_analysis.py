@@ -178,8 +178,22 @@ def analyze_project() -> str:
                             base_name = ""
                         if base_name:
                             bases.append(f"{definition.name} -> {base_name} (行 {definition.lineno})")
-        # Function/class-local imports are intentionally excluded from this table.
-        for node in tree.body:
+        # Collect imports throughout the module body, including if/try/with
+        # blocks, but never descend into function, class, lambda or comprehension
+        # scopes. Conditional imports remain static candidates, not runtime proof.
+        def module_scope_nodes(module_tree: ast.AST):
+            stack = list(reversed(getattr(module_tree, "body", [])))
+            while stack:
+                current = stack.pop()
+                yield current
+                if isinstance(current, (
+                    ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda,
+                    ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
+                )):
+                    continue
+                stack.extend(reversed(list(ast.iter_child_nodes(current))))
+
+        for node in module_scope_nodes(tree):
             if isinstance(node, ast.ImportFrom):
                 if node.level:
                     keep = max(0, len(package_parts) - node.level + 1)
