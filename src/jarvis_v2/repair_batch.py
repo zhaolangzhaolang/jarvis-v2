@@ -184,6 +184,24 @@ def execute_approved_repair_batch(approval_id: str) -> str:
             "next_step": "批次执行日志未能持久化，未写入任何文件；授权已消费，请检查日志存储后重新生成提案。",
         }, ensure_ascii=False, indent=2)
 
+    # Persist the complete approved file plan before the first write.
+    try:
+        for change, preview in zip(changes, fresh):
+            record_repair_batch_event(
+                batch_id, "file_planned", task_context=task_context,
+                path=change["path"], operation=preview["operation"],
+                expected_sha256=change["expected_sha256"],
+                proposed_sha256=preview["proposed_sha256"],
+            )
+    except (OSError, ValueError) as exc:
+        return json.dumps({
+            "status": "audit_log_failed", "operation": "batch",
+            "approval_consumed": True, "written_files": [], "file_count": 0,
+            "error": f"{type(exc).__name__}: {exc}",
+            "verification": {"status": "not_run"}, "task_context": task_context,
+            "next_step": "完整文件计划未能持久化，尚未写入任何文件；授权已消费。检查审计日志后重新生成提案。",
+        }, ensure_ascii=False, indent=2)
+
     written: list[dict[str, Any]] = []
     for change, preview in zip(changes, fresh):
         try:

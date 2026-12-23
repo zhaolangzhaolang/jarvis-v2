@@ -226,7 +226,7 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
 def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
     """Persist one privacy-bounded repair-batch lifecycle event."""
     allowed = {
-        "batch_started", "file_write_started", "file_write_completed",
+        "batch_started", "file_planned", "file_write_started", "file_write_completed",
         "file_write_failed", "verification_started", "verification_completed",
         "batch_completed",
     }
@@ -279,6 +279,7 @@ def read_repair_batch_recovery(limit: int = 20) -> list[dict[str, Any]]:
             continue
         file_states: dict[str, dict[str, Any]] = {}
         state_names = {
+            "file_planned": "planned_not_started",
             "file_write_started": "write_started_unconfirmed",
             "file_write_completed": "written",
             "file_write_failed": "write_failed",

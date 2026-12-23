@@ -174,6 +174,37 @@ class RepairBatchTests(unittest.TestCase):
         self.assertFalse((self.root / "new_module.py").exists())
         self.assertFalse(recovered[0]["automatic_retry"])
 
+    def test_recovery_lists_planned_files_before_first_write(self):
+        proposal = json.loads(repair_batch.prepare_repair_batch(
+            self._changes(), "test_sample.py"
+        ))
+        original = repair_batch.record_repair_batch_event
+        calls = 0
+
+        def fail_during_plan(batch_id, event, **fields):
+            nonlocal calls
+            if event == "file_planned":
+                calls += 1
+                if calls == 2:
+                    raise OSError("simulated audit storage failure")
+            return original(batch_id, event, **fields)
+
+        with patch("jarvis_v2.repair_batch.record_repair_batch_event", side_effect=fail_during_plan):
+            result = json.loads(repair_batch.execute_approved_repair_batch(proposal["approval_id"]))
+
+        self.assertEqual(result["status"], "audit_log_failed")
+        self.assertEqual(result["written_files"], [])
+        self.assertEqual((self.root / "existing.py").read_text(encoding="utf-8"), "VALUE = 1" + chr(10))
+        self.assertFalse((self.root / "new_module.py").exists())
+
+        from jarvis_v2.repair_log import read_repair_batch_recovery
+        recovered = read_repair_batch_recovery()
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(
+            [(item["path"], item["state"]) for item in recovered[0]["files"]],
+            [("existing.py", "planned_not_started")],
+        )
+
     def test_batch_reports_partial_write_without_automatic_rollback(self):
         proposal = json.loads(repair_batch.prepare_repair_batch(
             self._changes(), "test_sample.py"
