@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats, record_repair_approval_decision, record_repair_batch_event, read_repair_batch_recovery
+from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, record_repair_execution, read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats, record_repair_approval_decision, record_repair_batch_event, read_repair_batch_recovery, _events
 
 
 class RepairLogTests(unittest.TestCase):
@@ -47,6 +47,27 @@ class RepairLogTests(unittest.TestCase):
                 large_result = read_repair_batch_recovery(workspace=root)[0]
                 self.assertEqual(large_result["files"][0]["reconciliation"], "matches_proposed")
                 self.assertEqual(large_result["files"][0]["current_sha256"], large_hash)
+
+    def test_event_reader_ignores_only_a_truncated_final_record(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            record_repair_batch_event("survives-tail", "batch_started", test_target="all")
+            journal = Path(temp) / "repair-records.jsonl"
+            with journal.open("ab") as stream:
+                stream.write(b'{"event":"repair_batch_lifecycle"')
+            events = _events()
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["batch_id"], "survives-tail")
+
+    def test_event_reader_rejects_corruption_before_the_final_record(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            journal = Path(temp) / "repair-records.jsonl"
+            journal.write_bytes(
+                b'{"event":"first"}\\n'
+                b'{not-json}\\n'
+                b'{"event":"last"}\\n'
+            )
+            with self.assertRaisesRegex(ValueError, "第 2 行损坏"):
+                _events()
 
     def test_inspection_event_records_digest_not_file_contents(self) -> None:
         secret_source = "SECRET_SOURCE_CONTENT"

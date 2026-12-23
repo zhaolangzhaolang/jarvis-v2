@@ -373,16 +373,23 @@ def _events(limit: int = 2000) -> list[dict[str, Any]]:
     path = _home() / _LOG_NAME
     if not path.is_file():
         return []
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        lines = handle.readlines()[-limit:]
+    with path.open("rb") as handle:
+        lines = handle.readlines()
+    selected = lines[-limit:]
     result = []
-    for line in lines:
+    first_line_number = max(1, len(lines) - len(selected) + 1)
+    for offset, raw_line in enumerate(selected):
+        line_number = first_line_number + offset
         try:
-            item = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(item, dict):
-            result.append(item)
+            item = json.loads(raw_line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            is_truncated_tail = offset == len(selected) - 1 and not raw_line.endswith(b"\\n")
+            if is_truncated_tail:
+                break
+            raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
+        if not isinstance(item, dict):
+            raise ValueError(f"修复日志第 {line_number} 行不是 JSON 对象；已停止读取。")
+        result.append(item)
     return result
 
 
