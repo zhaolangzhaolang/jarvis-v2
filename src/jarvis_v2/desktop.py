@@ -1316,18 +1316,40 @@ class JarvisDesktop:
                                    selectbackground="#075985", relief="flat",
                                    font=("Consolas", 9), exportselection=False)
         listing.pack(side="left", fill="y", padx=(0, 12))
-        detail = self._tk.Text(body, wrap="word", bg="#081827", fg="#d8f3ff",
-                               insertbackground="#ffffff", relief="flat",
-                               padx=12, pady=12, font=("Consolas", 9))
-        detail.pack(side="left", fill="both", expand=True)
-        detail.configure(state="disabled")
+        workspace = ttk.Notebook(body)
+        workspace.pack(side="left", fill="both", expand=True)
+        detail_tab = ttk.Frame(workspace, style="Jarvis.TFrame")
+        timeline_tab = ttk.Frame(workspace, style="Jarvis.TFrame")
+        evidence_tab = ttk.Frame(workspace, style="Jarvis.TFrame")
+        workspace.add(detail_tab, text="任务详情")
+        workspace.add(timeline_tab, text="执行时间线")
+        workspace.add(evidence_tab, text="证据审阅")
+
+        def make_workspace_text(parent: Any) -> Any:
+            widget = self._tk.Text(parent, wrap="word", bg="#081827", fg="#d8f3ff",
+                                   insertbackground="#ffffff", relief="flat",
+                                   padx=12, pady=12, font=("Consolas", 9))
+            widget.pack(fill="both", expand=True)
+            widget.configure(state="disabled")
+            return widget
+
+        detail = make_workspace_text(detail_tab)
+        timeline_detail = make_workspace_text(timeline_tab)
+        evidence_detail = make_workspace_text(evidence_tab)
+        workspace_text = {
+            "detail": (detail_tab, detail),
+            "timeline": (timeline_tab, timeline_detail),
+            "evidence": (evidence_tab, evidence_detail),
+        }
         state: dict[str, Any] = {"tasks": [], "visible_tasks": []}
 
-        def show_content(content: str) -> None:
-            detail.configure(state="normal")
-            detail.delete("1.0", "end")
-            detail.insert("1.0", content)
-            detail.configure(state="disabled")
+        def show_content(content: str, view: str = "detail") -> None:
+            tab, widget = workspace_text.get(view, workspace_text["detail"])
+            workspace.select(tab)
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            widget.insert("1.0", content)
+            widget.configure(state="disabled")
 
         def selected_task() -> dict | None:
             selection = listing.curselection()
@@ -1486,9 +1508,9 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
-                show_content(task_execution_timeline_snapshot(current))
+                show_content(task_execution_timeline_snapshot(current), "timeline")
             except Exception as exc:
-                show_content(f"执行时间线暂不可读：{type(exc).__name__}")
+                show_content(f"执行时间线暂不可读：{type(exc).__name__}", "timeline")
         def open_evidence_review() -> None:
             task = selected_task()
             if task is None:
@@ -1496,9 +1518,9 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
-                show_content(task_evidence_review_snapshot(current))
+                show_content(task_evidence_review_snapshot(current), "evidence")
             except Exception as exc:
-                show_content(f"证据审阅暂不可读：{type(exc).__name__}")
+                show_content(f"证据审阅暂不可读：{type(exc).__name__}", "evidence")
         ttk.Button(actions, text="执行时间线",
                    command=open_timeline).pack(side="left", padx=8)
         ttk.Button(actions, text="证据审阅",
