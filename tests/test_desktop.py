@@ -336,7 +336,6 @@ class TestDesktopPriorityAwareScheduler(unittest.TestCase):
         }]
         rendered = desktop.task_scheduler_snapshot(task_store)
         self.assertIn("\nMODE  READ-ONLY", rendered)
-        self.assertNotIn("\nMODE  READ-ONLY", rendered)
 
     def test_scheduler_preserves_normal_priority_for_legacy_tasks(self):
         task_store = Mock()
