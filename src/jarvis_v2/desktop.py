@@ -131,6 +131,74 @@ def execute_desktop_task_step(
     return "\n\n".join(lines)[:30000]
 
 
+def prepare_desktop_step_confirmation(
+    task_store: Any, task_id: str, step_index: int,
+) -> dict:
+    """Return persisted evidence and whether explicit owner confirmation is allowed."""
+    task = task_store.get(task_id)
+    step = next(
+        (item for item in task.get("steps", []) if item.get("index") == step_index),
+        None,
+    )
+    if step is None:
+        raise ValueError("任务中不存在所选步骤")
+    issues = []
+    if step.get("status") == "completed":
+        issues.append("该步骤已经由主人确认完成，不能重复确认。")
+    attempts = step.get("execution_attempts", [])
+    latest = attempts[-1] if attempts else None
+    if not isinstance(latest, dict) or latest.get("status") != "reported":
+        issues.append("最近一次执行尝试不是正常报告；必须先完成执行并检查结果。")
+    try:
+        verification = verify_execution_evidence(step)
+    except (TypeError, ValueError) as exc:
+        verification = {
+            "status": "needs_review", "ready_for_owner_review": False,
+            "issues": [f"执行证据无法核验：{exc}"], "verified_checks": [],
+        }
+    if not verification.get("ready_for_owner_review"):
+        issues.extend(verification.get("issues", []) or ["执行证据尚未达到主人确认门槛。"])
+    repairs = step.get("owner_approved_repairs", [])
+    for repair in repairs if isinstance(repairs, list) else []:
+        if not isinstance(repair, dict):
+            issues.append("存在无法识别的修复结果记录，不能确认步骤。")
+        elif repair.get("status") != "applied" or repair.get("verification_status") != "verified":
+            issues.append(
+                f"修复 {repair.get('approval_id', 'unknown')} 尚未完成写入与验证审阅。"
+            )
+    return {
+        "task": task, "step": step, "latest_attempt": latest,
+        "verification": verification, "ready": not issues,
+        "issues": list(dict.fromkeys(issues)),
+    }
+
+
+def confirm_desktop_task_step(
+    task_store: Any, experience_store: Any, task_id: str,
+    step_index: int, evidence: str,
+) -> dict:
+    """Persist owner confirmation only after independent evidence review."""
+    if not isinstance(evidence, str) or not evidence.strip():
+        raise ValueError("完成确认必须提供非空的主人核验证据")
+    review = prepare_desktop_step_confirmation(task_store, task_id, step_index)
+    if not review["ready"]:
+        raise ValueError("当前步骤不能确认完成：" + "；".join(review["issues"][:8]))
+    task = task_store.confirm_step(task_id, step_index, evidence.strip())
+    verified_count = 0
+    experience_warning = None
+    latest = review.get("latest_attempt")
+    if latest and latest.get("id"):
+        try:
+            verified_count = experience_store.confirm_attempt(latest["id"])
+        except (OSError, ValueError) as exc:
+            experience_warning = f"步骤确认已保存，但经验升级失败：{exc}"
+    return {
+        "task": task, "verified_experiences": verified_count,
+        "experience_warning": experience_warning,
+        "next_step": task_store.resume(task_id).get("next_step"),
+    }
+
+
 def startup_message(brain: Any, memory: Any) -> str:
     """Return concise, actionable runtime information for the desktop header."""
     lines = [
