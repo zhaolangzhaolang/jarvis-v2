@@ -1,6 +1,7 @@
 """Compact task experience journal with explicit owner verification."""
 from __future__ import annotations
 import json, os, re, uuid
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
