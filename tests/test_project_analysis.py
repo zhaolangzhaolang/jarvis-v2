@@ -92,12 +92,12 @@ class ProjectAnalysisTests(unittest.TestCase):
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             (package / "consumer.py").write_text(
-                "from .base import build\\n"
-                "def imported_call():\\n    return build()\\n"
-                "def parameter_shadow(build):\\n    return build()\\n"
-                "def local_shadow():\\n    build = lambda: 2\\n    return build()\\n"
-                "def local_import():\\n    from .base import build\\n    return build()\\n"
-                "def unaffected():\\n    return build()\\n",
+                "from .base import build\n"
+                "def imported_call():\n    return build()\n"
+                "def parameter_shadow(build):\n    return build()\n"
+                "def local_shadow():\n    build = lambda: 2\n    return build()\n"
+                "def local_import():\n    from .base import build\n    return build()\n"
+                "def unaffected():\n    return build()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
