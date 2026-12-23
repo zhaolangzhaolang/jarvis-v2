@@ -790,5 +790,38 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("load(name)", report)
             self.assertEqual(report.count("无法静态确认目标"), 1)
 
+    def test_dynamic_import_nonlocal_reassignment_shadows_outer_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "def outer():\n"
+                "    from importlib import import_module as load\n"
+                "    def inner(name):\n"
+                "        nonlocal load\n"
+                "        load = custom_loader\n"
+                "        return load(name)\n"
+                "    return inner\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertNotIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 0)
+
+    def test_dynamic_import_global_reassignment_shadows_builtin(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "def outer(name):\n"
+                "    global __import__\n"
+                "    __import__ = custom_loader\n"
+                "    return __import__(name)\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertNotIn("__import__(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 0)
+
 if __name__ == "__main__":
     unittest.main()

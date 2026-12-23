@@ -274,6 +274,31 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
                 parent = lexical_scope(parent)
             scope_parent_by_id[scope_id] = id(parent)
 
+        # Assignments declared global/nonlocal mutate the redirected binding.
+        # Propagate those writes to the target scope so a nested assignment cannot
+        # leave an earlier dynamic-import alias looking valid.
+        for scope_id, scope in scopes_by_id.items():
+            redirected_writes = shadowed_by_scope.get(scope_id, set())
+            if not redirected_writes:
+                continue
+            target_names = global_names_by_scope.get(scope_id, set())
+            target_scope_ids: set[int] = set()
+            if target_names:
+                target_scope_ids.add(id(tree))
+            for name in nonlocal_names_by_scope.get(scope_id, set()):
+                parent_id = scope_parent_by_id.get(scope_id)
+                while parent_id is not None and not isinstance(
+                    scopes_by_id.get(parent_id),
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                ):
+                    parent_id = scope_parent_by_id.get(parent_id)
+                if parent_id is not None:
+                    target_scope_ids.add(parent_id)
+            for target_id in target_scope_ids:
+                shadowed_by_scope.setdefault(target_id, set()).update(
+                    redirected_writes & (target_names | nonlocal_names_by_scope.get(scope_id, set()))
+                )
+
         def resolves_dynamic_binding(
             name: str, scope_id: int, dynamic_bindings: dict[int, set[str]]
         ) -> bool:
