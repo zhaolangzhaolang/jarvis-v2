@@ -49,6 +49,45 @@ class RepairLogTests(unittest.TestCase):
                 self.assertEqual(large_result["files"][0]["current_sha256"], large_hash)
 
 
+
+    def test_owner_review_is_append_only_and_bound_to_recovery_snapshot(self) -> None:
+        from jarvis_v2.repair_log import record_repair_batch_review
+
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            content = b"VALUE = 1"
+            (root / "sample.py").write_bytes(content)
+            digest = hashlib.sha256(content).hexdigest()
+            record_repair_batch_event(
+                "review-batch", "file_planned", path="sample.py",
+                operation="replace", expected_sha256=digest,
+                proposed_sha256=hashlib.sha256(b"VALUE = 2").hexdigest(),
+            )
+            record_repair_batch_event("review-batch", "batch_started", test_target="all")
+            result = record_repair_batch_review(
+                "review-batch", "accept_snapshot", "已核对文件哈希和当前内容。", workspace=root
+            )
+            self.assertEqual(result["decision"], "accept_snapshot")
+            self.assertEqual(len(result["snapshot_sha256"]), 64)
+            recovery = read_repair_batch_recovery(workspace=root)[0]
+            self.assertEqual(recovery["owner_review"]["decision"], "accept_snapshot")
+            self.assertEqual(recovery["owner_review"]["snapshot_sha256"], result["snapshot_sha256"])
+            self.assertEqual(recovery["owner_review"]["evidence"], "已核对文件哈希和当前内容。")
+            self.assertEqual(recovery["owner_review"]["reviewed_at"], result["reviewed_at"])
+            self.assertEqual(recovery["files"][0]["reconciliation"], "matches_expected")
+            self.assertEqual((root / "sample.py").read_bytes(), content)
+            self.assertEqual(len(read_repair_batch_recovery(workspace=root)), 1)
+
+    def test_owner_review_rejects_unknown_batch_and_invalid_decision(self) -> None:
+        from jarvis_v2.repair_log import record_repair_batch_review
+
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            with self.assertRaisesRegex(ValueError, "仅允许"):
+                record_repair_batch_review("missing", "retry_now", "核对")
+            with self.assertRaisesRegex(ValueError, "未找到"):
+                record_repair_batch_review("missing", "hold", "核对")
+
     def test_recovery_formatter_shows_batch_file_hashes_and_read_only_boundary(self) -> None:
         from jarvis_v2.repair_log import format_repair_recovery
 

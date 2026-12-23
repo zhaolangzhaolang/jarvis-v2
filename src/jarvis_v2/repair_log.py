@@ -229,7 +229,7 @@ def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
     allowed = {
         "batch_started", "file_planned", "file_write_started", "file_write_completed",
         "file_write_failed", "verification_started", "verification_completed",
-        "batch_completed",
+        "batch_completed", "batch_owner_reviewed",
     }
     if not isinstance(batch_id, str) or not batch_id.strip() or len(batch_id) > 80:
         raise ValueError("批次恢复 ID 无效")
@@ -248,7 +248,8 @@ def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
     limits = {
         "path": 300, "operation": 20, "expected_sha256": 64,
         "proposed_sha256": 64, "result_sha256": 64, "test_target": 300,
-        "status": 40, "error": 500,
+        "status": 40, "error": 500, "decision": 32, "evidence": 500,
+        "snapshot_sha256": 64,
     }
     event_data = {
         "event": "repair_batch_lifecycle", "batch_id": batch_id,
@@ -283,7 +284,7 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
         batch = grouped.setdefault(batch_id, {
             "started": False, "completed": False, "files": {},
             "last_event": None, "last_event_at": None,
-            "task_context": None, "test_target": None,
+            "task_context": None, "test_target": None, "owner_review": None,
         })
         name = event.get("batch_event")
         batch["last_event"] = name
@@ -296,6 +297,13 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             batch["task_context"] = event["task_context"]
         if event.get("test_target"):
             batch["test_target"] = event["test_target"]
+        if name == "batch_owner_reviewed":
+            batch["owner_review"] = {
+                "decision": event.get("decision"),
+                "evidence": event.get("evidence"),
+                "snapshot_sha256": event.get("snapshot_sha256"),
+                "reviewed_at": event.get("timestamp"),
+            }
         path = event.get("path")
         if name in state_names and isinstance(path, str):
             state = batch["files"].setdefault(path, {"path": path})
@@ -348,7 +356,7 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
                 state["reconciliation"] = "unreadable_or_unsafe_path"
         unfinished.append({
             "batch_id": batch_id, "task_context": batch["task_context"],
-            "test_target": batch["test_target"],
+            "test_target": batch["test_target"], "owner_review": batch["owner_review"],
             "last_event": batch["last_event"], "last_event_at": batch["last_event_at"],
             "files": file_states, "status": "interrupted_or_incomplete",
             "automatic_retry": False,
@@ -358,6 +366,35 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             ),
         })
     return unfinished[-limit:][::-1]
+
+
+def record_repair_batch_review(
+    batch_id: str, decision: str, evidence: str, workspace: str | Path | None = None,
+) -> dict[str, Any]:
+    """Append the owner's review of the current recovery snapshot; never changes files or tasks."""
+    decisions = {"hold", "accept_snapshot", "reproposal_required"}
+    if decision not in decisions:
+        raise ValueError("处置决定仅允许 hold、accept_snapshot、reproposal_required")
+    if not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 500:
+        raise ValueError("主人核对说明必须为 1 到 500 个字符")
+    batches = read_repair_batch_recovery(100, workspace=workspace)
+    batch = next((item for item in batches if item.get("batch_id") == batch_id), None)
+    if batch is None:
+        raise ValueError("未找到该未完成批次；请先运行 /recovery 刷新状态")
+    snapshot = json.dumps(batch, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    snapshot_sha256 = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
+    record_repair_batch_event(
+        batch_id, "batch_owner_reviewed", decision=decision,
+        evidence=evidence.strip(), snapshot_sha256=snapshot_sha256,
+    )
+    return {
+        "batch_id": batch_id, "decision": decision,
+        "snapshot_sha256": snapshot_sha256,
+        "file_count": len(batch.get("files", [])),
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "task_context": batch.get("task_context"),
+    }
+
 
 def _count_fingerprint(path: Path, fingerprint: str) -> int:
     if not path.is_file():
