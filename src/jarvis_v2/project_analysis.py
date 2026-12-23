@@ -164,21 +164,23 @@ def analyze_project() -> str:
         is_package = relative.endswith("/__init__.py") or relative == "__init__.py"
         package = module_name if is_package else module_name.rpartition(".")[0]
         package_parts = package.split(".") if package else []
-        # Only module-level imports enter the module binding table. Imports in
-        # functions/classes are handled conservatively as local shadowing below.
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                symbol_definitions.setdefault(node.name, set()).add(relative)
-                if isinstance(node, ast.ClassDef):
+        # Preserve definitions from nested classes/functions, but keep import
+        # bindings strictly module-scoped to avoid cross-function contamination.
+        for definition in ast.walk(tree):
+            if isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                symbol_definitions.setdefault(definition.name, set()).add(relative)
+                if isinstance(definition, ast.ClassDef):
                     bases = class_bases.setdefault(relative, [])
-                    for base_node in node.bases:
+                    for base_node in definition.bases:
                         try:
                             base_name = ast.unparse(base_node)
                         except Exception:
                             base_name = ""
                         if base_name:
-                            bases.append(f"{node.name} -> {base_name} (行 {node.lineno})")
-            elif isinstance(node, ast.ImportFrom):
+                            bases.append(f"{definition.name} -> {base_name} (行 {definition.lineno})")
+        # Function/class-local imports are intentionally excluded from this table.
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom):
                 if node.level:
                     keep = max(0, len(package_parts) - node.level + 1)
                     prefix = package_parts[:keep]
