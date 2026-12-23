@@ -830,6 +830,36 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_step_verification(
+        self, task_id: str, step_index: int, attempt_id: str, verification: dict,
+    ) -> dict:
+        """Persist bounded evidence-verification output on its exact execution attempt."""
+        if not isinstance(verification, dict):
+            raise ValueError("验证结果必须是对象")
+        try:
+            serialized = json.dumps(verification, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("验证结果必须是可序列化的有限 JSON 数据") from exc
+        if len(serialized) > 8000:
+            raise ValueError("验证结果超过 8000 字符限制")
+        safe_verification = json.loads(serialized)
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            attempt = next((item for item in step.get("execution_attempts", []) if item.get("id") == attempt_id), None)
+            if attempt is None or attempt.get("status") != "reported":
+                raise ValueError("只能为已报告的执行尝试记录验证结果")
+            attempt["verification"] = safe_verification
+            attempt["verification_recorded_at"] = self._now()
+            task["updated_at"] = attempt["verification_recorded_at"]
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def list_unfinished_attempts(self, task_id: str | None = None) -> list[dict]:
         """List persisted running attempts without changing or retrying them."""
         if task_id is not None and (not isinstance(task_id, str) or not task_id.strip()):
