@@ -250,7 +250,7 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             imports_by_scope[scope_id] = imported_names
             dynamic_imports_by_scope[scope_id] = dynamic_import_names
             dynamic_modules_by_scope[scope_id] = dynamic_module_names
-            shadowed_by_scope[scope_id] = shadowed_names - imported_names
+            shadowed_by_scope[scope_id] = shadowed_names
 
         scope_parent_by_id: dict[int, int | None] = {}
         for scope_id, scope in scopes_by_id.items():
