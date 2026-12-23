@@ -60,10 +60,14 @@ class ProjectAnalysisTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (package / "consumer.py").write_text(
-                "from samplepkg.base import Base as Parent\n"
+                "from .base import Base as Parent\n"
+                "from .base import build as make_base\n"
                 "import samplepkg.base as base_mod\n"
+                "import samplepkg.base\n"
                 "class Child(Parent):\n    pass\n"
-                "def make():\n    return base_mod.build()\n",
+                "def make():\n    return base_mod.build()\n"
+                "def make_direct():\n    return make_base()\n"
+                "def make_package():\n    return samplepkg.base.build()\n",
                 encoding="utf-8",
             )
             (package / "unrelated.py").write_text(
