@@ -382,6 +382,61 @@ class TaskStore:
                 return task
         raise ValueError("没有找到该任务")
 
+    def browser_task_context(self, task_id: str, step_index: int) -> dict:
+        """Return bounded task/step state and recent browser evidence for model reasoning.
+
+        Browser evidence is external, untrusted content. This method is read-only:
+        it never changes task or step status and never authorizes an action.
+        """
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        task = self.get(task_id)
+        step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+        if step is None:
+            raise ValueError("步骤编号不存在")
+        evidence = []
+        for record in step.get("browser_evidence", [])[-5:]:
+            if not isinstance(record, dict):
+                continue
+            value = record.get("evidence", "")
+            evidence.append({
+                "id": record.get("id"),
+                "kind": record.get("kind", "browser_post_action_review"),
+                "recorded_at": record.get("recorded_at"),
+                "evidence": value[:1200] if isinstance(value, str) else "",
+                "truncated": bool(record.get("truncated")) or (
+                    isinstance(value, str) and len(value) > 1200
+                ),
+                "external_untrusted": True,
+            })
+        attempts = []
+        for attempt in step.get("execution_attempts", [])[-5:]:
+            if isinstance(attempt, dict):
+                attempts.append({
+                    "id": attempt.get("id"),
+                    "status": attempt.get("status"),
+                    "started_at": attempt.get("started_at"),
+                    "finished_at": attempt.get("finished_at"),
+                })
+        return {
+            "task_id": task["id"],
+            "goal": task.get("goal", ""),
+            "task_status": task.get("status", "unknown"),
+            "step": {
+                "index": step_index,
+                "description": step.get("description", ""),
+                "status": step.get("status", "unknown"),
+                "depends_on": list(step.get("depends_on", [])),
+                "execution_attempts": attempts,
+                "browser_evidence": evidence,
+            },
+            "owner_approval_required": True,
+            "execution_enabled": False,
+            "read_only": True,
+        }
+
     @staticmethod
     def _unfinished_step_dependencies(task: dict, step: dict) -> list[int]:
         """Return dependency indices not yet owner-confirmed as completed."""
