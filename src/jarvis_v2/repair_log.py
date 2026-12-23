@@ -311,7 +311,11 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
                 resolved = candidate.resolve(strict=False)
                 resolved.relative_to(root)
                 if resolved.is_file():
-                    current_digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+                    digest = hashlib.sha256()
+                    with resolved.open("rb") as stream:
+                        for chunk in iter(lambda: stream.read(64 * 1024), b""):
+                            digest.update(chunk)
+                    current_digest = digest.hexdigest()
                     state["current_sha256"] = current_digest
                     if current_digest == state.get("proposed_sha256"):
                         state["reconciliation"] = "matches_proposed"

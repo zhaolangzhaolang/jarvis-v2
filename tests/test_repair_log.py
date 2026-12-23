@@ -23,6 +23,9 @@ class RepairLogTests(unittest.TestCase):
             (root / "written.py").write_bytes(proposed)
             (root / "unchanged.py").write_bytes(old_bytes)
             (root / "conflict.py").write_bytes(b"VALUE = 3\\n")
+            large_content = b"# streamed hash\\n" * 140_000
+            (root / "large.py").write_bytes(large_content)
+            large_hash = hashlib.sha256(large_content).hexdigest()
             with patch.dict(os.environ, {"JARVIS_HOME": str(root / "home")}):
                 for name in ("written.py", "unchanged.py", "conflict.py", "missing.py"):
                     record_repair_batch_event("hash-check", "file_planned", path=name,
@@ -37,6 +40,13 @@ class RepairLogTests(unittest.TestCase):
                     "missing.py": "missing",
                 })
                 self.assertEqual((root / "unchanged.py").read_bytes(), old_bytes)
+
+                record_repair_batch_event("large-hash-check", "file_planned", path="large.py",
+                    operation="replace", expected_sha256=expected, proposed_sha256=large_hash)
+                record_repair_batch_event("large-hash-check", "batch_started", test_target="all")
+                large_result = read_repair_batch_recovery(workspace=root)[0]
+                self.assertEqual(large_result["files"][0]["reconciliation"], "matches_proposed")
+                self.assertEqual(large_result["files"][0]["current_sha256"], large_hash)
 
     def test_inspection_event_records_digest_not_file_contents(self) -> None:
         secret_source = "SECRET_SOURCE_CONTENT"
