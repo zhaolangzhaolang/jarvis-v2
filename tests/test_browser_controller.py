@@ -1,0 +1,174 @@
+import json
+import unittest
+from unittest.mock import patch
+
+from jarvis_v2 import browser_controller
+
+
+class FakeResponse:
+    status = 200
+
+
+class FakeLocator:
+    def __init__(self, *, text="", links=None, link=None):
+        self.text = text
+        self.links = links or []
+        self.link = link
+
+    def inner_text(self, timeout=None):
+        return self.text
+
+    def evaluate_all(self, _script):
+        return self.links
+
+    def count(self):
+        return 1 if self.link is not None else len(self.links)
+
+    def is_visible(self):
+        return bool(self.link and self.link.get("visible", True))
+
+    def get_attribute(self, name):
+        return self.link.get(name) if self.link else None
+
+    def click(self, timeout=None):
+        self.link["clicked"] = True
+
+
+class FakePage:
+    def __init__(self):
+        self.url = "about:blank"
+        self._title = "JARVIS test page"
+        self.body = "Readable content"
+        self.links = []
+        self.link_locators = {}
+
+    def goto(self, url, wait_until=None, timeout=None):
+        self.url = url
+        return FakeResponse()
+
+    def title(self):
+        return self._title
+
+    def locator(self, selector):
+        if selector == "body":
+            return FakeLocator(text=self.body)
+        if selector == "a[href]":
+            return FakeLocator(links=self.links)
+        raise AssertionError(selector)
+
+    def get_by_role(self, role, name, exact):
+        assert role == "link" and exact is True
+        return self.link_locators[name]
+
+    def wait_for_load_state(self, state, timeout=None):
+        return None
+
+
+class FakeContext:
+    def __init__(self, page):
+        self.pages = [page]
+
+    def new_page(self):
+        page = FakePage()
+        self.pages.append(page)
+        return page
+
+
+class FakeRoute:
+    def __init__(self, url):
+        self.request = type("Request", (), {"url": url})()
+        self.continued = False
+        self.aborted = False
+
+    def continue_(self):
+        self.continued = True
+
+    def abort(self):
+        self.aborted = True
+
+
+class BrowserControllerTests(unittest.TestCase):
+    def setUp(self):
+        self.controller = browser_controller.BrowserController()
+
+    def test_navigate_uses_visible_page_and_reports_http_status(self):
+        page = FakePage()
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
+            result = json.loads(self.controller._dispatch(
+                FakeContext(page), "navigate", "https://example.com",
+            ))
+        self.assertEqual(result["status"], "navigated")
+        self.assertEqual(result["url"], "https://example.com")
+        self.assertEqual(result["http_status"], 200)
+
+    def test_inspect_returns_bounded_untrusted_page_text_and_safe_links(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        page.body = "A" * (browser_controller._MAX_PAGE_TEXT + 5)
+        page.links = [
+            {"text": "About", "href": "https://example.com/about", "target": "", "download": False},
+            {"text": "Local admin", "href": "http://127.0.0.1/admin", "target": "", "download": False},
+            {"text": "New tab", "href": "https://example.com/new", "target": "_blank", "download": False},
+        ]
+
+        def validate(url, **kwargs):
+            if "127.0.0.1" in url:
+                raise ValueError("private address")
+            return url
+
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=validate):
+            result = json.loads(self.controller._dispatch(FakeContext(page), "inspect", None))
+
+        self.assertEqual(result["status"], "inspected")
+        self.assertEqual(len(result["content"]), browser_controller._MAX_PAGE_TEXT)
+        self.assertTrue(result["content_truncated"])
+        self.assertEqual([item["text"] for item in result["links"]], ["About"])
+        self.assertIn("不可信数据", result["note"])
+
+    def test_click_link_requires_unique_visible_same_window_non_download_link(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        link = {"href": "https://example.com/next", "target": "", "download": None, "visible": True}
+        locator = FakeLocator(link=link)
+        page.link_locators["Continue"] = locator
+
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
+            result = json.loads(self.controller._dispatch(FakeContext(page), "click_link", "Continue"))
+
+        self.assertTrue(link["clicked"])
+        self.assertEqual(result["status"], "link_clicked")
+
+    def test_click_link_rejects_ambiguous_hidden_and_new_window_links(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        page.link_locators["Duplicate"] = FakeLocator(links=[{}, {}])
+        page.link_locators["Hidden"] = FakeLocator(link={"href": "/hidden", "visible": False})
+        page.link_locators["New tab"] = FakeLocator(link={"href": "/new", "target": "_blank"})
+
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
+            for name, expected in (
+                ("Duplicate", "匹配到 2 个"),
+                ("Hidden", "不可见"),
+                ("New tab", "新窗口"),
+            ):
+                with self.subTest(name=name):
+                    result = json.loads(self.controller._dispatch(FakeContext(page), "click_link", name))
+                    self.assertEqual(result["status"], "error")
+                    self.assertIn(expected, result["error"])
+
+    def test_request_guard_aborts_non_http_resources(self):
+        route = FakeRoute("file:///C:/Windows/win.ini")
+        self.controller._guard_request(route)
+        self.assertTrue(route.aborted)
+        self.assertFalse(route.continued)
+
+    def test_invalid_navigation_url_is_rejected_before_starting_browser(self):
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=ValueError("blocked")):
+            result = json.loads(self.controller.navigate("http://127.0.0.1"))
+        self.assertEqual(result["status"], "error")
+        self.assertIn("blocked", result["error"])
+        self.assertIsNone(self.controller._thread)
+
+
+if __name__ == "__main__":
+    unittest.main()
