@@ -469,6 +469,36 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("consumer.py:5 调用候选 build", report)
 
 
+    def test_affected_file_selection_requires_symbol_or_inheritance_evidence(self) -> None:
+        selected = select_affected_files(
+            ["pkg/api.py"],
+            {"pkg/api.py": ["pkg/client.py:12 调用候选 Client"]},
+            {"pkg/api.py": ["pkg/adapter.py:7 基类引用 Adapter"]},
+            {"pkg/api.py": ["pkg/import_only.py"]},
+        )
+        by_path = {item["path"]: item for item in selected}
+        self.assertEqual(set(by_path), {"pkg/client.py", "pkg/adapter.py", "pkg/import_only.py"})
+        self.assertTrue(by_path["pkg/client.py"]["included"])
+        self.assertEqual(by_path["pkg/client.py"]["decision"], "candidate")
+        self.assertTrue(by_path["pkg/adapter.py"]["included"])
+        self.assertEqual(by_path["pkg/import_only.py"]["decision"], "review_only_import_dependency")
+        self.assertFalse(by_path["pkg/import_only.py"]["included"])
+        self.assertTrue(all(evidence["heuristic"] for item in selected for evidence in item["evidence"]))
+
+    def test_affected_file_selection_is_deterministic_and_deduplicates_evidence(self) -> None:
+        inputs = (
+            ["pkg/api.py", "pkg/api.py"],
+            {"pkg/api.py": ["pkg/client.py:12 call", "pkg/client.py:12 call"]},
+            {},
+            {"pkg/api.py": ["pkg/client.py"]},
+        )
+        first = select_affected_files(*inputs)
+        second = select_affected_files(*inputs)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 1)
+        self.assertTrue(first[0]["included"])
+        self.assertEqual(len(first[0]["evidence"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

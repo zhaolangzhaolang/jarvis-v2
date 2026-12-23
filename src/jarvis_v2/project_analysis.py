@@ -67,6 +67,53 @@ def _resolve_local_imports(
     return resolved
 
 
+
+def select_affected_files(
+    target_paths: list[str] | tuple[str, ...] | set[str],
+    symbol_references: dict[str, list[str] | set[str] | tuple[str, ...]],
+    inheritance_references: dict[str, list[str] | set[str] | tuple[str, ...]],
+    reverse_dependencies: dict[str, list[str] | set[str] | tuple[str, ...]],
+) -> list[dict[str, object]]:
+    """Select evidenced cross-file impacts; imports alone remain review-only."""
+    targets = sorted(set(target_paths))
+    evidence_by_file: dict[str, dict[tuple[str, str], dict[str, object]]] = {}
+
+    def add_evidence(target: str, raw: str, kind: str, included: bool) -> None:
+        source_path, separator, detail = raw.partition(":")
+        if not separator or not source_path or source_path == target:
+            return
+        key = (kind, raw)
+        entry = evidence_by_file.setdefault(source_path, {}).setdefault(key, {
+            "kind": kind, "target_path": target, "detail": detail,
+            "heuristic": True, "included": included,
+        })
+        if included:
+            entry["included"] = True
+
+    for target in targets:
+        for raw in sorted(symbol_references.get(target, ())):
+            add_evidence(target, raw, "direct_symbol_reference", True)
+        for raw in sorted(inheritance_references.get(target, ())):
+            add_evidence(target, raw, "inheritance", True)
+        for source in sorted(reverse_dependencies.get(target, ())):
+            add_evidence(target, f"{source}: import dependency", "reverse_import", False)
+
+    results: list[dict[str, object]] = []
+    for path, evidence_map in sorted(evidence_by_file.items()):
+        evidence = sorted(
+            evidence_map.values(),
+            key=lambda item: (str(item["kind"]), str(item["target_path"]), str(item["detail"])),
+        )
+        included = any(item["included"] is True for item in evidence)
+        results.append({
+            "path": path,
+            "included": included,
+            "decision": "candidate" if included else "review_only_import_dependency",
+            "evidence": evidence,
+        })
+    return results
+
+
 def analyze_project() -> str:
     root = Path(os.getenv("JARVIS_WORKSPACE", "").strip() or Path.cwd()).expanduser().resolve()
     if not root.is_dir():
