@@ -83,7 +83,7 @@ def build_repair_event(name: str, arguments: dict[str, Any], result: str) -> dic
             return {"event": "file_written", "path": _bounded(path),
                     "operation": "create" if creating else "replace",
                     "previous_sha256": None if creating else _bounded(old_digest, 64),
-                    "new_sha256": new_digest.group(1), "backup": _bounded(backup.group(1)) if backup else None}
+                    "new_sha256": new_digest.group(1), "backup": None if creating else (_bounded(backup.group(1)) if backup else None)}
     elif name == "run_tests":
         report = _extract_test_report(result)
         if report is not None:
@@ -144,7 +144,7 @@ def record_repair_execution(
         "operation": "create" if previous_sha256 == "NEW_FILE" else "replace",
         "previous_sha256": None if previous_sha256 == "NEW_FILE" else _bounded(previous_sha256, 64),
         "new_sha256": new_digest.group(1),
-        "backup": _bounded(backup.group(1)) if backup else None,
+        "backup": None if previous_sha256 == "NEW_FILE" else (_bounded(backup.group(1)) if backup else None),
         "test_target": _bounded(test_target),
         "verification_scope": verification_scope,
         "full_suite_verified": verification_scope == "full_suite" and execution_status == "verified",

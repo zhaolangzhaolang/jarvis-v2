@@ -195,6 +195,7 @@ class RepairExecutionTests(unittest.TestCase):
         events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
         self.assertIsNone(events[-1]["previous_sha256"])
         self.assertEqual(events[-1]["operation"], "create")
+        self.assertIsNone(events[-1]["backup"])
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair(approval_id)
 

@@ -150,7 +150,7 @@ def preview_workspace_file_creation(relative_path: str, content: str) -> str:
 
 
 def create_workspace_file(relative_path: str, content: str) -> str:
-    """Create exactly one new UTF-8 file atomically without overwriting any path."""
+    """Create exactly one new UTF-8 file exclusively without overwriting any path."""
     if not isinstance(content, str):
         raise ValueError("文件内容必须是文本")
     encoded = content.encode("utf-8")
