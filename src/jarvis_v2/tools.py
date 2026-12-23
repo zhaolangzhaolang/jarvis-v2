@@ -170,6 +170,7 @@ class ToolRegistry:
         return self.browser.inspect()
 
     def browser_inspect_controls(self) -> str:
+        self._pending_browser_action_plan = None
         return self.browser.inspect_controls()
 
     def browser_screenshot(self) -> str:
