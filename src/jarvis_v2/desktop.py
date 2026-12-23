@@ -175,7 +175,9 @@ def dashboard_snapshot(
         "tasks": task_text, "capabilities": capability_text,
         "memory": memory_text, "owner_queue": owner_queue_text,
         "operations": operations_text, "activity": activity_text,
-        "model": model_text,\n        "tool_activity": dashboard_tool_activity_snapshot(all_tasks if "all_tasks" in locals() else []),\n        "growth": capability_growth_snapshot(all_items if "all_items" in locals() else []),
+        "model": model_text,
+        "tool_activity": dashboard_tool_activity_snapshot(all_tasks if "all_tasks" in locals() else []),
+        "growth": capability_growth_snapshot(all_items if "all_items" in locals() else []),
     }
 
 
@@ -1294,7 +1296,12 @@ class JarvisDesktop:
             task_card, text="", style="Jarvis.TLabel",
             justify="left", wraplength=460, font=("Consolas", 8),
         )
-        self.operations_value.pack(anchor="w", fill="x", pady=(8, 0))\n        self.tool_activity_value = ttk.Label(\n            task_card, text="", style="Jarvis.TLabel", justify="left",\n            wraplength=460, font=("Consolas", 8),\n        )\n        self.tool_activity_value.pack(anchor="w", fill="x", pady=(7, 0))
+        self.operations_value.pack(anchor="w", fill="x", pady=(8, 0))
+        self.tool_activity_value = ttk.Label(
+            task_card, text="", style="Jarvis.TLabel", justify="left",
+            wraplength=460, font=("Consolas", 8),
+        )
+        self.tool_activity_value.pack(anchor="w", fill="x", pady=(7, 0))
         intelligence_card = ttk.Frame(dashboard, style="Jarvis.TFrame", padding=(10, 7))
         intelligence_card.pack(side="left", fill="both", expand=True, padx=(6, 0))
         intelligence_heading = ttk.Frame(intelligence_card, style="Jarvis.TFrame")
@@ -1309,7 +1316,12 @@ class JarvisDesktop:
                    command=self._show_latest_capability_detail).pack(side="right")
         self.capabilities_value = ttk.Label(intelligence_card, text="读取能力…", style="Jarvis.TLabel",
                                             justify="left", wraplength=460)
-        self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))\n        self.growth_value = ttk.Label(\n            intelligence_card, text="", style="Jarvis.TLabel", justify="left",\n            wraplength=460, font=("Consolas", 8),\n        )\n        self.growth_value.pack(anchor="w", fill="x", pady=(7, 0))
+        self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))
+        self.growth_value = ttk.Label(
+            intelligence_card, text="", style="Jarvis.TLabel", justify="left",
+            wraplength=460, font=("Consolas", 8),
+        )
+        self.growth_value.pack(anchor="w", fill="x", pady=(7, 0))
         self.memory_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel")
         self.memory_value.pack(anchor="w", pady=(5, 0))
         self.owner_queue_value = ttk.Label(intelligence_card, text="", style="Jarvis.TLabel",
