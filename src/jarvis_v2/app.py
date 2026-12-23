@@ -1189,7 +1189,14 @@ def main() -> None:
                 print("用法：/task-plan <自然语言目标>")
                 continue
             try:
-                task = create_task_plan(brain, task_store, goal)
+                project_context = ""
+                try:
+                    project_context = tools.call("analyze_project")
+                except (ValueError, OSError, RuntimeError) as analysis_error:
+                    print(f"JARVIS: 项目结构分析暂不可用，将仅按目标生成计划：{analysis_error}")
+                task = create_task_plan(
+                    brain, task_store, goal, project_context=project_context
+                )
                 print(f"JARVIS: 已生成并保存任务计划 {task['id']}，优先级 {task.get('priority', 'normal')}，共 {len(task['steps'])} 步：")
                 for step in task["steps"]:
                     dependencies = step.get("depends_on", [])

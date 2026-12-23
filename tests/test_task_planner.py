@@ -24,6 +24,29 @@ class TaskPlannerTests(unittest.TestCase):
         )
         self.assertIn("不得把计划步骤描述成已执行", brain.reply.call_args.args[0][1]["content"])
 
+    def test_includes_bounded_project_context_in_planning_prompt(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = '{"steps":[{"description":"检查 src/jarvis_v2/app.py"}]}'
+        store = Mock()
+        store.list_tasks.return_value = []
+        store.create.return_value = {"id": "task-context"}
+        context = "项目模块：src/jarvis_v2/app.py"
+        create_task_plan(brain, store, "完善项目开发流程", project_context=context)
+        prompt = brain.reply.call_args.args[0][1]["content"]
+        self.assertIn(context, prompt)
+        self.assertIn("不得臆造文件", prompt)
+
+    def test_project_context_is_bounded(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = '{"steps":[{"description":"只读检查"}]}'
+        store = Mock()
+        store.list_tasks.return_value = []
+        store.create.return_value = {"id": "task-bounded"}
+        create_task_plan(brain, store, "目标", project_context="X" * 13000)
+        prompt = brain.reply.call_args.args[0][1]["content"]
+        self.assertIn("X" * 12000, prompt)
+        self.assertNotIn("X" * 12001, prompt)
+
     def test_reuses_existing_active_task_for_same_normalized_goal(self):
         brain = Mock(is_configured=True)
         store = Mock()
