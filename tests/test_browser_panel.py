@@ -3,7 +3,8 @@ import unittest
 
 from jarvis_v2.browser_panel import (
     decode_browser_result,
-    format_browser_action_evidence,\n    format_browser_controls,
+    format_browser_action_evidence,
+    format_browser_controls,
     format_browser_link_label,
     format_browser_page,
 )
