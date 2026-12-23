@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import ast
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 IGNORED = {".git", ".venv", "venv", "__pycache__", "node_modules", "dist", "build"}
 MAX_PYTHON_FILES = 300
@@ -680,7 +680,26 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             not isinstance(path, str) or not path.strip() or len(path) > 240 for path in target_paths
         ):
             raise ValueError("target_paths 必须是最多 20 个非空项目相对路径")
-        valid_targets = sorted(set(path.replace("\\", "/") for path in target_paths))
+        normalized_targets: set[str] = set()
+        for raw_path in target_paths:
+            # Interpret both separator styles independent of the host OS. Reject
+            # absolute, drive-qualified, UNC and parent-traversal paths before
+            # comparing them with the workspace's parsed file inventory.
+            normalized = raw_path.replace("\\", "/")
+            windows_path = PureWindowsPath(raw_path)
+            posix_path = PurePosixPath(normalized)
+            if (
+                windows_path.drive
+                or windows_path.is_absolute()
+                or posix_path.is_absolute()
+                or any(part == ".." for part in posix_path.parts)
+            ):
+                raise ValueError(f"target_paths 不允许绝对路径或越界路径：{raw_path}")
+            canonical = posix_path.as_posix()
+            if canonical in {"", "."}:
+                raise ValueError("target_paths 必须指向项目内的 Python 文件")
+            normalized_targets.add(canonical)
+        valid_targets = sorted(normalized_targets)
         unknown_targets = [path for path in valid_targets if path not in parsed]
         valid_targets = [path for path in valid_targets if path in parsed]
         inheritance_references: dict[str, list[str]] = {}

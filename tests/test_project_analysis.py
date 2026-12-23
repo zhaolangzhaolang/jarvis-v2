@@ -573,11 +573,41 @@ class ProjectAnalysisTests(unittest.TestCase):
             root = Path(directory)
             (root / "api.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
-                report = analyze_project(["api.py", "../outside.py", "missing.py"])
+                report = analyze_project(["api.py", "missing.py"])
             self.assertIn("目标文件：api.py", report)
-            self.assertIn("未解析的目标文件：../outside.py", report)
             self.assertIn("未解析的目标文件：missing.py", report)
-            self.assertIn("未解析的目标文件：../outside.py", report)
+
+
+    def test_target_paths_reject_absolute_and_parent_traversal_forms(self) -> None:
+        invalid_paths = (
+            "../outside.py",
+            "pkg/../outside.py",
+            "pkg\\..\\outside.py",
+            "C:\\outside.py",
+            "C:/outside.py",
+            "\\\\server\\share\\outside.py",
+            "/outside.py",
+            "pkg\\..\\..\\outside.py",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "api.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                for candidate in invalid_paths:
+                    with self.subTest(candidate=candidate):
+                        with self.assertRaisesRegex(ValueError, "绝对路径或越界路径"):
+                            analyze_project([candidate])
+
+    def test_target_paths_normalize_mixed_separators(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "pkg"
+            package.mkdir()
+            (package / "api.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project(["pkg\\api.py", "pkg/api.py"])
+            self.assertIn("目标文件：pkg/api.py", report)
+            self.assertEqual(report.count("目标文件：pkg/api.py"), 1)
 
 
     def test_dynamic_imports_are_reported_as_unresolved_runtime_loading(self) -> None:
