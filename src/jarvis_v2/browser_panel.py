@@ -256,6 +256,9 @@ class BrowserPanel:
                 self.status.configure(text="所选链接没有可用文字。")
                 return
 
+        if action in {"navigate", "click_link", "inspect_controls", "close", "prepare_fill"}:
+            self._pending_fill = None
+
         self._set_busy(True)
 
         def work() -> None:
@@ -400,6 +403,7 @@ class BrowserPanel:
                 else:
                     self.status.configure(text=result.get("message") or raw)
                 if action == "close":
+                    self._pending_fill = None
                     self._preview_image = None
                     self.preview_label.configure(image="", text="浏览器已关闭。")
                     self._links = []
