@@ -143,6 +143,7 @@ class BrowserPanel:
         ttk.Label(fill_review, text="拟填写内容", style="Jarvis.TLabel").pack(side="left")
         self.fill_value_entry = ttk.Entry(fill_review)
         self.fill_value_entry.pack(side="left", fill="x", expand=True, padx=5)
+        self._add_button(fill_review, "载入 JARVIS 计划", lambda: self._run("load_plan"))
         self._add_button(fill_review, "生成填写预览", lambda: self._run("prepare_fill"))
         self._add_button(fill_review, "批准并填写此一步", lambda: self._run("approve_fill"))
 
@@ -218,6 +219,8 @@ class BrowserPanel:
             if not argument:
                 self.status.configure(text="请先输入公开 HTTP(S) 网页地址。")
                 return
+        elif action == "load_plan":
+            argument = None
         elif action == "prepare_fill":
             try:
                 control_index = int(self.fill_index_entry.get().strip())
@@ -256,7 +259,7 @@ class BrowserPanel:
                 self.status.configure(text="所选链接没有可用文字。")
                 return
 
-        if action in {"navigate", "click_link", "inspect_controls", "close", "prepare_fill"}:
+        if action in {"navigate", "click_link", "inspect_controls", "close", "prepare_fill", "load_plan"}:
             self._pending_fill = None
 
         self._set_busy(True)
@@ -267,11 +270,14 @@ class BrowserPanel:
                     result = self.tools.browser_navigate(argument)
                 elif action == "inspect":
                     result = self.tools.browser_inspect()
+                elif action == "load_plan":
+                    result = self.tools.take_pending_browser_action_plan()
                 elif action == "prepare_fill":
                     result = self.tools.prepare_browser_action_plan([{
                         "action": "fill_text", "control_index": argument["control_index"],
                         "value": argument["value"],
                     }])
+                    self.tools.take_pending_browser_action_plan()
                 elif action == "approve_fill":
                     step = argument["steps"][0]
                     result = self.tools.browser_fill_text_approved(

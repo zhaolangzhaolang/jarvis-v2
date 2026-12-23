@@ -30,6 +30,44 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertFalse(spec["parameters"]["additionalProperties"])
         self.assertEqual(spec["parameters"]["properties"], {})
 
+    def test_browser_action_plan_is_queued_for_owner_review_one_step_at_a_time(self):
+        import json
+        snapshot = json.dumps({
+            "status": "controls_inspected",
+            "url": "https://example.com",
+            "controls": [{
+                "index": 1, "tag": "input", "id": "email", "type": "email",
+                "label": "Email", "name": "email", "placeholder": "",
+                "disabled": False,
+            }],
+            "controls_truncated": False,
+        })
+        with patch.object(self.tools.browser, "inspect_controls", return_value=snapshot):
+            plan = json.loads(self.tools.call_from_model(
+                "prepare_browser_action_plan",
+                {"actions": [{"action": "fill_text", "control_index": 1, "value": "owner@example.com"}]},
+            ))
+            self.assertEqual(plan["status"], "plan_prepared")
+            queued = json.loads(self.tools.take_pending_browser_action_plan())
+            self.assertEqual(queued["plan_id"], plan["plan_id"])
+            self.assertEqual(
+                json.loads(self.tools.take_pending_browser_action_plan())["status"],
+                "no_plan",
+            )
+            with self.assertRaisesRegex(ValueError, "一次只接受一个"):
+                self.tools.prepare_browser_action_plan([
+                    {"action": "fill_text", "control_index": 1, "value": "a"},
+                    {"action": "fill_text", "control_index": 2, "value": "b"},
+                ])
+
+        self.assertNotIn("browser_fill_text_approved", self.tools.names())
+        specs = {item["function"]["name"]: item["function"]
+                 for item in self.tools.model_tool_specs()}
+        self.assertEqual(
+            specs["prepare_browser_action_plan"]["parameters"]["properties"]["actions"]["maxItems"],
+            1,
+        )
+
     def test_model_can_search_persistent_conversation_memory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))
