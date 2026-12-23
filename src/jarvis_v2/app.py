@@ -408,7 +408,7 @@ def build_task_step_prompt(
         prompt += (
             "\n\n当前项目静态分析（只读结构证据，最多 12000 字符；可能不完整，必须按需读取源码核对）：\n"
             + project_context[:12000]
-            + "\\n不要臆造文件、类或工具；项目分析不代表文件已修改或测试已通过。"
+            + "\n不要臆造文件、类或工具；项目分析不代表文件已修改或测试已通过。"
         )
     task_context = task.get("context")
     if isinstance(task_context, dict) and task_context.get("type") == "capability_proposal":
