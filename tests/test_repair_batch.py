@@ -81,6 +81,43 @@ class RepairBatchTests(unittest.TestCase):
         self.assertFalse((self.root / "new_module.py").exists())
         self.assertEqual((self.root / "existing.py").read_text(encoding="utf-8"), "VALUE = external\n")
 
+    def test_changed_approved_diff_returns_preflight_failure_with_task_context(self):
+        proposal = json.loads(repair_batch.prepare_repair_batch(
+            self._changes(), "test_sample.py"
+        ))
+        repair_batch.attach_repair_batch_task_context(
+            proposal["approval_id"], "task-diff-change", 1
+        )
+        original_preview = repair_batch._preview
+        calls = 0
+
+        def changed_preview(change):
+            nonlocal calls
+            calls += 1
+            preview = original_preview(change)
+            if calls == 1:
+                preview["diff"] += "\n# external diff change"
+            return preview
+
+        with patch("jarvis_v2.repair_batch._preview", side_effect=changed_preview):
+            result = json.loads(
+                repair_batch.execute_approved_repair_batch(proposal["approval_id"])
+            )
+
+        self.assertEqual(result["status"], "preflight_failed")
+        self.assertEqual(result["written_files"], [])
+        self.assertEqual(result["failed_path"], "existing.py")
+        self.assertEqual(result["verification"]["status"], "not_run")
+        self.assertEqual(
+            result["task_context"],
+            {"task_id": "task-diff-change", "step_index": 1},
+        )
+        self.assertFalse((self.root / "new_module.py").exists())
+        self.assertEqual(
+            (self.root / "existing.py").read_text(encoding="utf-8"),
+            "VALUE = 1\\n",
+        )
+
     def test_batch_task_context_is_returned_after_approved_execution(self):
         proposal = json.loads(repair_batch.prepare_repair_batch(
             self._changes(), "test_sample.py"

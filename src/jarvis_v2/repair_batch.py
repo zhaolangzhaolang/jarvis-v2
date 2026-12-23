@@ -153,7 +153,19 @@ def execute_approved_repair_batch(approval_id: str) -> str:
                 or preview.get("proposed_sha256") != original["proposed_sha256"]
                 or digest != original["diff_sha256"]
                 or preview.get("operation") != original["operation"]):
-            raise ValueError(f"批次授权失效：{change['path']} 的文件状态或 diff 已变化；没有执行任何写入")
+            return json.dumps({
+                "status": "preflight_failed",
+                "operation": "batch",
+                "approval_consumed": True,
+                "written_files": [],
+                "file_count": 0,
+                "failed_path": change["path"],
+                "error": "批次授权失效：文件状态或 diff 已变化",
+                "verification_target": pending["test_target"],
+                "verification": {"status": "not_run"},
+                "task_context": pending.get("task_context"),
+                "next_step": "批次预检未通过，任何文件均未写入；本次授权已消费。检查文件状态后重新生成并审阅提案。",
+            }, ensure_ascii=False, indent=2)
         fresh.append(preview)
 
     written: list[dict[str, Any]] = []
