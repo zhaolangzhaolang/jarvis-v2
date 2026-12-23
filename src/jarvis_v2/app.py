@@ -10,7 +10,7 @@ from .brain import Brain
 from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
-from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
+from .repair_log import read_repair_history, read_repair_recovery, format_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
@@ -916,7 +916,7 @@ def main() -> None:
             raw_limit = user_text[10:].strip() if user_text.startswith("/recovery ") else "10"
             try:
                 print("JARVIS: 从持久化日志恢复未完成的问题和最近修复结果（只读）：")
-                print(read_repair_recovery(int(raw_limit)))
+                print(format_repair_recovery(read_repair_recovery(int(raw_limit))))
             except (ValueError, OSError) as exc:
                 print(f"修复任务恢复失败：{exc}")
             continue

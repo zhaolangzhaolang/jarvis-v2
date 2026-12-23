@@ -508,6 +508,55 @@ def read_repair_recovery(limit: int = 10) -> str:
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
+
+def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
+    """Render the machine-readable recovery snapshot as a human-readable, read-only report."""
+    data = json.loads(recovery) if isinstance(recovery, str) else recovery
+    if not isinstance(data, dict):
+        raise ValueError("恢复记录必须是 JSON 对象")
+    lines = [
+        "恢复检查（只读；未执行写入、重试、回滚或任务完成确认）",
+        f"状态：{data.get('recovery_status', 'unknown')}",
+        f"未完成问题：{data.get('open_issue_count', 0)}；未完成批次：{data.get('interrupted_batch_count', 0)}",
+    ]
+    batches = data.get("interrupted_batches", [])
+    if not batches:
+        lines.append("没有发现未完成的文件修复批次。")
+    for index, batch in enumerate(batches, 1):
+        context = batch.get("task_context") or {}
+        task_id = context.get("task_id") if isinstance(context, dict) else None
+        step_index = context.get("step_index") if isinstance(context, dict) else None
+        task_label = f"{task_id} / 步骤 {step_index}" if task_id is not None else "无关联任务"
+        lines.extend([
+            "",
+            f"批次 {index}：{batch.get('batch_id', 'unknown')}",
+            f"  最近事件：{batch.get('last_event') or 'unknown'}（{batch.get('last_event_at') or '时间未知'}）",
+            f"  测试目标：{batch.get('test_target') or '未记录'}",
+            f"  关联任务：{task_label}",
+            f"  自动重试：{'允许' if batch.get('automatic_retry') else '禁止'}",
+        ])
+        files = batch.get("files", [])
+        if not files:
+            lines.append("  文件：没有文件级日志")
+        for item in files:
+            lines.extend([
+                f"  文件：{item.get('path', 'unknown')} [{item.get('operation') or 'operation unknown'}]",
+                f"    写入阶段：{item.get('state') or 'unknown'}",
+                f"    哈希核对：{item.get('reconciliation') or 'not_checked'}",
+                f"    当前 SHA256：{item.get('current_sha256') or '不存在/不可读取'}",
+                f"    原始 SHA256：{item.get('expected_sha256') or '未记录'}",
+                f"    提案 SHA256：{item.get('proposed_sha256') or '未记录'}",
+            ])
+            if item.get("error"):
+                lines.append(f"    错误：{item['error']}")
+        lines.append(f"  建议：{batch.get('recommended_action') or '人工核对日志和工作区后再决定下一步。'}")
+    lines.extend([
+        "",
+        "安全边界：本报告只展示持久化记录和当前文件哈希；不会自动重试、回滚、改写文件或确认任务完成。",
+        "若需继续，请主人先核对每个文件的当前内容与哈希，再明确决定后续操作。",
+    ])
+    return "\n".join(lines)
+
 def find_repair_experience(query: str, limit: int = 10) -> str:
     """Search prior issue fingerprints, outcomes, and associated repair steps."""
     if not isinstance(query, str) or not query.strip():

@@ -48,6 +48,53 @@ class RepairLogTests(unittest.TestCase):
                 self.assertEqual(large_result["files"][0]["reconciliation"], "matches_proposed")
                 self.assertEqual(large_result["files"][0]["current_sha256"], large_hash)
 
+
+    def test_recovery_formatter_shows_batch_file_hashes_and_read_only_boundary(self) -> None:
+        from jarvis_v2.repair_log import format_repair_recovery
+
+        report = format_repair_recovery({
+            "recovery_status": "open_work_found",
+            "open_issue_count": 0,
+            "interrupted_batch_count": 1,
+            "interrupted_batches": [{
+                "batch_id": "batch-123",
+                "last_event": "file_write_started",
+                "last_event_at": "2026-12-23T08:00:00Z",
+                "test_target": "python -m unittest",
+                "task_context": {"task_id": "task-9", "step_index": 2},
+                "automatic_retry": False,
+                "files": [{
+                    "path": "src/example.py", "operation": "replace",
+                    "state": "write_started_unconfirmed",
+                    "reconciliation": "matches_expected",
+                    "current_sha256": "current-hash",
+                    "expected_sha256": "expected-hash",
+                    "proposed_sha256": "proposed-hash",
+                }],
+                "recommended_action": "人工核对，不自动重试。",
+            }],
+        })
+        for expected in (
+            "batch-123", "file_write_started", "python -m unittest",
+            "task-9 / 步骤 2", "src/example.py", "write_started_unconfirmed",
+            "matches_expected", "current-hash", "expected-hash", "proposed-hash",
+            "自动重试：禁止", "不会自动重试",
+        ):
+            self.assertIn(expected, report)
+
+    def test_recovery_formatter_handles_empty_batches(self) -> None:
+        from jarvis_v2.repair_log import format_repair_recovery
+
+        report = format_repair_recovery({
+            "recovery_status": "no_open_repair",
+            "open_issue_count": 0,
+            "interrupted_batch_count": 0,
+            "interrupted_batches": [],
+        })
+        self.assertIn("没有发现未完成的文件修复批次", report)
+        self.assertIn("未完成批次：0", report)
+
+
     def test_event_reader_ignores_only_a_truncated_final_record(self) -> None:
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
             record_repair_batch_event("survives-tail", "batch_started", test_target="all")
