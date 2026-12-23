@@ -285,7 +285,7 @@ def capability_growth_snapshot(items: list[dict], tasks: list[dict] | None = Non
         lines.append(f"VERIFY {status.upper()}  {name} v{version}{link}  ·  {at or '时间未记录'}")
     if not reports and not any(item.get("owner_approved_at") for item in items):
         if not any(item.get("proposal_id") or item.get("development_task_id") for item in items):
-            lines.append("尚无已记录的提案、开发任务、验收或主人激活事件。")
+            lines.append("尚无已记录的验收或主人激活事件；也暂无提案或开发任务。")
     return "\n".join(lines)
 
 
