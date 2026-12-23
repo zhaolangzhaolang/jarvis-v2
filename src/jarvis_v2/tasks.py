@@ -804,6 +804,9 @@ class TaskStore:
                 ],
             }
             for step in incomplete
-            if step.get("depends_on")
+            if any(
+                by_index.get(dependency, {}).get("status") != "completed"
+                for dependency in step.get("depends_on", [])
+            )
         ]
         return task
