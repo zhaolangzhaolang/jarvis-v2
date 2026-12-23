@@ -156,6 +156,36 @@ def task_detail_snapshot(task: dict) -> str:
 
 
 
+def task_evidence_review_snapshot(task: dict) -> str:
+    """Show persisted evidence and owner-review state without mutations."""
+    from .execution_verifier import verify_execution_evidence
+    lines = ["JARVIS / EVIDENCE REVIEW", f"TASK  {task.get('goal', '未命名任务')}",
+             f"ID  {task.get('id', 'unknown')}  /  {str(task.get('status', 'unknown')).upper()}",
+             "MODE  READ-ONLY / OWNER DECISION REQUIRED", ""]
+    steps = task.get('steps', [])[:50]
+    if not steps: lines.append('暂无任务步骤。')
+    for step in steps:
+        index = step.get('index', '?')
+        lines.append(f"STEP {index}  {str(step.get('status', 'unknown')).upper()}  {str(step.get('description', ''))[:160]}")
+        required = step.get('required_evidence_types', [])
+        lines.append(f"REQUIRED EVIDENCE  {', '.join(str(item) for item in required) or 'NONE RECORDED'}")
+        attempts = step.get('execution_attempts', [])
+        latest = attempts[-1] if attempts else None
+        lines.append(f"LATEST ATTEMPT  {latest.get('id', 'unknown')} / {latest.get('status', 'unknown')}" if latest else 'LATEST ATTEMPT  NONE')
+        if latest and latest.get('summary'): lines.append(f"ATTEMPT SUMMARY  {str(latest['summary'])[:500]}")
+        if step.get('completion_evidence'):
+            lines.append(f"OWNER CONFIRMATION  {str(step['completion_evidence'])[:1000]}")
+            lines.append(f"CONFIRMED AT  {step.get('completion_confirmed_at', '时间未记录')}")
+        try:
+            checked = verify_execution_evidence(step)
+            lines.append(f"EVIDENCE STATUS  {checked.get('status', 'needs_review')}  / READY FOR OWNER REVIEW={bool(checked.get('ready_for_owner_review'))}  / GOAL COMPLETED={bool(checked.get('goal_completed', False))}")
+            for item in checked.get('verified_checks', [])[:10]: lines.append(f"  VERIFIED  {str(item)[:300]}")
+            for issue in checked.get('issues', [])[:10]: lines.append(f"  ISSUE  {str(issue)[:300]}")
+        except (TypeError, ValueError): lines.append('EVIDENCE STATUS  needs_review')
+        lines.append('')
+    lines.append('核验只评估已保存证据；不会执行工具、修改步骤状态或替主人确认目标完成。')
+    return '\n'.join(lines)[:16000]
+
 def task_execution_timeline_snapshot(task: dict) -> str:
     """Render persisted task events using the actual TaskStore timestamp schema."""
     events: list[tuple[str, int, str]] = []
@@ -1446,14 +1476,23 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
-                self._show_detail_window(
-                    "JARVIS / EXECUTION TIMELINE",
-                    task_execution_timeline_snapshot(current),
-                )
+                show_content(task_execution_timeline_snapshot(current))
             except Exception as exc:
                 show_content(f"执行时间线暂不可读：{type(exc).__name__}")
+        def open_evidence_review() -> None:
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            try:
+                current = self.tools.task_store.get(task["id"])
+                show_content(task_evidence_review_snapshot(current))
+            except Exception as exc:
+                show_content(f"证据审阅暂不可读：{type(exc).__name__}")
         ttk.Button(actions, text="执行时间线",
                    command=open_timeline).pack(side="left", padx=8)
+        ttk.Button(actions, text="证据审阅",
+                   command=open_evidence_review).pack(side="left", padx=8)
         ttk.Button(actions, text="打开计划审阅",
                    command=self._open_plan_review).pack(side="left")
         ttk.Button(actions, text="刷新", command=refresh).pack(side="right")
