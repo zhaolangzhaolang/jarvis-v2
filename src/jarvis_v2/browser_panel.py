@@ -267,8 +267,22 @@ class BrowserPanel:
         if not self._last_action_evidence or not callable(self.on_evidence):
             self.status.configure(text="没有可发送的复查证据。")
             return
-        self.on_evidence(format_browser_evidence_prompt(self._last_action_evidence))
-        self.status.configure(text="已将复查证据交给 JARVIS 分析；不会因此自动执行下一步。")
+        task_id = self.evidence_task_id_entry.get().strip() if hasattr(self, "evidence_task_id_entry") else ""
+        step_text = self.evidence_step_index_entry.get().strip() if hasattr(self, "evidence_step_index_entry") else ""
+        if bool(task_id) != bool(step_text):
+            self.status.configure(text="如需关联任务，请同时填写任务 ID 和步骤编号；也可都留空。")
+            return
+        step_index = None
+        if step_text:
+            try:
+                step_index = int(step_text)
+                if step_index < 1:
+                    raise ValueError
+            except ValueError:
+                self.status.configure(text="任务步骤编号必须是正整数。")
+                return
+        self.on_evidence(format_browser_evidence_prompt(self._last_action_evidence), task_id or None, step_index)
+        self.status.configure(text="复查证据已交给 JARVIS 分析；" + ("并已请求关联到指定任务步骤。" if task_id else "本次未关联任务。") + "不会因此自动执行下一步。")
 
     def _run(self, action: str) -> None:
         if self._busy:
