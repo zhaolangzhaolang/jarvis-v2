@@ -12,6 +12,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
+            {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件代码变更批次"}},
         ]
         self.planner = CapabilityPlanner(self.registry)
 
@@ -31,6 +32,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         names = set(CapabilityPlanner.selected_tool_names(result))
         self.assertIn("repair", result["matched_categories"])
         self.assertIn("prepare_repair_change", names)
+        self.assertIn("prepare_repair_batch", names)
         self.assertIn("inspect_file", names)
         self.assertIn("run_tests", names)
         self.assertNotIn("write_file", names)
