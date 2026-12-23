@@ -302,8 +302,13 @@ class BrowserController:
             if len(controls) > 40 or index > len(controls):
                 raise ValueError("控件清单已变化或被截断；请重新检查")
             current = controls[index - 1]
-            identity = {key: current.get(key, "") for key in
-                        ("tag", "type", "label", "name", "placeholder")}
+            identity = {
+                "tag": str(current.get("tag") or "").lower(),
+                "type": str(current.get("type") or "text").lower(),
+                "label": " ".join(str(current.get("label") or "").split()) or "未标注控件",
+                "name": str(current.get("name") or "")[:80],
+                "placeholder": " ".join(str(current.get("placeholder") or "").split()),
+            }
             if identity != expected or current.get("disabled"):
                 raise ValueError("目标控件身份或状态已变化；请重新检查并审批")
             tag, control_type = identity["tag"], identity["type"].lower() or "text"
@@ -320,7 +325,14 @@ class BrowserController:
                 disabled: Boolean(node.disabled), visible: !!(node.getBoundingClientRect().width &&
                     node.getBoundingClientRect().height) && getComputedStyle(node).visibility !== 'hidden' &&
                     getComputedStyle(node).display !== 'none'}))""")
-            if any(live.get(key, "") != identity[key] for key in identity) or live.get("disabled") or not live.get("visible"):
+            live_identity = {
+                "tag": str(live.get("tag") or "").lower(),
+                "type": str(live.get("type") or "text").lower(),
+                "label": " ".join(str(live.get("label") or "").split()) or "未标注控件",
+                "name": str(live.get("name") or "")[:80],
+                "placeholder": " ".join(str(live.get("placeholder") or "").split()),
+            }
+            if live_identity != identity or live.get("disabled") or not live.get("visible"):
                 raise ValueError("填写前目标控件发生变化；未执行填写")
             locator.fill(argument["value"], timeout=5_000)
             return json.dumps({"status": "text_filled", "url": page.url,
