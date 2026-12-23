@@ -363,6 +363,72 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("consumer.py:6 调用候选 build", report)
 
 
+    def test_global_declaration_bypasses_enclosing_function_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\n"
+                "def outer():\n"
+                "    build = None\n"
+                "    def inner():\n"
+                "        global build\n"
+                "        return build()\n"
+                "    return inner()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:6 调用候选 build", report)
+
+    def test_nonlocal_declaration_uses_outer_function_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\n"
+                "def outer():\n"
+                "    build = None\n"
+                "    def inner():\n"
+                "        nonlocal build\n"
+                "        return build()\n"
+                "    return inner()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertNotIn("consumer.py:6 调用候选 build", report)
+
+    def test_nonlocal_can_resolve_outer_function_local_import(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "def outer():\n"
+                "    from .base import build\n"
+                "    def inner():\n"
+                "        nonlocal build\n"
+                "        return build()\n"
+                "    return inner()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:5 调用候选 build", report)
+
+
 
 if __name__ == "__main__":
     unittest.main()

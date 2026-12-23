@@ -272,6 +272,7 @@ def analyze_project() -> str:
         return names
 
     scope_bindings: dict[ast.AST, set[str]] = {}
+    scope_declarations: dict[ast.AST, tuple[set[str], set[str]]] = {}
     for scope in ast.walk(analysis_tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             continue
@@ -302,6 +303,8 @@ def analyze_project() -> str:
                 bound.update(pattern_capture_names(child.pattern))
         # global/nonlocal declarations redirect assignment out of this scope.
         redirected: set[str] = set()
+        declared_global: set[str] = set()
+        declared_nonlocal: set[str] = set()
         for child in ast.walk(scope):
             if child is not scope:
                 ancestor = parents.get(child)
@@ -313,8 +316,13 @@ def analyze_project() -> str:
                     ancestor = parents.get(ancestor)
                 if nested_scope:
                     continue
-            if isinstance(child, (ast.Global, ast.Nonlocal)):
+            if isinstance(child, ast.Global):
                 redirected.update(child.names)
+                declared_global.update(child.names)
+            elif isinstance(child, ast.Nonlocal):
+                redirected.update(child.names)
+                declared_nonlocal.update(child.names)
+        scope_declarations[scope] = (declared_global, declared_nonlocal)
         # PEP 572: assignment expressions inside comprehensions bind in
         # the nearest containing function/lambda scope, not the comprehension.
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
@@ -372,6 +380,22 @@ def analyze_project() -> str:
         current = parents.get(node)
         while current is not None:
             if isinstance(current, scope_types):
+                declared_global, declared_nonlocal = scope_declarations.get(current, (set(), set()))
+                if name in declared_global:
+                    # global bypasses every enclosing function/class scope.
+                    return module_bindings.get(name)
+                if name in declared_nonlocal:
+                    # nonlocal searches enclosing function-like scopes only;
+                    # it must not fall through to a module-level import.
+                    outer = parents.get(current)
+                    while outer is not None:
+                        if isinstance(outer, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                            if name in scope_import_bindings.get(outer, {}):
+                                return scope_import_bindings[outer][name]
+                            if name in scope_bindings.get(outer, set()):
+                                return None
+                        outer = parents.get(outer)
+                    return None
                 if isinstance(current, ast.ClassDef):
                     # A class namespace is visible in its body, not in methods.
                     parent = parents.get(current)
