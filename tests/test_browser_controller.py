@@ -11,11 +11,12 @@ class FakeResponse:
 
 
 class FakeLocator:
-    def __init__(self, *, text="", links=None, link=None, controls=None):
+    def __init__(self, *, text="", links=None, link=None, controls=None, control=None):
         self.text = text
         self.links = links or []
         self.link = link
         self.controls = controls or []
+        self.control = control
 
     def inner_text(self, timeout=None):
         return self.text
@@ -31,6 +32,15 @@ class FakeLocator:
 
     def get_attribute(self, name):
         return self.link.get(name) if self.link else None
+
+    def nth(self, index):
+        return FakeLocator(control=self.controls[index])
+
+    def evaluate(self, _script):
+        return {**self.control, "visible": True}
+
+    def fill(self, value, timeout=None):
+        self.control["value"] = value
 
     def click(self, timeout=None):
         self.link["clicked"] = True
@@ -126,6 +136,46 @@ class BrowserControllerTests(unittest.TestCase):
         self.assertEqual(result["controls"][0]["label"], "Email")
         self.assertTrue(result["controls"][0]["required"])
         self.assertNotIn("value", result["controls"][0])
+
+    def test_owner_approved_fill_checks_page_and_control_identity(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        page.controls = [{
+            "tag": "input", "type": "email", "label": "Email",
+            "name": "email", "placeholder": "name@example.com",
+            "disabled": False,
+        }]
+        expected = {key: page.controls[0][key] for key in
+                    ("tag", "type", "label", "name", "placeholder")}
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
+            result = json.loads(self.controller._dispatch(FakeContext(page), "fill_text", {
+                "page_url": page.url, "control_index": 1,
+                "expected_control": expected, "value": "owner@example.com",
+            }))
+        self.assertEqual(result["status"], "text_filled")
+        self.assertEqual(page.controls[0]["value"], "owner@example.com")
+        self.assertNotIn("value", result)
+        self.assertNotIn("owner@example.com", json.dumps(result))
+
+    def test_owner_approved_fill_rejects_changed_page_or_control(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        page.controls = [{
+            "tag": "input", "type": "password", "label": "Password",
+            "name": "password", "placeholder": "", "disabled": False,
+        }]
+        expected = {key: page.controls[0][key] for key in
+                    ("tag", "type", "label", "name", "placeholder")}
+        with self.assertRaisesRegex(ValueError, "普通文本控件"):
+            self.controller._dispatch(FakeContext(page), "fill_text", {
+                "page_url": page.url, "control_index": 1,
+                "expected_control": expected, "value": "secret",
+            })
+        with self.assertRaisesRegex(ValueError, "网页已变化"):
+            self.controller._dispatch(FakeContext(page), "fill_text", {
+                "page_url": "https://other.example", "control_index": 1,
+                "expected_control": expected, "value": "secret",
+            })
 
     def test_inspect_controls_without_page_returns_no_page(self):
         result = json.loads(
