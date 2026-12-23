@@ -717,7 +717,7 @@ class TestDesktopTaskWorkspaceSnapshots(unittest.TestCase):
         self.assertIn("统一任务工作台", views["detail"])
         self.assertIn("统一任务工作台", views["timeline"])
         self.assertIn("统一任务工作台", views["evidence"])
-        self.assertIn("STEP 1", views["detail"])
+        self.assertIn("[1] pending", views["detail"])
         self.assertIn("STEP 1", views["evidence"])
 
 
