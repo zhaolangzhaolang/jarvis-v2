@@ -629,6 +629,25 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("无法静态确认目标", report)
 
 
+    def test_dynamic_import_aliases_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "import importlib as loader\n"
+                "from importlib import import_module as load\n"
+                "def first(name):\n"
+                "    return loader.import_module(name)\n"
+                "def second(name):\n"
+                "    return load(name)\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("loader.import_module(name)", report)
+            self.assertIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 2)
+
+
     def test_multi_target_reverse_import_evidence_preserves_each_target(self) -> None:
         selected = select_affected_files(
             ["pkg/api.py", "pkg/models.py"],

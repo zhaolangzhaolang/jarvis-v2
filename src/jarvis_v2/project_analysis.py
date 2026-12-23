@@ -190,17 +190,32 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             symbols.append(f"{relative}: " + ", ".join(names[:12]))
         if dependencies:
             external_imports[relative] = dependencies
+        importlib_aliases = {"importlib"}
+        import_module_aliases = {"import_module"}
+        for imported in ast.walk(tree):
+            if isinstance(imported, ast.Import):
+                for alias in imported.names:
+                    if alias.name == "importlib":
+                        importlib_aliases.add(alias.asname or "importlib")
+            elif isinstance(imported, ast.ImportFrom) and imported.module == "importlib":
+                for alias in imported.names:
+                    if alias.name == "import_module":
+                        import_module_aliases.add(alias.asname or alias.name)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             function = node.func
             dynamic_loader = (
-                isinstance(function, ast.Name) and function.id == "__import__"
+                isinstance(function, ast.Name)
+                and function.id == "__import__"
+            ) or (
+                isinstance(function, ast.Name)
+                and function.id in import_module_aliases
             ) or (
                 isinstance(function, ast.Attribute)
                 and function.attr == "import_module"
                 and isinstance(function.value, ast.Name)
-                and function.value.id == "importlib"
+                and function.value.id in importlib_aliases
             )
             if dynamic_loader:
                 try:
