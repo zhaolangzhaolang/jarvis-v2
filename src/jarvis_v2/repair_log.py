@@ -642,6 +642,12 @@ def read_repair_history(limit: int = 20) -> str:
 
 
 def read_repair_recovery(limit: int = 10) -> str:
+    """Read journal and active-session state under one consistent repair lock."""
+    with _repair_lock().acquire():
+        return _read_repair_recovery_snapshot(limit)
+
+
+def _read_repair_recovery_snapshot(limit: int = 10) -> str:
     """Rebuild repair sessions from the complete journal using bounded event memory."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError("恢复记录条数必须在 1 到 50 之间")
