@@ -388,10 +388,17 @@ def _iter_events():
             line_number += 1
             if len(raw_line) > _MAX_EVENT_BYTES:
                 raise ValueError(f"修复日志第 {line_number} 行超过大小限制；已停止读取。")
+            has_newline = raw_line.endswith(bytes([10]))
             try:
-                item = json.loads(raw_line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                if not raw_line.endswith(bytes([10])):
+                decoded = raw_line.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                if not has_newline and exc.reason == "unexpected end of data" and exc.end == len(raw_line):
+                    break
+                raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
+            try:
+                item = json.loads(decoded)
+            except json.JSONDecodeError as exc:
+                if not has_newline and exc.pos == len(decoded):
                     break
                 raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
             if not isinstance(item, dict):

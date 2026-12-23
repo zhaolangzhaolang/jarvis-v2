@@ -105,6 +105,13 @@ class RepairLogTests(unittest.TestCase):
             record_repair_batch_event("old-open-batch", "batch_completed", status="passed")
             self.assertEqual(read_repair_batch_recovery(workspace=root), [])
 
+    def test_event_reader_rejects_malformed_final_record_without_newline(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            journal = Path(temp) / "repair-records.jsonl"
+            journal.write_bytes(b'{"event":"valid"}' + bytes([10]) + b'{not-json')
+            with self.assertRaisesRegex(ValueError, "第 2 行损坏"):
+                _events()
+
     def test_inspection_event_records_digest_not_file_contents(self) -> None:
         secret_source = "SECRET_SOURCE_CONTENT"
         digest = "a" * 64
