@@ -275,17 +275,13 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             scope_parent_by_id[scope_id] = id(parent)
 
         # Assignments declared global/nonlocal mutate the redirected binding.
-        # Propagate those writes to the target scope so a nested assignment cannot
-        # leave an earlier dynamic-import alias looking valid.
-        for scope_id, scope in scopes_by_id.items():
+        # Resolve each nonlocal name independently: different names in one
+        # declaration may belong to different enclosing function scopes.
+        for scope_id in scopes_by_id:
             redirected_writes = shadowed_by_scope.get(scope_id, set())
-            if not redirected_writes:
-                continue
-            target_names = global_names_by_scope.get(scope_id, set())
-            target_scope_ids: set[int] = set()
-            if target_names:
-                target_scope_ids.add(id(tree))
-            for name in nonlocal_names_by_scope.get(scope_id, set()):
+            for name in global_names_by_scope.get(scope_id, set()) & redirected_writes:
+                shadowed_by_scope.setdefault(id(tree), set()).add(name)
+            for name in nonlocal_names_by_scope.get(scope_id, set()) & redirected_writes:
                 parent_id = scope_parent_by_id.get(scope_id)
                 while parent_id is not None and not isinstance(
                     scopes_by_id.get(parent_id),
@@ -293,11 +289,7 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
                 ):
                     parent_id = scope_parent_by_id.get(parent_id)
                 if parent_id is not None:
-                    target_scope_ids.add(parent_id)
-            for target_id in target_scope_ids:
-                shadowed_by_scope.setdefault(target_id, set()).update(
-                    redirected_writes & (target_names | nonlocal_names_by_scope.get(scope_id, set()))
-                )
+                    shadowed_by_scope.setdefault(parent_id, set()).add(name)
 
         def resolves_dynamic_binding(
             name: str, scope_id: int, dynamic_bindings: dict[int, set[str]]
