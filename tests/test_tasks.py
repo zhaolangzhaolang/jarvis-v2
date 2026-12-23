@@ -112,6 +112,40 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "重复记录"):
             self.store.record_approved_repair_result(task["id"], 1, record)
 
+    def test_non_successful_batch_outcomes_never_complete_task_steps(self):
+        outcomes = (
+            ("preflight_failed", "not_run"),
+            ("partial_write_failure", "not_run"),
+            ("write_failed", "not_run"),
+            ("verification_timeout", "timeout"),
+            ("verification_failed", "failed"),
+            ("verification_error", "error"),
+        )
+        for index, (status, verification_status) in enumerate(outcomes, start=1):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as home:
+                store = TaskStore(home)
+                task = store.create("批次结果必须等待主人确认", ["执行获批批次"])
+                store.update_step(task["id"], 1, "in_progress")
+                store.record_approved_repair_result(
+                    task["id"], 1,
+                    {
+                        "approval_id": f"approval-{index}",
+                        "path": "batch (0 files)",
+                        "verification_target": "all",
+                        "status": status,
+                        "verification_status": verification_status,
+                    },
+                    files=[],
+                )
+                step = TaskStore(home).get(task["id"])["steps"][0]
+                self.assertEqual(step["status"], "in_progress")
+                self.assertNotIn("completion_evidence", step)
+                self.assertNotIn("completion_confirmed_at", step)
+                confirmed = store.confirm_step(
+                    task["id"], 1, "主人已独立检查实际结果并确认本步骤完成"
+                )
+                self.assertEqual(confirmed["steps"][0]["status"], "completed")
+
     def test_task_persists_and_resumes_after_reopening(self):
         task = self.store.create("完成Windows版大脑", ["整理任务", "实现状态保存"])
         self.store.confirm_step(task["id"], 1, "测试核验后确认完成")
