@@ -240,14 +240,20 @@ def analyze_project() -> str:
         for scope in scopes:
             bound: set[str] = set()
             for child in ast.walk(scope):
-                if child is not scope and isinstance(
-                    child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-                ):
-                    continue
-                if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
-                    bound.add(child.id)
-                elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and child is not scope:
+                if child is not scope:
+                    ancestor = parents.get(child)
+                    nested_scope = False
+                    while ancestor is not None and ancestor is not scope:
+                        if isinstance(ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                            nested_scope = True
+                            break
+                        ancestor = parents.get(ancestor)
+                    if nested_scope:
+                        continue
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and child is not scope:
                     bound.add(child.name)
+                elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                    bound.add(child.id)
                 elif isinstance(child, (ast.Import, ast.ImportFrom)):
                     for imported in child.names:
                         bound.add(imported.asname or imported.name.split(".")[0])
