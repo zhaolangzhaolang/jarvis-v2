@@ -900,5 +900,32 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(stats["summary"]["ignored"], 1)
 
 
+    def test_repair_execution_links_issue_after_more_than_default_event_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            failed = {
+                "status": "failed", "target": "tests/test_old_session.py::test_case",
+                "failed_test_ids": ["test_old_session.test_case"],
+                "error_summary": "OldSessionAssertion",
+            }
+            record_repair_tool_event("run_tests", {}, "report: " + json.dumps(failed))
+            active = json.loads((Path(temp) / "active-repair.json").read_text(encoding="utf-8"))
+            from jarvis_v2.repair_log import _append
+            for index in range(2105):
+                _append({"event": "unrelated_audit_event", "sequence": index})
+            record_repair_execution(
+                "src/old_session.py", "a" * 64,
+                f"备份：backup/old_session.py\n新文件 SHA-256：{'b' * 64}",
+                failed["target"], {"status": "passed", "exit_code": 0},
+                "verified",
+            )
+            recovery = json.loads(read_repair_recovery())
+            latest = recovery["recent_repair_executions"][0]
+            self.assertEqual(latest["repair_session_id"], active["repair_session_id"])
+            self.assertEqual(latest["status"], "verified")
+            experience = json.loads(find_repair_experience("OldSessionAssertion"))[0]
+            self.assertEqual(experience["status"], "resolved")
+            self.assertEqual(experience["steps"][-1]["event"], "file_written")
+
+
 if __name__ == "__main__":
     unittest.main()
