@@ -280,16 +280,53 @@ def task_execution_timeline_snapshot(task: dict) -> str:
                 if attempt.get("summary"):
                     add(ended, 5,
                         f"STEP {index}  OUTPUT SUMMARY\n  {str(attempt['summary'])[:700]}")
+            assessment = attempt.get("tool_call_assessment")
+            if isinstance(assessment, dict) and ended:
+                add(ended, 5,
+                    f"STEP {index}  TOOL CALL ASSESSMENT  "
+                    f"CALLS {assessment.get('call_count', '?')} / "
+                    f"SUCCESS {assessment.get('successful_returns', '?')} / "
+                    f"FAILED {assessment.get('failed_calls', '?')}")
             for tool_event in attempt.get("tool_events", [])[:20]:
                 if not isinstance(tool_event, dict):
                     continue
+                evidence = tool_event.get("result_evidence")
                 label = (f"STEP {index}  TOOL {tool_event.get('tool_name', 'unknown')} / "
                          f"{tool_event.get('status', 'unknown')}")
+                if isinstance(evidence, dict):
+                    kind = evidence.get("kind")
+                    label += f" / EVIDENCE {kind or 'unknown'}"
+                    for key in ("result_status", "target", "path", "exit_code",
+                                "duration_seconds", "sha256", "before_sha256", "after_sha256"):
+                        value = evidence.get(key)
+                        if value is not None:
+                            label += f" / {key}={str(value)[:120]}"
                 if tool_event.get("error_type"):
                     label += f" / ERROR {tool_event['error_type']}"
                 # TaskStore deliberately stores no per-tool timestamp. Anchor this
                 # record to attempt closure without pretending it has an exact time.
                 add(ended, 6, label + "  (工具级时间未单独记录)")
+
+        attempts = step.get("execution_attempts", [])
+        latest_attempt = attempts[-1] if attempts and isinstance(attempts[-1], dict) else None
+        if latest_attempt and latest_attempt.get("ended_at"):
+            try:
+                from .execution_verifier import verify_execution_evidence
+                review = verify_execution_evidence(step)
+                add(latest_attempt.get("ended_at"), 7,
+                    f"STEP {index}  EVIDENCE REVIEW  {review.get('status', 'needs_review')} / "
+                    f"READY FOR OWNER REVIEW={bool(review.get('ready_for_owner_review'))} / "
+                    f"GOAL COMPLETED={bool(review.get('goal_completed', False))}")
+                for check in review.get("verified_checks", [])[:10]:
+                    add(latest_attempt.get("ended_at"), 8,
+                        f"STEP {index}  VERIFIED EVIDENCE  {check.get('type', 'unknown')} / "
+                        f"{str(check.get('message', ''))[:240]}")
+                for issue in review.get("issues", [])[:10]:
+                    add(latest_attempt.get("ended_at"), 9,
+                        f"STEP {index}  EVIDENCE ISSUE  {str(issue)[:300]}")
+            except (TypeError, ValueError):
+                add(latest_attempt.get("ended_at"), 7,
+                    f"STEP {index}  EVIDENCE REVIEW  needs_review / 数据格式异常")
 
     events.sort(key=lambda item: (item[0], item[1]))
     lines = [

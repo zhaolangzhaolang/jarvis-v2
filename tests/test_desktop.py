@@ -502,9 +502,17 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
                     "ended_at": "2026-12-22T10:03:00Z",
                     "input_summary": "只读检查目标文件",
                     "summary": "执行已报告，等待主人核验",
+                    "tool_call_assessment": {
+                        "call_count": 1, "successful_returns": 1,
+                        "failed_calls": 0, "later_success_after_failure": False,
+                    },
                     "tool_events": [{
                         "tool_name": "inspect_file", "status": "success",
                         "result_length": 42,
+                        "result_evidence": {
+                            "kind": "file_inspection", "path": "src/jarvis.py",
+                            "sha256": "b" * 64,
+                        },
                     }],
                 }],
             }],
@@ -519,6 +527,12 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
         self.assertIn("只读检查目标文件", rendered)
         self.assertIn("OUTPUT SUMMARY", rendered)
         self.assertIn("inspect_file", rendered)
+        self.assertIn("TOOL CALL ASSESSMENT", rendered)
+        self.assertIn("SUCCESS 1", rendered)
+        self.assertIn("EVIDENCE file_inspection", rendered)
+        self.assertIn("path=src/jarvis.py", rendered)
+        self.assertIn("EVIDENCE REVIEW", rendered)
+        self.assertIn("EVIDENCE ISSUE", rendered)
         self.assertIn("工具级时间未单独记录", rendered)
         self.assertNotIn("10:02:00", rendered)
         self.assertIn("READ-ONLY", rendered)
