@@ -235,13 +235,6 @@ class ToolRegistry:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
 
-        if name == "get_browser_task_context":
-            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
-            if not isinstance(task_id, str):
-                raise ValueError("get_browser_task_context 参数 task_id 必须是文本")
-            if isinstance(step_index, bool) or not isinstance(step_index, int):
-                raise ValueError("get_browser_task_context 参数 step_index 必须是整数")
-            return self.get_browser_task_context(task_id, step_index)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":
@@ -320,13 +313,6 @@ class ToolRegistry:
             if isinstance(limit, bool) or not isinstance(limit, int):
                 raise ValueError("list_tasks 参数 limit 必须是整数")
             return self.list_tasks(limit)
-        if name == "get_browser_task_context":
-            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
-            if not isinstance(task_id, str):
-                raise ValueError("get_browser_task_context 参数 task_id 必须是文本")
-            if isinstance(step_index, bool) or not isinstance(step_index, int):
-                raise ValueError("get_browser_task_context 参数 step_index 必须是整数")
-            return self.get_browser_task_context(task_id, step_index)
         if name == "preview_file_change":
             if not isinstance(argument, dict):
                 raise ValueError("preview_file_change 必须提供参数对象")
@@ -507,6 +493,13 @@ class ToolRegistry:
             if isinstance(limit, bool) or not isinstance(limit, int):
                 raise ValueError("list_tasks 参数 limit 必须是整数")
             return self.list_tasks(limit)
+        if name == "get_browser_task_context":
+            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
+            if not isinstance(task_id, str):
+                raise ValueError("get_browser_task_context 参数 task_id 必须是文本")
+            if isinstance(step_index, bool) or not isinstance(step_index, int):
+                raise ValueError("get_browser_task_context 参数 step_index 必须是整数")
+            return self.get_browser_task_context(task_id, step_index)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":
