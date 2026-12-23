@@ -558,35 +558,36 @@ def _count_fingerprint(path: Path, fingerprint: str) -> int:
 
 
 def _iter_events():
-    """Stream the complete journal with bounded per-record memory."""
-    path = _home() / _LOG_NAME
-    if not path.is_file():
-        return
-    with path.open("rb") as handle:
-        line_number = 0
-        while True:
-            raw_line = handle.readline(_MAX_EVENT_BYTES + 1)
-            if not raw_line:
-                break
-            line_number += 1
-            if len(raw_line) > _MAX_EVENT_BYTES:
-                raise ValueError(f"修复日志第 {line_number} 行超过大小限制；已停止读取。")
-            has_newline = raw_line.endswith(bytes([10]))
-            try:
-                decoded = raw_line.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                if not has_newline and exc.reason == "unexpected end of data" and exc.end == len(raw_line):
+    """Stream a consistent journal snapshot with bounded per-record memory."""
+    with _repair_lock().acquire():
+        path = _home() / _LOG_NAME
+        if not path.is_file():
+            return
+        with path.open("rb") as handle:
+            line_number = 0
+            while True:
+                raw_line = handle.readline(_MAX_EVENT_BYTES + 1)
+                if not raw_line:
                     break
-                raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
-            try:
-                item = json.loads(decoded)
-            except json.JSONDecodeError as exc:
-                if not has_newline and exc.pos == len(decoded):
-                    break
-                raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
-            if not isinstance(item, dict):
-                raise ValueError(f"修复日志第 {line_number} 行不是 JSON 对象；已停止读取。")
-            yield item
+                line_number += 1
+                if len(raw_line) > _MAX_EVENT_BYTES:
+                    raise ValueError(f"修复日志第 {line_number} 行超过大小限制；已停止读取。")
+                has_newline = raw_line.endswith(bytes([10]))
+                try:
+                    decoded = raw_line.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    if not has_newline and exc.reason == "unexpected end of data" and exc.end == len(raw_line):
+                        break
+                    raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
+                try:
+                    item = json.loads(decoded)
+                except json.JSONDecodeError as exc:
+                    if not has_newline and exc.pos == len(decoded):
+                        break
+                    raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
+                if not isinstance(item, dict):
+                    raise ValueError(f"修复日志第 {line_number} 行不是 JSON 对象；已停止读取。")
+                yield item
 
 
 def _events(limit: int = 2000) -> list[dict[str, Any]]:
