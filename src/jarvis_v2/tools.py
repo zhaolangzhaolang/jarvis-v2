@@ -186,6 +186,15 @@ class ToolRegistry:
             raise ValueError("当前浏览器页面不可用；请先打开网页并检查控件")
         return build_browser_action_plan(page_url, raw, actions)
 
+    def browser_fill_text_approved(
+        self, page_url: str, control_index: int,
+        expected_control: dict[str, str], value: str,
+    ) -> str:
+        """Local desktop approval path; deliberately not exposed as a model tool."""
+        return self.browser.fill_text_approved(
+            page_url, control_index, expected_control, value,
+        )
+
     def browser_click_link(self, text: str) -> str:
         return self.browser.click_link(text)
 
