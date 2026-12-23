@@ -637,6 +637,90 @@ def read_repair_recovery(limit: int = 10) -> str:
 
 
 
+def analyze_repair_recovery_changes(batch: dict[str, Any]) -> dict[str, Any]:
+    """Explain current file reconciliation evidence without changing files or review state."""
+    if not isinstance(batch, dict):
+        raise ValueError("恢复批次必须是对象")
+    findings = []
+    counts: dict[str, int] = {}
+    for item in batch.get("files", []):
+        if not isinstance(item, dict):
+            continue
+        status = item.get("reconciliation", "not_checked")
+        counts[status] = counts.get(status, 0) + 1
+        if status == "matches_proposed":
+            finding = "当前文件哈希与提案一致；只能说明该文件内容已匹配提案，不能证明整个批次成功。"
+            action = "只读检查该文件内容与相邻变更；等待所有文件核对及选定测试证据。"
+            severity = "info"
+        elif status in {"matches_expected", "matches_expected_absent"}:
+            finding = "当前文件仍匹配原始状态（或新文件仍不存在）；可能尚未写入，也可能已恢复原状。"
+            action = "核对写入阶段日志和备份记录；不要据此自动重试。"
+            severity = "info"
+        elif status == "conflict":
+            finding = "当前哈希既不匹配原始状态，也不匹配提案；存在未解释的外部变化。"
+            action = "优先由主人检查当前文件和相关版本控制差异，确定变化来源。"
+            severity = "high"
+        elif status == "missing":
+            finding = "原本应存在的文件当前缺失。"
+            action = "优先检查文件移动、删除记录和备份；确认前不要重建或覆盖。"
+            severity = "medium"
+        elif status == "unreadable_or_unsafe_path":
+            finding = "无法安全读取该路径，当前状态不能建立可信结论。"
+            action = "先检查路径组成、符号链接、权限和工作区边界，不要尝试写入。"
+            severity = "high"
+        else:
+            finding = "没有可识别的哈希核对结果。"
+            action = "重新运行只读恢复检查并确认日志中存在完整文件计划。"
+            severity = "medium"
+        findings.append({
+            "path": item.get("path", "unknown"),
+            "reconciliation": status,
+            "finding": finding,
+            "evidence": {
+                "current_sha256": item.get("current_sha256"),
+                "expected_sha256": item.get("expected_sha256"),
+                "proposed_sha256": item.get("proposed_sha256"),
+                "write_state": item.get("state"),
+            },
+            "suggested_action": action,
+            "priority": severity,
+        })
+    statuses = set(counts)
+    if not findings:
+        priority = "unknown"
+        summary = "没有文件级证据，无法判断批次写入进度。"
+        next_action = "先检查追加日志是否包含 file_planned 和 batch_started 事件。"
+    elif statuses & {"conflict", "unreadable_or_unsafe_path"}:
+        priority = "high"
+        summary = "存在冲突或不可安全读取的文件，必须先调查这些文件。"
+        next_action = "先处理高优先级文件；在原因明确前暂停后续写入。"
+    elif "missing" in statuses:
+        priority = "medium"
+        summary = "存在缺失文件，需要核对删除/移动及备份证据。"
+        next_action = "先核对缺失路径和备份，不自动创建文件。"
+    elif "matches_proposed" in statuses and statuses & {"matches_expected", "matches_expected_absent"}:
+        priority = "medium"
+        summary = "部分文件匹配提案、部分仍处于原始状态，符合批次中断或部分写入的迹象。"
+        next_action = "逐文件核对写入事件和备份；禁止自动重试或回滚。"
+    elif statuses == {"matches_proposed"}:
+        priority = "medium"
+        summary = "所有可见文件均匹配提案，但这不是批次成功或测试通过的证明。"
+        next_action = "检查 verification_started/completed 事件和测试结果；缺少有效测试证据时仍须验证。"
+    elif statuses <= {"matches_expected", "matches_expected_absent"}:
+        priority = "low"
+        summary = "所有文件均匹配原始状态，当前证据显示没有提案内容留在这些路径。"
+        next_action = "核对写入阶段日志及备份后，再由主人决定是否重新提案。"
+    else:
+        priority = "medium"
+        summary = "文件状态组合需要逐项核对，不能据此推断批次完成。"
+        next_action = "按文件查看日志和哈希证据，再决定后续操作。"
+    return {
+        "priority": priority, "summary": summary, "next_action": next_action,
+        "counts": counts, "files": findings, "read_only": True,
+        "write_authorized": False, "automatic_retry": False,
+    }
+
+
 def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
     """Render the machine-readable recovery snapshot as a human-readable, read-only report."""
     data = json.loads(recovery) if isinstance(recovery, str) else recovery
@@ -683,6 +767,19 @@ def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
             lines.append("  门禁：仍有文件未核对、处置不接受或快照已过期；不得视为批次核对完成。")
         else:
             lines.append("  门禁：所有文件均有当前有效的 accept_current；这不代表写入成功或任务完成。")
+        analysis = analyze_repair_recovery_changes(batch)
+        lines.extend([
+            f"  恢复分析优先级：{analysis['priority']}",
+            f"  恢复分析：{analysis['summary']}",
+            f"  调查建议：{analysis['next_action']}",
+            "  以下建议仅基于当前哈希和日志状态，不会修改文件或记录主人审批。",
+        ])
+        for finding in analysis["files"]:
+            lines.extend([
+                f"  调查项：{finding['path']} [{finding['priority']}]",
+                f"    判断：{finding['finding']}",
+                f"    建议：{finding['suggested_action']}",
+            ])
         files = batch.get("files", [])
         if not files:
             lines.append("  文件：没有文件级日志")

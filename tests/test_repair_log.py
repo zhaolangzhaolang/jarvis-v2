@@ -155,6 +155,60 @@ class RepairLogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "未找到"):
                 record_repair_batch_review("missing", "hold", "核对")
 
+    def test_recovery_analysis_classifies_files_and_prioritizes_conflicts_read_only(self) -> None:
+        from jarvis_v2.repair_log import analyze_repair_recovery_changes
+
+        batch = {"files": [
+            {"path": "written.py", "reconciliation": "matches_proposed",
+             "current_sha256": "p", "expected_sha256": "e", "proposed_sha256": "p",
+             "state": "written"},
+            {"path": "unchanged.py", "reconciliation": "matches_expected",
+             "current_sha256": "e", "expected_sha256": "e", "proposed_sha256": "p",
+             "state": "planned_not_started"},
+            {"path": "new.py", "reconciliation": "matches_expected_absent",
+             "current_sha256": None, "expected_sha256": "NEW_FILE", "proposed_sha256": "p",
+             "state": "planned_not_started"},
+            {"path": "conflict.py", "reconciliation": "conflict",
+             "current_sha256": "x", "expected_sha256": "e", "proposed_sha256": "p",
+             "state": "write_started_unconfirmed"},
+            {"path": "missing.py", "reconciliation": "missing",
+             "current_sha256": None, "expected_sha256": "e", "proposed_sha256": "p",
+             "state": "written"},
+            {"path": "unsafe.py", "reconciliation": "unreadable_or_unsafe_path",
+             "current_sha256": None, "expected_sha256": "e", "proposed_sha256": "p",
+             "state": "write_started_unconfirmed"},
+        ]}
+        before = json.dumps(batch, sort_keys=True)
+        result = analyze_repair_recovery_changes(batch)
+        self.assertEqual(result["priority"], "high")
+        self.assertEqual(result["counts"], {
+            "matches_proposed": 1, "matches_expected": 1,
+            "matches_expected_absent": 1, "conflict": 1, "missing": 1,
+            "unreadable_or_unsafe_path": 1,
+        })
+        findings = {item["path"]: item for item in result["files"]}
+        self.assertIn("不能证明整个批次成功", findings["written.py"]["finding"])
+        self.assertIn("可能尚未写入", findings["unchanged.py"]["finding"])
+        self.assertIn("外部变化", findings["conflict.py"]["finding"])
+        self.assertIn("缺失", findings["missing.py"]["finding"])
+        self.assertIn("无法安全读取", findings["unsafe.py"]["finding"])
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["write_authorized"])
+        self.assertFalse(result["automatic_retry"])
+        self.assertEqual(json.dumps(batch, sort_keys=True), before)
+
+    def test_recovery_analysis_does_not_infer_batch_success_from_all_proposed(self) -> None:
+        from jarvis_v2.repair_log import analyze_repair_recovery_changes
+
+        result = analyze_repair_recovery_changes({"files": [
+            {"path": "a.py", "reconciliation": "matches_proposed"},
+            {"path": "b.py", "reconciliation": "matches_proposed"},
+        ]})
+        self.assertEqual(result["priority"], "medium")
+        self.assertIn("不是批次成功", result["summary"])
+        self.assertIn("测试结果", result["next_action"])
+        self.assertFalse(result["write_authorized"])
+
     def test_recovery_formatter_shows_batch_file_hashes_and_read_only_boundary(self) -> None:
         from jarvis_v2.repair_log import format_repair_recovery
 
