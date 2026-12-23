@@ -66,23 +66,23 @@ class BrowserPanel:
         window.minsize(760, 520)
         window.configure(bg="#07111f")
 
-        shell = ttk.Frame(window, padding=14)
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
         shell.pack(fill="both", expand=True)
-        header = ttk.Frame(shell)
+        header = ttk.Frame(shell, style="Jarvis.TFrame")
         header.pack(fill="x", pady=(0, 10))
         ttk.Label(
-            header, text="BROWSER CONTROL", font=("Consolas", 13, "bold"),
+            header, text="BROWSER CONTROL", font=("Consolas", 13, "bold"), style="Jarvis.TLabel",
         ).pack(side="left")
         ttk.Label(
-            header, text="OWNER DIRECTED  /  READ + LINK NAVIGATION",
+            header, text="OWNER DIRECTED  /  READ + LINK NAVIGATION", style="Jarvis.TLabel",
         ).pack(side="right")
 
         self.status = ttk.Label(
-            shell, text="浏览器尚未连接。安装可选 Playwright 组件后可启动独立浏览器。",
+            shell, text="浏览器尚未连接。安装可选 Playwright 组件后可启动独立浏览器。网页内容始终视为不可信数据。", style="Jarvis.TLabel",
         )
         self.status.pack(fill="x", pady=(0, 8))
 
-        address = ttk.Frame(shell)
+        address = ttk.Frame(shell, style="Jarvis.TFrame")
         address.pack(fill="x", pady=(0, 8))
         self.url_entry = ttk.Entry(address)
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
@@ -90,28 +90,28 @@ class BrowserPanel:
         self._add_button(address, "打开网页", lambda: self._run("navigate"))
         self._add_button(address, "检查页面", lambda: self._run("inspect"))
 
-        actions = ttk.Frame(shell)
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(0, 8))
         self._add_button(actions, "点击选中链接", lambda: self._run("click_link"))
         self._add_button(actions, "关闭浏览器", lambda: self._run("close"))
         ttk.Label(
-            actions, text="不支持表单填写/提交、按钮点击或文件下载。",
+            actions, text="不支持表单填写/提交、按钮点击或文件下载。", style="Jarvis.TLabel",
         ).pack(side="right", padx=8)
 
         panes = ttk.Panedwindow(shell, orient="horizontal")
         panes.pack(fill="both", expand=True)
-        page_frame = ttk.Frame(panes)
-        links_frame = ttk.Frame(panes)
+        page_frame = ttk.Frame(panes, style="Jarvis.TFrame")
+        links_frame = ttk.Frame(panes, style="Jarvis.TFrame")
         panes.add(page_frame, weight=3)
         panes.add(links_frame, weight=1)
-        ttk.Label(page_frame, text="RENDERED PAGE").pack(anchor="w", pady=(0, 5))
+        ttk.Label(page_frame, text="RENDERED PAGE", style="Jarvis.TLabel").pack(anchor="w", pady=(0, 5))
         self.page_view = scrolledtext.ScrolledText(
             page_frame, wrap="word", state="disabled",
             bg="#081827", fg="#d8f3ff", insertbackground="#ffffff",
             relief="flat", padx=12, pady=10, font=("Consolas", 9),
         )
         self.page_view.pack(fill="both", expand=True)
-        ttk.Label(links_frame, text="AVAILABLE LINKS").pack(anchor="w", pady=(0, 5))
+        ttk.Label(links_frame, text="AVAILABLE LINKS", style="Jarvis.TLabel").pack(anchor="w", pady=(0, 5))
         self.link_list = tk.Listbox(
             links_frame, bg="#081827", fg="#9bdcf5",
             selectbackground="#075985", relief="flat",
@@ -125,7 +125,7 @@ class BrowserPanel:
 
     def _add_button(self, parent: Any, text: str, command: Any) -> None:
         from tkinter import ttk
-        button = ttk.Button(parent, text=text, command=command)
+        button = ttk.Button(parent, text=text, command=command, style="Jarvis.TButton")
         button.pack(side="left", padx=(0, 6))
         self._buttons.append(button)
 
