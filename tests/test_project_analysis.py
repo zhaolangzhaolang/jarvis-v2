@@ -648,6 +648,31 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertEqual(report.count("无法静态确认目标"), 2)
 
 
+    def test_dynamic_import_aliases_ignore_local_shadowing_and_reassignment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "import importlib as loader\\n"
+                "from importlib import import_module as load\\n"
+                "def valid(name):\\n"
+                "    return loader.import_module(name)\\n"
+                "def parameter_shadow(load, name):\\n"
+                "    return load(name)\\n"
+                "def reassigned(name):\\n"
+                "    load = lambda value: value\\n"
+                "    return load(name)\\n"
+                "def module_shadow(name):\\n"
+                "    loader = object()\\n"
+                "    return loader.import_module(name)\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("loader.import_module(name)", report)
+            self.assertNotIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
+
+
     def test_multi_target_reverse_import_evidence_preserves_each_target(self) -> None:
         selected = select_affected_files(
             ["pkg/api.py", "pkg/models.py"],

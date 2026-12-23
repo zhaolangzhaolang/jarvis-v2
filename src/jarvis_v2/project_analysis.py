@@ -190,32 +190,74 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             symbols.append(f"{relative}: " + ", ".join(names[:12]))
         if dependencies:
             external_imports[relative] = dependencies
-        importlib_aliases = {"importlib"}
-        import_module_aliases = {"import_module"}
-        for imported in ast.walk(tree):
-            if isinstance(imported, ast.Import):
-                for alias in imported.names:
-                    if alias.name == "importlib":
-                        importlib_aliases.add(alias.asname or "importlib")
-            elif isinstance(imported, ast.ImportFrom) and imported.module == "importlib":
-                for alias in imported.names:
-                    if alias.name == "import_module":
-                        import_module_aliases.add(alias.asname or alias.name)
+        parent_by_id = {
+            id(child): parent
+            for parent in ast.walk(tree)
+            for child in ast.iter_child_nodes(parent)
+        }
+
+        def lexical_scope(node: ast.AST) -> ast.AST:
+            current = node
+            while id(current) in parent_by_id:
+                current = parent_by_id[id(current)]
+                if isinstance(
+                    current,
+                    (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda),
+                ):
+                    return current
+            return tree
+
+        nodes_by_scope: dict[int, list[ast.AST]] = {}
+        scopes_by_id: dict[int, ast.AST] = {}
+        for candidate in ast.walk(tree):
+            scope = lexical_scope(candidate)
+            scopes_by_id[id(scope)] = scope
+            nodes_by_scope.setdefault(id(scope), []).append(candidate)
+
+        imports_by_scope: dict[int, set[str]] = {}
+        shadowed_by_scope: dict[int, set[str]] = {}
+        for scope_id, scoped_nodes in nodes_by_scope.items():
+            imported_names: set[str] = set()
+            shadowed_names: set[str] = set()
+            for scoped in scoped_nodes:
+                if isinstance(scoped, ast.Import):
+                    imported_names.update(alias.asname or alias.name.split(".")[0] for alias in scoped.names)
+                elif isinstance(scoped, ast.ImportFrom):
+                    imported_names.update(alias.asname or alias.name for alias in scoped.names)
+                elif isinstance(scoped, ast.Name) and isinstance(scoped.ctx, (ast.Store, ast.Del)):
+                    shadowed_names.add(scoped.id)
+                elif isinstance(scoped, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    if scoped is not scopes_by_id[scope_id]:
+                        shadowed_names.add(scoped.name)
+                elif isinstance(scoped, ast.arg):
+                    shadowed_names.add(scoped.arg)
+                elif isinstance(scoped, ast.ExceptHandler) and scoped.name:
+                    shadowed_names.add(scoped.name)
+            imports_by_scope[scope_id] = imported_names
+            shadowed_by_scope[scope_id] = shadowed_names - imported_names
+
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
+            scope_id = id(lexical_scope(node))
+            imported_names = imports_by_scope.get(scope_id, set())
+            shadowed_names = shadowed_by_scope.get(scope_id, set())
             function = node.func
             dynamic_loader = (
                 isinstance(function, ast.Name)
                 and function.id == "__import__"
+                and function.id not in shadowed_names
             ) or (
                 isinstance(function, ast.Name)
-                and function.id in import_module_aliases
+                and function.id in imported_names
+                and function.id not in shadowed_names
+                and function.id != "__import__"
             ) or (
                 isinstance(function, ast.Attribute)
                 and function.attr == "import_module"
                 and isinstance(function.value, ast.Name)
-                and function.value.id in importlib_aliases
+                and function.value.id in imported_names
+                and function.value.id not in shadowed_names
             )
             if dynamic_loader:
                 try:
