@@ -221,19 +221,19 @@ class ProjectAnalysisTests(unittest.TestCase):
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "base.py").write_text(
-                "def build():\\n    return 1\\ndef create():\\n    return 2\\n",
+                "def build():\n    return 1\ndef create():\n    return 2\n",
                 encoding="utf-8",
             )
             (package / "consumer.py").write_text(
-                "if True:\\n"
-                "    from .base import build\\n"
-                "try:\\n"
-                "    from .base import create\\n"
-                "except ImportError:\\n"
-                "    create = None\\n"
-                "def use():\\n"
-                "    build()\\n"
-                "    create()\\n",
+                "if True:\n"
+                "    from .base import build\n"
+                "try:\n"
+                "    from .base import create\n"
+                "except ImportError:\n"
+                "    create = None\n"
+                "def use():\n"
+                "    build()\n"
+                "    create()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
