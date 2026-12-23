@@ -697,5 +697,24 @@ class ProjectAnalysisTests(unittest.TestCase):
         )
 
 
+    def test_dynamic_import_global_declaration_skips_enclosing_function_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "from importlib import import_module as load\n"
+                "def outer():\n"
+                "    load = lambda name: name\n"
+                "    def inner(name):\n"
+                "        global load\n"
+                "        return load(name)\n"
+                "    return inner('target')\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

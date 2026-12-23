@@ -218,11 +218,15 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         dynamic_imports_by_scope: dict[int, set[str]] = {}
         dynamic_modules_by_scope: dict[int, set[str]] = {}
         shadowed_by_scope: dict[int, set[str]] = {}
+        global_names_by_scope: dict[int, set[str]] = {}
+        nonlocal_names_by_scope: dict[int, set[str]] = {}
         for scope_id, scoped_nodes in nodes_by_scope.items():
             imported_names: set[str] = set()
             dynamic_import_names: set[str] = set()
             dynamic_module_names: set[str] = set()
             shadowed_names: set[str] = set()
+            global_names: set[str] = set()
+            nonlocal_names: set[str] = set()
             for scoped in scoped_nodes:
                 if isinstance(scoped, ast.Import):
                     for alias in scoped.names:
@@ -247,10 +251,16 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
                     shadowed_names.add(scoped.arg)
                 elif isinstance(scoped, ast.ExceptHandler) and scoped.name:
                     shadowed_names.add(scoped.name)
+                elif isinstance(scoped, ast.Global):
+                    global_names.update(scoped.names)
+                elif isinstance(scoped, ast.Nonlocal):
+                    nonlocal_names.update(scoped.names)
             imports_by_scope[scope_id] = imported_names
             dynamic_imports_by_scope[scope_id] = dynamic_import_names
             dynamic_modules_by_scope[scope_id] = dynamic_module_names
             shadowed_by_scope[scope_id] = shadowed_names
+            global_names_by_scope[scope_id] = global_names
+            nonlocal_names_by_scope[scope_id] = nonlocal_names
 
         scope_parent_by_id: dict[int, int | None] = {}
         for scope_id, scope in scopes_by_id.items():
@@ -269,6 +279,18 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         ) -> bool:
             current: int | None = scope_id
             while current is not None:
+                if name in global_names_by_scope.get(current, set()) and current != id(tree):
+                    current = id(tree)
+                    continue
+                if name in nonlocal_names_by_scope.get(current, set()):
+                    parent_id = scope_parent_by_id.get(current)
+                    while parent_id is not None and not isinstance(
+                        scopes_by_id.get(parent_id),
+                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                    ):
+                        parent_id = scope_parent_by_id.get(parent_id)
+                    current = parent_id
+                    continue
                 if name in shadowed_by_scope.get(current, set()):
                     return False
                 if name in dynamic_bindings.get(current, set()):
