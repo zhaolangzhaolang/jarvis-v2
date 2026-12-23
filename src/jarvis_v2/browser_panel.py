@@ -311,8 +311,14 @@ class BrowserPanel:
                     if fill_result.get("status") == "text_filled":
                         # Re-read page structure after the approved action. These
                         # follow-up reads never inspect live input values.
-                        page_result = decode_browser_result(self.tools.browser_inspect())
-                        controls_result = decode_browser_result(self.tools.browser_inspect_controls())
+                        try:
+                            page_result = decode_browser_result(self.tools.browser_inspect())
+                        except Exception as exc:
+                            page_result = {"status": "inspection_error", "error": type(exc).__name__}
+                        try:
+                            controls_result = decode_browser_result(self.tools.browser_inspect_controls())
+                        except Exception as exc:
+                            controls_result = {"status": "inspection_error", "error": type(exc).__name__}
                         result = json.dumps({
                             "status": "text_filled_review",
                             "fill": fill_result,
