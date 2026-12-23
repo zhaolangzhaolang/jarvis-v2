@@ -8,6 +8,17 @@ import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from functools import wraps
+
+from .storage_lock import InterProcessFileLock
+
+
+def _serialized_mutation(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._mutation_lock.acquire():
+            return method(self, *args, **kwargs)
+    return wrapped
 
 STATUSES = {"planned", "available", "degraded", "retired"}
 
@@ -19,6 +30,7 @@ class CapabilityRegistry:
         configured = home if home is not None else os.getenv("JARVIS_HOME")
         root = Path(configured or Path.home() / ".jarvis-v2").expanduser()
         self.path = root / "capabilities.json"
+        self._mutation_lock = InterProcessFileLock(root / "capabilities.json.lock")
 
     @staticmethod
     def _now() -> str:
@@ -70,6 +82,7 @@ class CapabilityRegistry:
             raise ValueError("没有找到该能力")
         return item
 
+    @_serialized_mutation
     def register(
         self, capability_id: str, name: str, version: str, acceptance_checks: list[str],
         *, proposal_id: str = "", dependencies: list[str] | None = None,
@@ -121,6 +134,7 @@ class CapabilityRegistry:
         self._write(items)
         return item
 
+    @_serialized_mutation
     def link_proposal(self, capability_id: str, name: str, proposal_id: str) -> dict:
         """Link a growth proposal without inventing acceptance checks or changing approval."""
         key = self._validate_id(capability_id)
@@ -156,6 +170,7 @@ class CapabilityRegistry:
         self._write(items)
         return item
 
+    @_serialized_mutation
     def link_development_task(self, capability_id: str, task_id: str) -> dict:
         """Associate a persisted development task without changing capability approval."""
         key = self._validate_id(capability_id)
@@ -177,6 +192,7 @@ class CapabilityRegistry:
         self._write(items)
         return item
 
+    @_serialized_mutation
     def record_verification(
         self, capability_id: str, version: str, *, target: str, status: str,
         exit_code: int | None, duration_seconds: float, summary: str = "",
@@ -242,6 +258,7 @@ class CapabilityRegistry:
         self._write(items)
         return stored
 
+    @_serialized_mutation
     def approve(self, capability_id: str, version: str) -> dict:
         key = self._validate_id(capability_id)
         items = self._read()
