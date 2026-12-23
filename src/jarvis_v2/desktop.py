@@ -11,16 +11,125 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .app import ask_jarvis
+from .app import (
+    ask_jarvis, build_task_step_prompt, format_knowledge_advisory,
+    format_tool_call_assessment, prepare_task_step,
+)
+from .agent import AgentOrchestrator
 from .brain import Brain
+from .capability_planner import CapabilityPlanner
+from .capability_growth import CapabilityGrowthEngine
 from .capability_registry import CapabilityRegistry
+from .dynamic_planner import DynamicExecutionPlanner
 from .evolution import Evolution
+from .experience_store import ExperienceStore
+from .knowledge_reasoner import KnowledgeReasoner
 from .memory import Memory
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .tools import ToolRegistry
-from .repair_execution import list_pending_repair_approvals, reject_pending_repair_approval
-from .repair_log import read_repair_history
+from .execution_verifier import verify_execution_evidence
+from .repair_execution import (
+    attach_repair_task_context, list_pending_repair_approvals,
+    reject_pending_repair_approval,
+)
+from .repair_log import find_repair_patterns, read_repair_history
+import json
+
+
+
+def execute_desktop_task_step(
+    brain: Any, memory: Any, tools: Any, capabilities: Any,
+    evolution: Any, task_id: str,
+) -> str:
+    """Execute at most one explicitly selected task step using the CLI agent path."""
+    prepared = prepare_task_step(tools.task_store, task_id)
+    status = prepared.get("status")
+    step = prepared.get("step")
+    if status == "completed":
+        return f"任务 {task_id} 已全部完成。"
+    if status == "blocked":
+        return (
+            f"任务当前被阻塞，不能越过第 {step.get('index')} 步："
+            f"{step.get('description', '')}"
+        )
+    if status == "needs_review":
+        return (
+            "上次执行尚未得到主人核验，已停止自动重试，避免重复产生副作用。"
+            "请先检查任务详情和外部状态；确认允许重试后再显式重置步骤。"
+        )
+    if status != "ready" or not isinstance(step, dict):
+        return f"任务当前不能执行：{status or 'unknown'}。"
+
+    experience_store = ExperienceStore()
+    knowledge_reasoner = KnowledgeReasoner(
+        memory, experience_store, pattern_search=find_repair_patterns,
+    )
+    agent = AgentOrchestrator(
+        tools.task_store,
+        planner=CapabilityPlanner(tools),
+        dynamic_planner=DynamicExecutionPlanner(),
+        growth_engine=CapabilityGrowthEngine(
+            evolution, capability_registry=capabilities,
+        ),
+        experience_store=experience_store,
+        knowledge_reasoner=knowledge_reasoner,
+    )
+    owner_review_artifacts: list[dict] = []
+    outcome = agent.run_one_step(
+        task_id,
+        prepare_step=prepare_task_step,
+        build_prompt=lambda current_task, current_step: build_task_step_prompt(
+            current_task, current_step, memory,
+        ),
+        execute=lambda prompt, events, plan: ask_jarvis(
+            brain, memory, tools, prompt, raise_model_errors=True,
+            tool_events=events,
+            tool_names=CapabilityPlanner.selected_tool_names(plan) if plan else None,
+            owner_review_artifacts=owner_review_artifacts,
+            repair_task_context={"task_id": task_id, "step_index": step["index"]},
+        ),
+        verify_evidence=verify_execution_evidence,
+    )
+    if outcome.get("status") != "completed":
+        return f"本步骤未启动：{outcome.get('status', 'unknown')}。请先检查任务状态。"
+
+    attempt = outcome["attempt"]
+    verification = outcome["verification"]
+    review = outcome["execution_review"]
+    lines = [
+        str(outcome.get("result") or "JARVIS 未返回文本结果。"),
+        format_tool_call_assessment(attempt),
+        f"执行证据核验：{verification.get('status', 'unknown')}。",
+    ]
+    lines.extend(f"核验提示：{issue}" for issue in verification.get("issues", []))
+    lines.extend([
+        f"动态决策：{review.get('decision', 'unknown')}。",
+        f"建议下一动作：{review.get('recommended_action', 'unknown')}。",
+        f"判断依据：{review.get('reason', '')}",
+    ])
+    lines.extend(format_knowledge_advisory(review.get("knowledge_advisory")))
+    if outcome.get("growth_proposal"):
+        proposal = outcome["growth_proposal"]
+        lines.append(
+            f"已生成能力成长提案：{proposal.get('path', 'unknown')}；"
+            "提案仅供主人审阅，不会自动安装能力或连接外部服务。"
+        )
+    if outcome.get("experience_id"):
+        lines.append(
+            f"已保存执行经验 {outcome['experience_id']}（unverified，"
+            "需主人确认任务步骤后才可升级）。"
+        )
+    for artifact in owner_review_artifacts:
+        lines.extend([
+            "待主人审阅的代码变更预览（尚未写入）：",
+            json.dumps(artifact, ensure_ascii=False, indent=2)[:16000],
+        ])
+    lines.append(
+        "本次仅执行一个步骤；步骤仍需主人检查真实结果并明确确认，"
+        "不会自动进入下一步或宣告任务完成。"
+    )
+    return "\n\n".join(lines)[:30000]
 
 
 def startup_message(brain: Any, memory: Any) -> str:
@@ -2277,6 +2386,14 @@ class JarvisDesktop:
         ttk.Button(actions, text="全局推荐", command=open_recommendations).pack(side="left")
         ttk.Button(actions, text="打开所选任务详情", style="Jarvis.TButton",
                    command=show_selected).pack(side="left", padx=8)
+        def execute_selected_task() -> None:
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            self._execute_task(task["id"])
+        ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
+                   command=execute_selected_task).pack(side="left", padx=8)
         def open_timeline() -> None:
             task = selected_task()
             if task is None:
@@ -2307,6 +2424,45 @@ class JarvisDesktop:
                    command=self._open_plan_review).pack(side="left")
         ttk.Button(actions, text="刷新", command=refresh).pack(side="right")
         refresh()
+
+    def _execute_task(self, task_id: str) -> None:
+        """Run one owner-selected task step off the Tk event loop."""
+        from tkinter import messagebox
+
+        if self._busy:
+            messagebox.showinfo("JARVIS", "当前请求尚未完成，请稍后再执行任务。")
+            return
+        if not getattr(self.brain, "is_configured", False):
+            messagebox.showwarning(
+                "JARVIS", "当前尚未配置真实模型；为避免把本地演示回复误当作任务执行，已停止。",
+            )
+            return
+        if not messagebox.askyesno(
+            "确认执行任务",
+            "JARVIS 将只执行所选任务的一个可执行步骤，并可能调用当前已开放的本地工具。"
+            "代码修改仍须主人在本地终端单独审批；步骤不会自动确认为完成。是否继续？",
+        ):
+            return
+        self._busy = True
+        self.send_button.configure(state="disabled")
+        self.status.configure(text=f"JARVIS 正在执行任务 {task_id} 的一个步骤…")
+        self._hud_state = "EXECUTING"
+        self.mode_value.configure(text=self._hud_state)
+        self._draw_hud()
+
+        def work() -> None:
+            try:
+                result = execute_desktop_task_step(
+                    self.brain, self.memory, self.tools,
+                    self.capabilities, self.evolution, task_id,
+                )
+                self._queue.put(("task_work", result))
+            except Exception as exc:
+                self._queue.put(("error", f"任务执行失败：{type(exc).__name__}: {exc}"))
+
+        threading.Thread(
+            target=work, name="jarvis-task-execution", daemon=True,
+        ).start()
 
     def _show_latest_task_detail(self) -> None:
         try:
@@ -2731,7 +2887,7 @@ class JarvisDesktop:
         try:
             while True:
                 kind, value = self._queue.get_nowait()
-                self._append("jarvis" if kind in {"answer", "task_plan"} else "system", value)
+                self._append("jarvis" if kind in {"answer", "task_plan", "task_work"} else "system", value)
                 if kind in {"task_plan", "error"} and self._plan_window is not None:
                     try:
                         self._plan_window.destroy()
