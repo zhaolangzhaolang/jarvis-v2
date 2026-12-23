@@ -222,11 +222,13 @@ def record_repair_execution(
             if isinstance(item, dict)
         ],
     }
-    for prior in reversed(_events()):
+    prior_issue = None
+    for prior in _iter_events():
         if prior.get("event") in {"issue_observed", "issue_resolved"} and prior.get("target") == test_target:
-            event["repair_session_id"] = prior.get("repair_session_id")
-            event["issue_fingerprint"] = prior.get("issue_fingerprint")
-            break
+            prior_issue = prior
+    if prior_issue is not None:
+        event["repair_session_id"] = prior_issue.get("repair_session_id")
+        event["issue_fingerprint"] = prior_issue.get("issue_fingerprint")
     return _append(event)
 
 
