@@ -868,10 +868,10 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
 class TestDesktopStructuredTimelineEvents(unittest.TestCase):
     def test_events_expose_types_steps_timestamps_and_evidence_refs(self):
         snapshot = (
-            "JARVIS / EXECUTION TIMELINE\\n"
-            "2026-12-23T08:00:00Z  |  STEP 2  STATUS  pending -> in_progress\\n"
-            "2026-12-23T08:01:00Z  |  STEP 2  ATTEMPT STARTED  attempt-2\\n"
-            "2026-12-23T08:02:00Z  |  STEP 2  TOOL run_tests / success / EVIDENCE test_report\\n"
+            "JARVIS / EXECUTION TIMELINE\n"
+            "2026-12-23T08:00:00Z  |  STEP 2  STATUS  pending -> in_progress\n"
+            "2026-12-23T08:01:00Z  |  STEP 2  ATTEMPT STARTED  attempt-2\n"
+            "2026-12-23T08:02:00Z  |  STEP 2  TOOL run_tests / success / EVIDENCE test_report\n"
             "2026-12-23T08:03:00Z  |  STEP 2  OWNER DECISION: COMPLETION CONFIRMED"
         )
         events = desktop.task_execution_timeline_events(snapshot)
