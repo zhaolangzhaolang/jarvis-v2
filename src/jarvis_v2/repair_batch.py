@@ -23,10 +23,13 @@ _MAX_FILES = 20
 
 def _preview(change: dict[str, str]) -> dict[str, Any]:
     if change["expected_sha256"] == "NEW_FILE":
-        return json.loads(preview_workspace_file_creation(change["path"], change["content"]))
-    return json.loads(preview_workspace_file_change(
-        change["path"], change["content"], change["expected_sha256"]
-    ))
+        preview = json.loads(preview_workspace_file_creation(change["path"], change["content"]))
+    else:
+        preview = json.loads(preview_workspace_file_change(
+            change["path"], change["content"], change["expected_sha256"]
+        ))
+        preview["operation"] = "replace"
+    return preview
 
 
 def prepare_repair_batch(changes: list[dict[str, str]], test_target: str = "all") -> str:
@@ -109,7 +112,12 @@ def execute_approved_repair_batch(approval_id: str) -> str:
     expected = pending["previews"]
     fresh: list[dict[str, Any]] = []
     for change, original in zip(changes, expected):
-        preview = _preview(change)
+        try:
+            preview = _preview(change)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                f"批次授权失效：{change['path']} 无法通过预检；没有执行任何写入：{exc}"
+            ) from exc
         digest = hashlib.sha256(preview["diff"].encode("utf-8")).hexdigest()
         if (not preview.get("changed")
                 or preview.get("proposed_sha256") != original["proposed_sha256"]
