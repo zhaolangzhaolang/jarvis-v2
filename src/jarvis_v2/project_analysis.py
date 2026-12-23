@@ -121,6 +121,7 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
 
     python_files: list[Path] = []
     other_files: list[str] = []
+    issues: list[str] = []
     for current, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in IGNORED and not d.startswith(".")]
         for filename in files:
@@ -151,7 +152,6 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
     aliases_by_path: dict[str, list[str]] = {}
     paths_by_alias: dict[str, set[str]] = {}
     symbols: list[str] = []
-    issues: list[str] = []
     todo: list[str] = []
     external_imports: dict[str, set[str]] = {}
 
