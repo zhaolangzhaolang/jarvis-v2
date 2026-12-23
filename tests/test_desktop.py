@@ -708,6 +708,19 @@ class TestDesktopTaskPlanSummary(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+class TestDesktopTaskWorkspaceSnapshots(unittest.TestCase):
+    def test_workspace_views_share_the_selected_task_snapshot(self):
+        task = {"id": "workspace-1", "goal": "统一任务工作台", "status": "in_progress",
+                "steps": [{"index": 1, "description": "核对工作区", "status": "pending"}]}
+        views = desktop.task_workspace_snapshots(task)
+        self.assertEqual(set(views), {"detail", "timeline", "evidence"})
+        self.assertIn("统一任务工作台", views["detail"])
+        self.assertIn("统一任务工作台", views["timeline"])
+        self.assertIn("统一任务工作台", views["evidence"])
+        self.assertIn("STEP 1", views["detail"])
+        self.assertIn("STEP 1", views["evidence"])
+
+
 class TestDesktopTaskEvidenceReview(unittest.TestCase):
     def test_evidence_review_uses_persisted_required_evidence_and_owner_history(self):
         task = {"id": "evidence-1", "goal": "检查证据", "status": "in_progress", "steps": [{

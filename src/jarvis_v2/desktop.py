@@ -156,6 +156,15 @@ def task_detail_snapshot(task: dict) -> str:
 
 
 
+def task_workspace_snapshots(task: dict) -> dict[str, str]:
+    """Build all task workspace views from one consistent persisted task snapshot."""
+    return {
+        "detail": task_detail_snapshot(task),
+        "timeline": task_execution_timeline_snapshot(task),
+        "evidence": task_evidence_review_snapshot(task),
+    }
+
+
 def task_evidence_review_snapshot(task: dict) -> str:
     """Show persisted evidence and owner-review state without mutations."""
     from .execution_verifier import verify_execution_evidence
@@ -1343,13 +1352,21 @@ class JarvisDesktop:
         }
         state: dict[str, Any] = {"tasks": [], "visible_tasks": []}
 
-        def show_content(content: str, view: str = "detail") -> None:
-            tab, widget = workspace_text.get(view, workspace_text["detail"])
-            workspace.select(tab)
+        def set_workspace_text(widget: Any, content: str) -> None:
             widget.configure(state="normal")
             widget.delete("1.0", "end")
             widget.insert("1.0", content)
             widget.configure(state="disabled")
+
+        def show_content(content: str, view: str = "detail") -> None:
+            tab, widget = workspace_text.get(view, workspace_text["detail"])
+            set_workspace_text(widget, content)
+            workspace.select(tab)
+
+        def render_task_workspace(task: dict) -> None:
+            snapshots = task_workspace_snapshots(task)
+            for key, content in snapshots.items():
+                set_workspace_text(workspace_text[key][1], content)
 
         def selected_task() -> dict | None:
             selection = listing.curselection()
@@ -1383,7 +1400,8 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
-                show_content(task_detail_snapshot(current))
+                render_task_workspace(current)
+                workspace.select(detail_tab)
             except Exception as exc:
                 show_content(f"任务详情暂不可读：{type(exc).__name__}")
 
@@ -1458,7 +1476,7 @@ class JarvisDesktop:
                 if not selected:
                     return
                 task_id = recommendations[selected[0]]["task_id"]
-                for index, task in enumerate(state["tasks"]):
+                for index, task in enumerate(state["visible_tasks"]):
                     if task.get("id") == task_id:
                         listing.selection_clear(0, "end")
                         listing.selection_set(index)
