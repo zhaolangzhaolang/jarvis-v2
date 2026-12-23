@@ -252,6 +252,40 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             dynamic_modules_by_scope[scope_id] = dynamic_module_names
             shadowed_by_scope[scope_id] = shadowed_names - imported_names
 
+        scope_parent_by_id: dict[int, int | None] = {}
+        for scope_id, scope in scopes_by_id.items():
+            if scope is tree:
+                scope_parent_by_id[scope_id] = None
+                continue
+            parent = lexical_scope(parent_by_id[id(scope)])
+            if isinstance(parent, ast.ClassDef) and isinstance(
+                scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+            ):
+                parent = lexical_scope(parent_by_id[id(parent)])
+            scope_parent_by_id[scope_id] = id(parent)
+
+        def resolves_dynamic_binding(
+            name: str, scope_id: int, dynamic_bindings: dict[int, set[str]]
+        ) -> bool:
+            current: int | None = scope_id
+            while current is not None:
+                if name in shadowed_by_scope.get(current, set()):
+                    return False
+                if name in dynamic_bindings.get(current, set()):
+                    return True
+                if name in imports_by_scope.get(current, set()):
+                    return False
+                current = scope_parent_by_id.get(current)
+            return False
+
+        def is_unshadowed_builtin(name: str, scope_id: int) -> bool:
+            current: int | None = scope_id
+            while current is not None:
+                if name in shadowed_by_scope.get(current, set()) or name in imports_by_scope.get(current, set()):
+                    return False
+                current = scope_parent_by_id.get(current)
+            return True
+
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -263,17 +297,15 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             dynamic_loader = (
                 isinstance(function, ast.Name)
                 and function.id == "__import__"
-                and function.id not in shadowed_names
+                and is_unshadowed_builtin(function.id, scope_id)
             ) or (
                 isinstance(function, ast.Name)
-                and function.id in dynamic_import_names
-                and function.id not in shadowed_names
+                and resolves_dynamic_binding(function.id, scope_id, dynamic_imports_by_scope)
             ) or (
                 isinstance(function, ast.Attribute)
                 and function.attr == "import_module"
                 and isinstance(function.value, ast.Name)
-                and function.value.id in dynamic_module_names
-                and function.value.id not in shadowed_names
+                and resolves_dynamic_binding(function.value.id, scope_id, dynamic_modules_by_scope)
             )
             if dynamic_loader:
                 try:
