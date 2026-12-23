@@ -10,6 +10,7 @@ from .test_runner import run_workspace_tests
 from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
 from .repair_planner import build_repair_plan
 from .repair_execution import prepare_repair_change
+from .repair_batch import prepare_repair_batch
 from .memory import Memory
 from .tasks import TaskStore
 
@@ -34,7 +35,7 @@ class ToolRegistry:
     def __init__(self, memory: Memory | None = None, task_store: TaskStore | None = None) -> None:
         self.memory = memory
         self.task_store = task_store or TaskStore()
-        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks}
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "prepare_repair_batch": self.prepare_repair_batch, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
@@ -107,6 +108,10 @@ class ToolRegistry:
     @staticmethod
     def prepare_repair_change(path: str, content: str, expected_sha256: str, test_target: str = "all") -> str:
         return prepare_repair_change(path, content, expected_sha256, test_target)
+
+    @staticmethod
+    def prepare_repair_batch(changes: list[dict], test_target: str = "all") -> str:
+        return prepare_repair_batch(changes, test_target)
 
     @staticmethod
     def write_file(path: str, content: str, expected_sha256: str) -> str:
@@ -214,6 +219,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成待主人审批的文件修复；修改现有文件时绑定当前 SHA-256，新建文件时 expected_sha256 使用 NEW_FILE；完整 diff 只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}, "test_target": {"type": "string", "description": "批准写入后自动执行的精确测试目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["path", "content", "expected_sha256", "test_target"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "prepare_repair_batch", "description": "一次提交 1 到 20 个文件的统一开发提案；每项包含 path、content、expected_sha256（新文件使用 NEW_FILE，修改文件使用 inspect_file 返回的 SHA-256）。只生成所有文件的完整 diff，不写入；主人审阅全部 diff 后在本地终端输入 /approve-repair-batch 授权码才执行。", "parameters": {"type": "object", "properties": {"changes": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}, "test_target": {"type": "string", "description": "批次全部写入后运行的验证目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["changes", "test_target"], "additionalProperties": False}}},
         ]
 
     def call_from_model(self, name: str, arguments: dict) -> str:
@@ -307,6 +313,11 @@ class ToolRegistry:
             if not isinstance(path, str) or not path or not isinstance(content, str) or not isinstance(digest, str) or not isinstance(target, str):
                 raise ValueError("prepare_repair_change 需要文本 path、content、expected_sha256 和 test_target 参数")
             return self.prepare_repair_change(path, content, digest, target)
+        if name == "prepare_repair_batch":
+            changes, target = arguments.get("changes"), arguments.get("test_target", "all")
+            if not isinstance(changes, list) or not isinstance(target, str):
+                raise ValueError("prepare_repair_batch 需要 changes 数组和文本 test_target")
+            return self.prepare_repair_batch(changes, target)
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
             if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(item, str) for item in steps):

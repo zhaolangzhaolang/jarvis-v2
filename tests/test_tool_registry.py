@@ -154,6 +154,22 @@ class ToolRegistryTests(unittest.TestCase):
         spec = next(item["function"] for item in self.tools.model_tool_specs() if item["function"]["name"] == "prepare_repair_change")
         self.assertIn("NEW_FILE", spec["description"])
 
+    def test_model_can_stage_a_multi_file_repair_batch(self) -> None:
+        changes = [
+            {"path": "src/a.py", "content": "A = 1\\n", "expected_sha256": "a" * 64},
+            {"path": "src/b.py", "content": "B = 2\\n", "expected_sha256": "NEW_FILE"},
+        ]
+        with patch("jarvis_v2.tools.prepare_repair_batch", return_value='{"status":"awaiting_owner_approval"}') as prepare:
+            result = self.tools.call_from_model(
+                "prepare_repair_batch", {"changes": changes, "test_target": "all"}
+            )
+        self.assertIn("awaiting_owner_approval", result)
+        prepare.assert_called_once_with(changes, "all")
+        spec = next(item["function"] for item in self.tools.model_tool_specs()
+                    if item["function"]["name"] == "prepare_repair_batch")
+        self.assertEqual(spec["parameters"]["properties"]["changes"]["maxItems"], 20)
+        self.assertIn("/approve-repair-batch", spec["description"])
+
     def test_model_direct_write_call_is_rejected(self) -> None:
         with self.assertRaisesRegex(KeyError, "未授权"):
             self.tools.call_from_model(

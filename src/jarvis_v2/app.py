@@ -13,6 +13,7 @@ from .tools import ToolRegistry
 from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
+from .repair_batch import execute_approved_repair_batch
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
@@ -28,9 +29,9 @@ SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
     "优先调用已提供的工具解决实际问题，不要编造工具结果。文件读取、搜索、项目静态分析和测试均按工具边界执行。"
     "修改已有文件前必须先 inspect_file 获取当前完整内容和 SHA-256；创建新文件时不调用 inspect_file，而是使用 expected_sha256='NEW_FILE'，且目标必须不存在、父目录必须已存在并且不是符号链接。"
-    "随后调用 prepare_repair_change 生成完整 diff 和一次性授权码；新文件只允许在工作区内非隐藏、非依赖/构建目录创建，不自动创建父目录。"
+    "单文件修改调用 prepare_repair_change；多个文件的同一开发任务调用 prepare_repair_batch，一次展示全部 diff 并取得统一的一次性授权码。批次每项包含 path、content、expected_sha256；新文件使用 NEW_FILE，已有文件使用 inspect_file 返回的 SHA-256。新文件只允许在工作区内非隐藏、非依赖/构建目录创建，不自动创建父目录。"
     "prepare_repair_change 只预览并暂存，不会写入；绝不能调用 write_file，也不能把模型工具调用当作主人授权。"
-    "必须把完整 diff、操作类型、授权码和批准后将运行的 test_target 清楚展示给主人；主人审阅后，只有亲自在本地终端输入 /approve-repair 授权码，CLI 才会执行。没有该命令就绝不写入。"
+    "必须把完整 diff、操作类型、授权码和批准后将运行的 test_target 清楚展示给主人；单文件只有主人亲自在本地终端输入 /approve-repair 授权码才执行，批次只有主人输入 /approve-repair-batch 授权码才执行。没有对应命令就绝不写入。批次执行前先校验所有文件状态；若写入中途失败，保留现场并报告已写入文件，不自动回滚或重试。"
     "默认优先指定最小精确测试目标 test_file.py::TestClass::test_method；无法准确定位时才选单个测试文件，最后才选 all。验证最多 300 秒；failed/timeout 都保留现场并如实报告，不自动回滚或重试。"
     "授权绑定精确路径、原文件 SHA-256 或目标不存在状态、拟议内容和 diff；文件状态变化、授权重复使用或授权无效均拒绝执行。现有文件替换前自动备份；新文件使用独占创建，绝不覆盖已有路径。"
     "不得越出工作区或绕过工作区保护。"
@@ -1553,6 +1554,14 @@ def main() -> None:
                 print(find_repair_patterns(user_text[11:]))
             except (ValueError, OSError) as exc:
                 print(f"工程知识检索失败：{exc}")
+            continue
+        if user_text.startswith("/approve-repair-batch "):
+            approval_id = user_text[len("/approve-repair-batch "):].strip()
+            try:
+                print("JARVIS: 执行主人明确批准的多文件修复批次：")
+                print(execute_approved_repair_batch(approval_id))
+            except Exception as exc:
+                print(f"批次修复执行被拒绝：{exc}")
             continue
         if user_text.startswith("/approve-repair "):
             approval_id = user_text[len("/approve-repair "):].strip()
