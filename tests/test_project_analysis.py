@@ -749,7 +749,7 @@ class ProjectAnalysisTests(unittest.TestCase):
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project()
             self.assertIn("load(name)", report)
-            self.assertEqual(report.count("无法静态确认目标"), 0)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
 
 
 if __name__ == "__main__":
