@@ -1273,3 +1273,29 @@ class TestTaskPriorityCommand(unittest.TestCase):
         task_store.set_priority.assert_not_called()
         self.assertIn("用法：/task-priority", output.getvalue())
 
+
+
+class TestApprovedBatchTaskFileSummaries(unittest.TestCase):
+    def test_preflight_failure_does_not_falsely_record_a_failed_write(self):
+        summaries = app.approved_batch_file_summaries({
+            "status": "preflight_failed",
+            "written_files": [],
+            "failed_path": "src/changed.py",
+        })
+        self.assertEqual(summaries, [])
+
+    def test_partial_write_failure_records_written_and_failed_files(self):
+        summaries = app.approved_batch_file_summaries({
+            "status": "partial_write_failure",
+            "written_files": [{
+                "path": "src/first.py",
+                "operation": "replace",
+                "previous_sha256": "a" * 64,
+                "proposed_sha256": "b" * 64,
+            }],
+            "failed_path": "src/second.py",
+        })
+        self.assertEqual(
+            [(item["path"], item["write_status"]) for item in summaries],
+            [("src/first.py", "written"), ("src/second.py", "failed")],
+        )
