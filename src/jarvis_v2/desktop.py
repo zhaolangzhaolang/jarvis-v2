@@ -421,7 +421,7 @@ def filter_task_timeline_snapshot(
     needle = query.strip().casefold()
     selected = []
     for block in event_blocks:
-        rendered = "\\n".join(block)
+        rendered = "\n".join(block)
         if event_filter != "all" and not any(
             marker in rendered for marker in markers[event_filter]
         ):
@@ -436,7 +436,7 @@ def filter_task_timeline_snapshot(
     else:
         result.append("没有符合当前事件类型和搜索条件的记录。")
     result.extend(footer)
-    return "\\n".join(result)[:18000]
+    return "\n".join(result)[:18000]
 
 
 def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
@@ -979,7 +979,7 @@ def plan_revision_comparison_snapshot(comparison: dict) -> str:
             lines.append(f"{str(item.get('field', 'field')).upper()}  "
                          f"{item.get('previous')!r}  ->  {item.get('current')!r}")
     lines.extend(["", "只读对比；恢复历史版本需要主人明确确认，且不会执行计划。"])
-    return "\\n".join(lines)[:12000]
+    return "\n".join(lines)[:12000]
 
 
 def pending_plan_review_snapshot(task_store: Any, limit: int = 100) -> list[dict]:
@@ -1344,7 +1344,7 @@ class JarvisDesktop:
                     return
                 if not messagebox.askyesno(
                     "确认恢复历史版本",
-                    "确认将所选历史版本恢复为当前计划？当前版本会先归档。\\n\\n"
+                    "确认将所选历史版本恢复为当前计划？当前版本会先归档。\n\n"
                     "仅允许尚未开始的计划；恢复不会执行任何步骤。",
                     parent=history_window,
                 ):

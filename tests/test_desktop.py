@@ -336,7 +336,7 @@ class TestDesktopPriorityAwareScheduler(unittest.TestCase):
         }]
         rendered = desktop.task_scheduler_snapshot(task_store)
         self.assertIn("\nMODE  READ-ONLY", rendered)
-        self.assertNotIn("\\nMODE  READ-ONLY", rendered)
+        self.assertNotIn("\nMODE  READ-ONLY", rendered)
 
     def test_scheduler_preserves_normal_priority_for_legacy_tasks(self):
         task_store = Mock()
@@ -584,17 +584,17 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
 class TestDesktopTimelineFilters(unittest.TestCase):
     def setUp(self):
         self.snapshot = (
-            "JARVIS / EXECUTION TIMELINE\\n"
-            "TASK  检查任务\\n"
-            "ID  timeline-filter / IN_PROGRESS\\n"
-            "MODE  READ-ONLY / OWNER-DIRECTED\\n\\n"
-            "2026-12-23T08:00:00Z  |  STEP 1  STATUS  pending -> in_progress\\n"
-            "2026-12-23T08:01:00Z  |  STEP 1  ATTEMPT STARTED  a-1\\n"
-            "2026-12-23T08:02:00Z  |  STEP 1  TOOL inspect_file / success\\n"
-            "2026-12-23T08:03:00Z  |  STEP 1  EVIDENCE REVIEW  evidence_verified\\n"
-            "2026-12-23T08:04:00Z  |  STEP 1  OWNER DECISION: COMPLETION CONFIRMED\\n"
-            "2026-12-23T08:05:00Z  |  PLAN REVISION ARCHIVED  rev-1\\n\\n"
-            "说明：工具调用仅保存摘要，不含独立调用时间；时间线不会伪造时间戳。\\n"
+            "JARVIS / EXECUTION TIMELINE\n"
+            "TASK  检查任务\n"
+            "ID  timeline-filter / IN_PROGRESS\n"
+            "MODE  READ-ONLY / OWNER-DIRECTED\n\n"
+            "2026-12-23T08:00:00Z  |  STEP 1  STATUS  pending -> in_progress\n"
+            "2026-12-23T08:01:00Z  |  STEP 1  ATTEMPT STARTED  a-1\n"
+            "2026-12-23T08:02:00Z  |  STEP 1  TOOL inspect_file / success\n"
+            "2026-12-23T08:03:00Z  |  STEP 1  EVIDENCE REVIEW  evidence_verified\n"
+            "2026-12-23T08:04:00Z  |  STEP 1  OWNER DECISION: COMPLETION CONFIRMED\n"
+            "2026-12-23T08:05:00Z  |  PLAN REVISION ARCHIVED  rev-1\n\n"
+            "说明：工具调用仅保存摘要，不含独立调用时间；时间线不会伪造时间戳。\n"
             "该视图只展示已持久化事件；不执行工具、不重试任务，也不代表目标已完成。"
         )
 
