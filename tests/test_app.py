@@ -719,6 +719,12 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("prepare_repair_batch", prompt)
         self.assertIn("/approve-repair-batch", prompt)
         self.assertIn("禁止调用 write_file", prompt)
+    def test_non_development_task_prompt_omits_code_repair_instructions(self):
+        task = {"goal": "整理今天的会议安排", "id": "task-calendar"}
+        step = {"index": 1, "description": "列出待办事项", "status": "pending"}
+        prompt = app.build_task_step_prompt(task, step)
+        self.assertNotIn("prepare_repair_batch", prompt)
+        self.assertNotIn("inspect_file", prompt)
     def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
         task = {"goal": "验证文件修改", "id": "task123"}
         step = {
