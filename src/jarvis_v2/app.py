@@ -406,7 +406,7 @@ def build_task_step_prompt(
     )
     if isinstance(project_context, str) and project_context.strip():
         prompt += (
-            "\\n\\n当前项目静态分析（只读结构证据，最多 12000 字符；可能不完整，必须按需读取源码核对）：\\n"
+            "\n\n当前项目静态分析（只读结构证据，最多 12000 字符；可能不完整，必须按需读取源码核对）：\n"
             + project_context[:12000]
             + "\\n不要臆造文件、类或工具；项目分析不代表文件已修改或测试已通过。"
         )
