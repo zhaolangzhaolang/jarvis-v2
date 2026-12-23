@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import queue
 import threading
+from pathlib import Path
 from typing import Any
 
 from . import __version__
@@ -287,6 +288,26 @@ def capability_growth_snapshot(items: list[dict], tasks: list[dict] | None = Non
         if not any(item.get("proposal_id") or item.get("development_task_id") for item in items):
             lines.append("尚无已记录的验收或主人激活事件；也暂无提案或开发任务。")
     return "\n".join(lines)
+
+
+def capability_proposal_snapshot(item: dict, proposal_root: str | Path) -> str:
+    """Read the linked owner-reviewable proposal without modifying it."""
+    proposal_id = item.get("proposal_id")
+    if not isinstance(proposal_id, str) or not proposal_id.strip():
+        return "当前能力没有关联提案。"
+    proposal_id = proposal_id.strip()
+    if (len(proposal_id) > 240 or proposal_id in {".", ".."}
+            or "/" in proposal_id or "\\" in proposal_id):
+        return "提案标识无效；拒绝访问路径。"
+    root = Path(proposal_root).expanduser()
+    path = root / f"{proposal_id}.md"
+    try:
+        if path.resolve().parent != root.resolve() or not path.is_file():
+            return f"关联提案文件不存在：{proposal_id}"
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError, RuntimeError):
+        return f"关联提案暂不可读：{proposal_id}"
+    return f"JARVIS / CAPABILITY PROPOSAL\\nPROPOSAL ID  {proposal_id}\\nMODE  READ-ONLY / OWNER REVIEW\\n\\n{content[:12000]}"
 
 
 def filter_capability_items(items: list[dict], status: str = "all", query: str = "") -> list[dict]:
@@ -1270,6 +1291,7 @@ class JarvisDesktop:
         self.memory = memory
         self.tools = tools
         self.capabilities = CapabilityRegistry()
+        self.evolution = Evolution()
         self._tk = tk
         self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._busy = False
@@ -2271,7 +2293,7 @@ class JarvisDesktop:
         ttk.Label(controls, text="STATUS", style="Jarvis.TLabel").pack(side="left")
         status_filter = ttk.Combobox(
             controls, textvariable=status_var, state="readonly", width=16,
-            values=("all", "available", "planned", "degraded"),
+            values=("all", "available", "planned", "degraded", "retired"),
         )
         status_filter.pack(side="left", padx=6)
         listing = self._tk.Listbox(
@@ -2348,6 +2370,13 @@ class JarvisDesktop:
                     "可清除关键词或切换状态筛选；不会虚构能力记录。"
                 )
 
+        def open_proposal() -> None:
+            item = selected_item()
+            if item is None:
+                messagebox.showinfo("JARVIS", "请先选择一项能力。", parent=window)
+                return
+            set_detail(capability_proposal_snapshot(item, self.evolution.proposals))
+
         def open_development_task() -> None:
             item = selected_item()
             if item is None:
@@ -2376,9 +2405,13 @@ class JarvisDesktop:
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(10, 0))
         ttk.Button(
+            actions, text="查看关联提案", style="Jarvis.TButton",
+            command=open_proposal,
+        ).pack(side="left")
+        ttk.Button(
             actions, text="打开关联开发任务", style="Jarvis.TButton",
             command=open_development_task,
-        ).pack(side="left")
+        ).pack(side="left", padx=(8, 0))
         ttk.Button(
             actions, text="刷新能力清单", style="Jarvis.TButton",
             command=lambda: refresh(False),

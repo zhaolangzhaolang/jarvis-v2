@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from jarvis_v2 import desktop
@@ -1123,3 +1125,28 @@ class TestDesktopCapabilityCenterFiltering(unittest.TestCase):
             desktop.filter_capability_items({}, "all")
         with self.assertRaises(ValueError):
             desktop.filter_capability_items(items, "all", None)
+
+
+
+class TestDesktopCapabilityProposalReview(unittest.TestCase):
+    def test_reads_linked_proposal_as_read_only_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proposal = Path(directory) / "proposal-123.md"
+            proposal.write_text("# 浏览器能力\\n待主人审阅", encoding="utf-8")
+            rendered = desktop.capability_proposal_snapshot(
+                {"proposal_id": "proposal-123"}, directory,
+            )
+        self.assertIn("MODE  READ-ONLY / OWNER REVIEW", rendered)
+        self.assertIn("待主人审阅", rendered)
+
+    def test_missing_and_unsafe_proposal_ids_are_not_opened(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = desktop.capability_proposal_snapshot(
+                {"proposal_id": "not-found"}, directory,
+            )
+            unsafe = desktop.capability_proposal_snapshot(
+                {"proposal_id": "../secrets"}, directory,
+            )
+        self.assertIn("文件不存在", missing)
+        self.assertIn("拒绝访问路径", unsafe)
+        self.assertIn("没有关联提案", desktop.capability_proposal_snapshot({}, directory))
