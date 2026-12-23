@@ -122,6 +122,7 @@ class TestTaskRepairReviewGate(unittest.TestCase):
     def test_task_repair_review_history_reports_current_and_stale_versions(self):
         batch = self._batch()
         task = self._task([dict(self._linked_record(batch), record_version=1, recorded_at="t1")])
+        task["steps"] = [task["next_step"]]
         task["steps"][0]["repair_batch_reviews"].append(
             dict(self._linked_record(batch), record_version=2, snapshot_sha256="f" * 64, recorded_at="t2")
         )

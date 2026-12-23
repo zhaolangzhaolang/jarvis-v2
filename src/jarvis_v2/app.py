@@ -1570,7 +1570,7 @@ def main() -> None:
                 print(f"JARVIS: {task['goal']} [{task['status']}]")
                 for context_line in format_task_context(task):
                     print(f"  {context_line}")
-                review_history = evaluate_task_repair_review_history(task, read_repair_recovery(100))
+                review_history = evaluate_task_repair_review_history(task, read_repair_recovery(50))
                 reviews_by_step = {}
                 for review in review_history:
                     reviews_by_step.setdefault(review["step_index"], []).append(review)
