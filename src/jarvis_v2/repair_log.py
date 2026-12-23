@@ -41,10 +41,18 @@ def _bounded(value: Any, limit: int = 500) -> str:
 
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
-    return value if isinstance(value, dict) else None
+    except OSError as exc:
+        raise ValueError(f"修复活动状态文件无法读取：{path}") from exc
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"修复活动状态文件 JSON 损坏：{path}") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"修复活动状态文件不是 JSON 对象：{path}")
+    return value
 
 
 def _append(event: dict[str, Any]) -> Path:
@@ -543,18 +551,14 @@ def record_repair_batch_file_review(
 
 
 def _count_fingerprint(path: Path, fingerprint: str) -> int:
+    # Reuse the strict journal reader: occurrence counts must never be based
+    # on a silently truncated or partially corrupted history.
     if not path.is_file():
         return 0
-    count = 0
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            try:
-                item = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if item.get("issue_fingerprint") == fingerprint and item.get("event") == "issue_observed":
-                count += 1
-    return count
+    return sum(
+        1 for item in _iter_events()
+        if item.get("issue_fingerprint") == fingerprint and item.get("event") == "issue_observed"
+    )
 
 
 def _iter_events():
