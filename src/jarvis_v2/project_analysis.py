@@ -300,7 +300,19 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             name: str, scope_id: int, dynamic_bindings: dict[int, set[str]]
         ) -> bool:
             current: int | None = scope_id
+            crossed_function_scope = False
             while current is not None:
+                current_scope = scopes_by_id.get(current)
+                if isinstance(
+                    current_scope,
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                ):
+                    crossed_function_scope = True
+                elif isinstance(current_scope, ast.ClassDef) and crossed_function_scope:
+                    # A method does not close over its class namespace. Continue
+                    # outward so enclosing function and module bindings remain visible.
+                    current = scope_parent_by_id.get(current)
+                    continue
                 if name in global_names_by_scope.get(current, set()) and current != id(tree):
                     current = id(tree)
                     continue
@@ -324,7 +336,18 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
 
         def is_unshadowed_builtin(name: str, scope_id: int) -> bool:
             current: int | None = scope_id
+            crossed_function_scope = False
             while current is not None:
+                current_scope = scopes_by_id.get(current)
+                if isinstance(
+                    current_scope,
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                ):
+                    crossed_function_scope = True
+                elif isinstance(current_scope, ast.ClassDef) and crossed_function_scope:
+                    # Class attributes do not shadow builtins in method bodies.
+                    current = scope_parent_by_id.get(current)
+                    continue
                 if name in global_names_by_scope.get(current, set()) and current != id(tree):
                     current = id(tree)
                     continue

@@ -790,6 +790,38 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("load(name)", report)
             self.assertEqual(report.count("无法静态确认目标"), 1)
 
+    def test_dynamic_import_class_namespace_is_not_visible_in_method(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "class Container:\n"
+                "    from importlib import import_module as load\n"
+                "    def method(self, name):\n"
+                "        return load(name)\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertNotIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 0)
+
+
+    def test_class_attribute_does_not_shadow_builtin_in_method(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "class Container:\n"
+                "    __import__ = lambda name: name\n"
+                "    def method(self, name):\n"
+                "        return __import__(name)\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("__import__(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
+
+
     def test_dynamic_import_nonlocal_reassignment_shadows_outer_alias(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
