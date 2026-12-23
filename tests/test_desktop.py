@@ -1179,7 +1179,7 @@ class TestDesktopCapabilityDevelopmentTask(unittest.TestCase):
             self.assertEqual(persisted["context"]["proposal_id"], "proposal-a")
             self.assertIn("local browser adapter", persisted["context"]["proposal_content"])
             self.assertTrue(all(step["status"] == "pending" for step in persisted["steps"]))
-            self.assertIn("主人审阅", persisted["steps"][2]["description"])
+            self.assertIn("主人审阅", persisted["steps"][3]["description"])
 
     def test_reuses_existing_linked_task_and_rejects_missing_proposal(self):
         with tempfile.TemporaryDirectory() as directory:
