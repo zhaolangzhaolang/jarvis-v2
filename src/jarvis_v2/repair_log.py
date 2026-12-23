@@ -10,6 +10,21 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from functools import wraps
+
+from .storage_lock import InterProcessFileLock
+
+
+def _repair_lock() -> InterProcessFileLock:
+    return InterProcessFileLock(_home() / "repair-records.jsonl.lock")
+
+
+def _serialized_repair_mutation(method):
+    @wraps(method)
+    def wrapped(*args, **kwargs):
+        with _repair_lock().acquire():
+            return method(*args, **kwargs)
+    return wrapped
 
 _LOG_NAME = "repair-records.jsonl"
 _ACTIVE_NAME = "active-repair.json"
@@ -40,10 +55,11 @@ def _append(event: dict[str, Any]) -> Path:
     root = _home()
     root.mkdir(parents=True, exist_ok=True)
     path = root / _LOG_NAME
-    with path.open("ab") as handle:
-        handle.write(encoded)
-        handle.flush()
-        os.fsync(handle.fileno())
+    with _repair_lock().acquire():
+        with path.open("ab") as handle:
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
     return path
 
 
@@ -118,6 +134,7 @@ def record_repair_approval_decision(
     })
 
 
+@_serialized_repair_mutation
 def record_repair_execution(
     path: str,
     previous_sha256: str,
@@ -180,6 +197,7 @@ def record_repair_execution(
     return _append(event)
 
 
+@_serialized_repair_mutation
 def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) -> Path | None:
     """Persist a tool event and maintain one restart-safe active repair context."""
     event = build_repair_event(name, arguments, result)
@@ -1051,6 +1069,7 @@ def read_experience_feedback_stats(limit: int = 20) -> str:
     }, ensure_ascii=False, indent=2)
 
 
+@_serialized_repair_mutation
 def record_experience_feedback(
     fingerprint_prefix: str,
     current_test_target: str,
