@@ -940,6 +940,30 @@ class RepairLogTests(unittest.TestCase):
             recovery = json.loads(read_repair_recovery())
             self.assertFalse(recovery["active_session_file_consistent"])
 
+    def test_recovery_holds_one_lock_across_journal_and_active_state_reads(self) -> None:
+        import threading
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            writer_done = threading.Event()
+            worker_holder = {}
+            def start_concurrent_writer(limit):
+                def write_event():
+                    failed = {"status": "failed", "target": "tests/test_snapshot.py",
+                              "failed_test_ids": ["test_snapshot"], "error_summary": "SnapshotError"}
+                    record_repair_tool_event("run_tests", {}, json.dumps(failed))
+                    writer_done.set()
+                worker = threading.Thread(target=write_event)
+                worker_holder["thread"] = worker
+                worker.start()
+                self.assertFalse(writer_done.wait(0.05))
+                return []
+            with patch("jarvis_v2.repair_log.read_repair_batch_recovery", side_effect=start_concurrent_writer):
+                recovery = json.loads(read_repair_recovery())
+            worker_holder["thread"].join(5)
+            self.assertFalse(worker_holder["thread"].is_alive())
+            self.assertTrue(writer_done.is_set())
+            self.assertEqual(recovery["open_issue_count"], 0)
+            self.assertEqual(json.loads(read_repair_recovery())["open_issue_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
