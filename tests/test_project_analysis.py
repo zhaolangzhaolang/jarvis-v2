@@ -109,6 +109,40 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("consumer.py:8 调用候选 build", report)
             self.assertNotIn("consumer.py:11 调用候选 build", report)
 
+    def test_symbol_resolution_handles_nested_closures_and_class_scopes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\\n"
+                "def outer_shadow():\\n"
+                "    build = lambda: 2\\n"
+                "    def inner():\\n"
+                "        return build()\\n"
+                "    return inner()\\n"
+                "def outer_import():\\n"
+                "    def inner_import():\\n"
+                "        from .base import build\\n"
+                "        return build()\\n"
+                "    return inner_import()\\n"
+                "class Example:\\n"
+                "    build = lambda: 3\\n"
+                "    class_call = build()\\n"
+                "    def method(self):\\n"
+                "        return build()\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:17 调用候选 build", report)
+            self.assertNotIn("consumer.py:6 调用候选 build", report)
+            self.assertNotIn("consumer.py:11 调用候选 build", report)
+            self.assertNotIn("consumer.py:15 调用候选 build", report)
+
     def test_resolves_local_relative_absolute_and_reverse_import_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
