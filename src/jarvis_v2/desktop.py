@@ -1531,7 +1531,7 @@ class JarvisDesktop:
         self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._busy = False
         self._closed = False
-        self._browser_panel = BrowserPanel(root, tools)
+        self._browser_panel = BrowserPanel(root, tools, on_evidence=self._send_browser_evidence)
 
         root.title("JARVIS V2")
         root.geometry("1180x820")
@@ -3020,6 +3020,20 @@ class JarvisDesktop:
         if not message:
             return
         self.input.delete(0, "end")
+        self._submit_message(message)
+
+    def _send_browser_evidence(self, message: str) -> None:
+        """Submit browser evidence after the owner explicitly requests analysis."""
+        if self._busy:
+            self.input.delete(0, "end")
+            self.input.insert(0, message)
+            self.status.configure(text="JARVIS 正忙；复查证据已放入输入框，请稍后发送。")
+            return
+        self._submit_message(message)
+
+    def _submit_message(self, message: str) -> None:
+        if self._busy or not isinstance(message, str) or not message.strip():
+            return
         self._append("owner", message)
         self._busy = True
         self.send_button.configure(state="disabled")
