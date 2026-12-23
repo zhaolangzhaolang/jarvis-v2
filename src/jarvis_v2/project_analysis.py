@@ -220,7 +220,7 @@ def analyze_project() -> str:
 
     scope_bindings: dict[ast.AST, set[str]] = {}
     for scope in ast.walk(tree):
-        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             continue
         bound: set[str] = set()
         for child in ast.walk(scope):
@@ -228,7 +228,7 @@ def analyze_project() -> str:
                 ancestor = parents.get(child)
                 nested_scope = False
                 while ancestor is not None and ancestor is not scope:
-                    if isinstance(ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                    if isinstance(ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                         nested_scope = True
                         break
                     ancestor = parents.get(ancestor)
@@ -243,6 +243,22 @@ def analyze_project() -> str:
                     bound.add(imported.asname or imported.name.split(".")[0])
             elif isinstance(child, ast.arg):
                 bound.add(child.arg)
+        # global/nonlocal declarations redirect assignment out of this scope.
+        redirected: set[str] = set()
+        for child in ast.walk(scope):
+            if child is not scope:
+                ancestor = parents.get(child)
+                nested_scope = False
+                while ancestor is not None and ancestor is not scope:
+                    if isinstance(ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                        nested_scope = True
+                        break
+                    ancestor = parents.get(ancestor)
+                if nested_scope:
+                    continue
+            if isinstance(child, (ast.Global, ast.Nonlocal)):
+                redirected.update(child.names)
+        bound.difference_update(redirected)
         scope_bindings[scope] = bound
 
     def is_shadowed(node: ast.AST, name: str) -> bool:
@@ -250,7 +266,7 @@ def analyze_project() -> str:
         scopes: list[ast.AST] = []
         current = parents.get(node)
         while current is not None:
-            if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
                 scopes.append(current)
             elif isinstance(current, ast.ClassDef):
                 # Class namespaces are not closure scopes for methods.
