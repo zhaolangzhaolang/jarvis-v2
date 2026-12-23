@@ -507,18 +507,18 @@ class ProjectAnalysisTests(unittest.TestCase):
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "api.py").write_text(
-                "class Base:\\n    pass\\ndef build():\\n    return 1\\n",
+                "class Base:\n    pass\ndef build():\n    return 1\n",
                 encoding="utf-8",
             )
             (package / "child.py").write_text(
-                "from .api import Base\\nclass Child(Base):\\n    pass\\n",
+                "from .api import Base\nclass Child(Base):\n    pass\n",
                 encoding="utf-8",
             )
             (package / "consumer.py").write_text(
-                "from .api import build\\ndef use():\\n    return build()\\n",
+                "from .api import build\ndef use():\n    return build()\n",
                 encoding="utf-8",
             )
-            (package / "import_only.py").write_text("from . import api\\n", encoding="utf-8")
+            (package / "import_only.py").write_text("from . import api\n", encoding="utf-8")
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project(["samplepkg/api.py"])
             self.assertIn("direct_symbol_reference", report)
