@@ -51,21 +51,37 @@ class ExperienceStore:
             os.fsync(handle.fileno())
 
     def _events(self) -> list[dict[str, Any]]:
-        # Read under the same cross-process lock as appends so a reader never
-        # mistakes an in-flight final JSONL record for corrupt history.
+        """Read the full journal, tolerating only an incomplete final append."""
         with self._mutation_lock.acquire():
             if not self.path.is_file():
                 return []
-            events = deque(maxlen=5000)
-            with self.path.open("r", encoding="utf-8", errors="replace") as handle:
-                for line in handle:
+            events: list[dict[str, Any]] = []
+            with self.path.open("rb") as handle:
+                line_number = 0
+                while True:
+                    raw_line = handle.readline(12001)
+                    if not raw_line:
+                        break
+                    line_number += 1
+                    if len(raw_line) > 12000:
+                        raise ValueError(f"经验日志第 {line_number} 行超过大小限制；已停止读取。")
+                    has_newline = raw_line.endswith(bytes([10]))
                     try:
-                        item = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(item, dict):
-                        events.append(item)
-            return list(events)
+                        decoded = raw_line.decode("utf-8")
+                    except UnicodeDecodeError as exc:
+                        if not has_newline and exc.reason == "unexpected end of data" and exc.end == len(raw_line):
+                            break
+                        raise ValueError(f"经验日志第 {line_number} 行编码损坏；已停止读取。") from exc
+                    try:
+                        item = json.loads(decoded)
+                    except json.JSONDecodeError as exc:
+                        if not has_newline and exc.pos == len(decoded):
+                            break
+                        raise ValueError(f"经验日志第 {line_number} 行 JSON 损坏；已停止读取。") from exc
+                    if not isinstance(item, dict):
+                        raise ValueError(f"经验日志第 {line_number} 行不是 JSON 对象；已停止读取。")
+                    events.append(item)
+            return events
 
     def _latest(self) -> dict[str, dict[str, Any]]:
         latest = {}
