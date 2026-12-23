@@ -114,7 +114,7 @@ def select_affected_files(
     return results
 
 
-def analyze_project() -> str:
+def analyze_project(target_paths: list[str] | None = None) -> str:
     root = Path(os.getenv("JARVIS_WORKSPACE", "").strip() or Path.cwd()).expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"工作区目录不存在：{root}")
@@ -625,6 +625,47 @@ def analyze_project() -> str:
         for name, dependents in sorted(reverse_dependencies.items())
     ]
     lines.extend(reverse_lines[:100] or ["- 未发现"])
+
+    if target_paths is not None:
+        if not isinstance(target_paths, (list, tuple, set)) or len(target_paths) > 20 or any(
+            not isinstance(path, str) or not path.strip() or len(path) > 240 for path in target_paths
+        ):
+            raise ValueError("target_paths 必须是最多 20 个非空项目相对路径")
+        valid_targets = sorted(set(path.replace("\\", "/") for path in target_paths))
+        unknown_targets = [path for path in valid_targets if path not in parsed]
+        valid_targets = [path for path in valid_targets if path in parsed]
+        inheritance_references: dict[str, list[str]] = {}
+        direct_references: dict[str, list[str]] = {}
+        for target in valid_targets:
+            for reference in sorted(symbol_references.get(target, ())):
+                source_path, _, detail = reference.partition(":")
+                line_number = detail.split(" ", 1)[0]
+                is_base_line = any(
+                    f"(行 {line_number})" in base
+                    for base in class_bases.get(source_path, ())
+                )
+                destination = inheritance_references if is_base_line else direct_references
+                destination.setdefault(target, []).append(reference)
+        impact = select_affected_files(
+            valid_targets, direct_references, inheritance_references, reverse_dependencies
+        )
+        lines.extend(["", "本次目标文件的跨文件影响范围（静态证据候选，不代表必须修改）："])
+        lines.extend(f"- 目标文件：{path}" for path in valid_targets)
+        lines.extend(f"- 未解析的目标文件：{path}" for path in unknown_targets)
+        if not valid_targets:
+            lines.append("- 没有可分析的目标文件；请先核实路径。")
+        for item in impact:
+            evidence_text = "; ".join(
+                f"{evidence['kind']} -> {evidence['target_path']} ({evidence['detail']})"
+                for evidence in item["evidence"]
+            )
+            lines.append(
+                f"- {item['path']}: {item['decision']}；证据：{evidence_text}。"
+                "所有证据均为 heuristic，必须读取源码核对；import-only 不自动纳入修改。"
+            )
+        if not impact:
+            lines.append("- 未发现静态跨文件候选；不代表不存在动态依赖。")
+
     lines.extend(["", "原始导入声明（含无法映射到本项目文件的外部/第三方模块）："])
     lines.extend(
         f"- {name} -> {', '.join(sorted(deps))}"

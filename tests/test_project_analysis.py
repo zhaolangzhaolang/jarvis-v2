@@ -500,5 +500,33 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(len(first[0]["evidence"]), 2)
 
 
+    def test_targeted_impact_report_distinguishes_inheritance_and_import_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "api.py").write_text(
+                "class Base:\\n    pass\\ndef build():\\n    return 1\\n",
+                encoding="utf-8",
+            )
+            (package / "child.py").write_text(
+                "from .api import Base\\nclass Child(Base):\\n    pass\\n",
+                encoding="utf-8",
+            )
+            (package / "consumer.py").write_text(
+                "from .api import build\\ndef use():\\n    return build()\\n",
+                encoding="utf-8",
+            )
+            (package / "import_only.py").write_text("from . import api\\n", encoding="utf-8")
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project(["samplepkg/api.py"])
+            self.assertIn("direct_symbol_reference", report)
+            self.assertIn("inheritance", report)
+            self.assertIn("review_only_import_dependency", report)
+            self.assertIn("import-only 不自动纳入修改", report)
+
+
+
 if __name__ == "__main__":
     unittest.main()

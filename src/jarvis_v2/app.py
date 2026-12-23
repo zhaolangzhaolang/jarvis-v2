@@ -429,7 +429,10 @@ def build_task_step_prompt(
     if any(keyword in development_text for keyword in development_keywords):
         prompt += (
             "\n\n代码开发/修复步骤执行规范："
-            "先根据项目分析识别候选文件及依赖，再读取相关源码；对每个现有目标文件调用 inspect_file，"
+            "先根据项目分析识别初始目标文件；如目标文件路径已明确，调用 analyze_project 并传入 target_paths 数组，获取针对这些目标的跨文件影响候选。"
+            "分析结果按 direct_symbol_reference、inheritance、reverse_import 分类并附来源行；均为静态 heuristic，不是确定调用链。"
+            "reverse_import 仅表示导入关系，不能单独作为修改依据；优先检查直接符号引用和继承候选，并读取源码确认是否确需同步。"
+            "再读取相关源码；对每个现有目标文件调用 inspect_file，"
             "以返回的实际 SHA-256 作为 expected_sha256。新增文件使用 NEW_FILE，并确认父目录存在。"
             "若分析报告包含“项目内部依赖”，其中 A -> B 表示 A 导入 B；“反向依赖”中的 B <- A 表示 A 导入 B。"
             "先检查目标文件及与本次接口/数据结构变更直接相关的反向依赖文件；依赖关系只用于发现候选文件，"

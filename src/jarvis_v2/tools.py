@@ -74,8 +74,8 @@ class ToolRegistry:
         return json.dumps(self.memory.related_facts(key, limit=limit), ensure_ascii=False)
 
     @staticmethod
-    def analyze_project(_: str = "") -> str:
-        return analyze_project()
+    def analyze_project(target_paths: list[str] | None = None) -> str:
+        return analyze_project(target_paths=target_paths)
 
     @staticmethod
     def find_repair_experience(query: str) -> str:
@@ -204,7 +204,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "related_facts", "description": "按共享主题词检索与指定长期事实相关的记忆；只读启发式关联，返回共同词和分类关系，不代表事实矛盾或因果", "parameters": {"type": "object", "properties": {"key": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["key"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "time", "description": "获取当前本地时间", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "calc", "description": "计算简单数学表达式", "parameters": {"type": "object", "properties": {"expression": {"type": "string"}}, "required": ["expression"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "analyze_project", "description": "扫描当前项目 Python 结构和静态问题，不执行代码", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "analyze_project", "description": "扫描当前项目 Python 结构；可传入本次拟修改的目标文件路径，返回直接符号引用、继承和反向导入的影响范围候选。候选仅为静态启发式证据，不代表必须修改", "parameters": {"type": "object", "properties": {"target_paths": {"type": "array", "items": {"type": "string"}, "maxItems": 20}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "workspace", "description": "查看当前项目工作区目录概览", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "read_file", "description": "只读查看工作区 UTF-8 文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文本文件", "parameters": {"type": "object", "properties": {"keyword": {"type": "string"}}, "required": ["keyword"], "additionalProperties": False}}},
@@ -263,7 +263,13 @@ class ToolRegistry:
                 raise ValueError("calc 参数 expression 必须是文本")
             return self.call("calc", value)
         if name == "analyze_project":
-            return self.call("analyze_project")
+            target_paths = arguments.get("target_paths")
+            if target_paths is not None and (
+                not isinstance(target_paths, list) or len(target_paths) > 20
+                or any(not isinstance(path, str) for path in target_paths)
+            ):
+                raise ValueError("analyze_project 参数 target_paths 必须是最多 20 个路径组成的数组")
+            return self.analyze_project(target_paths)
         if name == "workspace":
             return self.call("workspace")
         if name == "read_file":
