@@ -93,6 +93,7 @@ class BrowserPanel:
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(0, 8))
         self._add_button(actions, "点击选中链接", lambda: self._run("click_link"))
+        self._add_button(actions, "截图预览", lambda: self._run("screenshot"))
         self._add_button(actions, "关闭浏览器", lambda: self._run("close"))
         ttk.Label(
             actions, text="不支持表单填写/提交、按钮点击或文件下载。", style="Jarvis.TLabel",
@@ -104,9 +105,20 @@ class BrowserPanel:
         links_frame = ttk.Frame(panes, style="Jarvis.TFrame")
         panes.add(page_frame, weight=3)
         panes.add(links_frame, weight=1)
-        ttk.Label(page_frame, text="RENDERED PAGE", style="Jarvis.TLabel").pack(anchor="w", pady=(0, 5))
+        self.page_tabs = ttk.Notebook(page_frame)
+        self.page_tabs.pack(fill="both", expand=True)
+        preview_frame = ttk.Frame(self.page_tabs, style="Jarvis.TFrame")
+        text_frame = ttk.Frame(self.page_tabs, style="Jarvis.TFrame")
+        self.page_tabs.add(preview_frame, text="VISUAL PREVIEW")
+        self.page_tabs.add(text_frame, text="PAGE TEXT")
+        self.preview_label = ttk.Label(
+            preview_frame, text="打开网页后点击“截图预览”查看当前可见画面。",
+            style="Jarvis.TLabel", anchor="center",
+        )
+        self.preview_label.pack(fill="both", expand=True, padx=8, pady=8)
+        ttk.Label(text_frame, text="RENDERED PAGE", style="Jarvis.TLabel").pack(anchor="w", pady=(0, 5))
         self.page_view = scrolledtext.ScrolledText(
-            page_frame, wrap="word", state="disabled",
+            text_frame, wrap="word", state="disabled",
             bg="#081827", fg="#d8f3ff", insertbackground="#ffffff",
             relief="flat", padx=12, pady=10, font=("Consolas", 9),
         )
@@ -171,6 +183,8 @@ class BrowserPanel:
                     result = self.tools.browser_inspect()
                 elif action == "click_link":
                     result = self.tools.browser_click_link(argument)
+                elif action == "screenshot":
+                    result = self.tools.browser_screenshot()
                 elif action == "close":
                     result = self.tools.close_browser()
                 else:
@@ -196,7 +210,28 @@ class BrowserPanel:
                 self._set_busy(False)
                 result = decode_browser_result(raw)
                 status = result.get("status")
-                if status == "inspected":
+                if status == "screenshot":
+                    try:
+                        image_data = result.get("image_base64", "")
+                        if not isinstance(image_data, str) or not image_data:
+                            raise ValueError("截图数据为空")
+                        preview = self._tk.PhotoImage(data=image_data)
+                        scale = max(
+                            1,
+                            (preview.width() + 899) // 900,
+                            (preview.height() + 599) // 600,
+                        )
+                        if scale > 1:
+                            preview = preview.subsample(scale, scale)
+                        self._preview_image = preview
+                        self.preview_label.configure(image=preview, text="")
+                        self.page_tabs.select(0)
+                        self.status.configure(
+                            text=f"截图预览已更新：{result.get('url', '')}  |  {result.get('image_bytes', 0)} bytes"
+                        )
+                    except Exception as exc:
+                        self.status.configure(text=f"无法显示截图：{type(exc).__name__}: {exc}")
+                elif status == "inspected":
                     self._links = list(result.get("links") or [])
                     self.link_list.delete(0, "end")
                     for link in self._links:
@@ -211,6 +246,8 @@ class BrowserPanel:
                     self.url_entry.delete(0, "end")
                     self.url_entry.insert(0, result.get("url", ""))
                 elif status in {"navigated", "link_clicked"}:
+                    self._preview_image = None
+                    self.preview_label.configure(image="", text="页面已变化。点击“截图预览”刷新画面。")
                     self.url_entry.delete(0, "end")
                     self.url_entry.insert(0, result.get("url") or result.get("final_url", ""))
                     self._links = []
@@ -228,6 +265,8 @@ class BrowserPanel:
                 else:
                     self.status.configure(text=result.get("message") or raw)
                 if action == "close":
+                    self._preview_image = None
+                    self.preview_label.configure(image="", text="浏览器已关闭。")
                     self._links = []
                     self.link_list.delete(0, "end")
                     self.page_view.configure(state="normal")
