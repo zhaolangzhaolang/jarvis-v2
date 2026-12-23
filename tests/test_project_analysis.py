@@ -249,17 +249,17 @@ class ProjectAnalysisTests(unittest.TestCase):
             package = root / "samplepkg"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "first.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
-            (package / "second.py").write_text("def build():\\n    return 2\\n", encoding="utf-8")
+            (package / "first.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "second.py").write_text("def build():\n    return 2\n", encoding="utf-8")
             (package / "consumer.py").write_text(
-                "def use_first():\\n"
-                "    from .first import build\\n"
-                "    return build()\\n"
-                "def use_second():\\n"
-                "    from .second import build as make\\n"
-                "    return make()\\n"
-                "def no_import():\\n"
-                "    return build()\\n",
+                "def use_first():\n"
+                "    from .first import build\n"
+                "    return build()\n"
+                "def use_second():\n"
+                "    from .second import build as make\n"
+                "    return make()\n"
+                "def no_import():\n"
+                "    return build()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
@@ -276,13 +276,13 @@ class ProjectAnalysisTests(unittest.TestCase):
             package = root / "samplepkg"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             (package / "consumer.py").write_text(
-                "def outer():\\n"
-                "    from .base import build\\n"
-                "    def inner():\\n"
-                "        return build()\\n"
-                "    return inner()\\n",
+                "def outer():\n"
+                "    from .base import build\n"
+                "    def inner():\n"
+                "        return build()\n"
+                "    return inner()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
