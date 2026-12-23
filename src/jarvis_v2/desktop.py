@@ -141,7 +141,10 @@ def task_detail_snapshot(task: dict) -> str:
                 lines.append(f"  {label}: {str(step[key])[:1000]}")
         for attempt in step.get("execution_attempts", [])[-5:]:
             lines.append(f"  ATTEMPT {attempt.get('id', '?')} / {attempt.get('status', '?')}")
-            lines.append(f"    {str(attempt.get('summary', ''))[:500]}")
+            if attempt.get("input_summary"):
+                lines.append(f"    INPUT: {str(attempt['input_summary'])[:500]}")
+            if attempt.get("summary"):
+                lines.append(f"    OUTPUT: {str(attempt['summary'])[:500]}")
             for event in attempt.get("tool_events", [])[:20]:
                 lines.append(f"    TOOL {event.get('tool_name', '?')} / {event.get('status', '?')}")
         from .execution_verifier import verify_execution_evidence
@@ -192,7 +195,8 @@ def task_evidence_review_snapshot(task: dict) -> str:
         lines.append(f"LATEST ATTEMPT  {latest.get('id', 'unknown')} / {latest.get('status', 'unknown')}" if latest else 'LATEST ATTEMPT  NONE')
         for attempt in attempts[-5:]:
             lines.append(f"  ATTEMPT {attempt.get('id', 'unknown')} / {attempt.get('status', 'unknown')} / START {attempt.get('started_at', '未记录')} / END {attempt.get('ended_at', '未记录')}")
-            if attempt.get('summary'): lines.append(f"    SUMMARY  {str(attempt['summary'])[:500]}")
+            if attempt.get('input_summary'): lines.append(f"    INPUT SUMMARY  {str(attempt['input_summary'])[:500]}")
+            if attempt.get('summary'): lines.append(f"    OUTPUT SUMMARY  {str(attempt['summary'])[:500]}")
             for event in attempt.get('tool_events', [])[:20]:
                 evidence = event.get('result_evidence') if isinstance(event, dict) else None
                 evidence_kind = evidence.get('kind', 'tool_return') if isinstance(evidence, dict) else 'no structured evidence'
@@ -267,12 +271,15 @@ def task_execution_timeline_snapshot(task: dict) -> str:
             started = attempt.get("started_at")
             ended = attempt.get("ended_at")
             add(started, 2, f"STEP {index}  ATTEMPT STARTED  {attempt_id}")
+            if attempt.get("input_summary"):
+                add(started, 3,
+                    f"STEP {index}  INPUT SUMMARY\n  {str(attempt['input_summary'])[:700]}")
             if ended:
                 add(ended, 4,
                     f"STEP {index}  ATTEMPT {str(attempt.get('status', 'unknown')).upper()}  {attempt_id}")
                 if attempt.get("summary"):
                     add(ended, 5,
-                        f"STEP {index}  ATTEMPT REPORT\n  {str(attempt['summary'])[:700]}")
+                        f"STEP {index}  OUTPUT SUMMARY\n  {str(attempt['summary'])[:700]}")
             for tool_event in attempt.get("tool_events", [])[:20]:
                 if not isinstance(tool_event, dict):
                     continue

@@ -500,6 +500,7 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
                     "id": "attempt-1", "status": "reported",
                     "started_at": "2026-12-22T10:01:00Z",
                     "ended_at": "2026-12-22T10:03:00Z",
+                    "input_summary": "只读检查目标文件",
                     "summary": "执行已报告，等待主人核验",
                     "tool_events": [{
                         "tool_name": "inspect_file", "status": "success",
@@ -514,6 +515,9 @@ class TestDesktopExecutionTimeline(unittest.TestCase):
         self.assertIn("in_progress -> blocked", rendered)
         self.assertIn("等待主人提供输入", rendered)
         self.assertIn("读取完成，等待主人核验", rendered)
+        self.assertIn("INPUT SUMMARY", rendered)
+        self.assertIn("只读检查目标文件", rendered)
+        self.assertIn("OUTPUT SUMMARY", rendered)
         self.assertIn("inspect_file", rendered)
         self.assertIn("工具级时间未单独记录", rendered)
         self.assertNotIn("10:02:00", rendered)

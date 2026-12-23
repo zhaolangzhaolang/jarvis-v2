@@ -406,6 +406,25 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.record_step_result(task["id"], 1, "  ")
 
+    def test_attempt_persists_bounded_input_summary_without_changing_step_state(self):
+        task = self.store.create("记录执行输入", ["按计划检查指定模块"])
+        self.store.update_step(task["id"], 1, "in_progress")
+
+        attempt = self.store.start_step_attempt(task["id"], 1, input_summary="只读检查：核对模块状态")
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        saved = reopened["steps"][0]["execution_attempts"][-1]
+
+        self.assertEqual(saved["input_summary"], "只读检查：核对模块状态")
+        self.assertEqual(saved["status"], "running")
+        self.assertEqual(reopened["steps"][0]["status"], "in_progress")
+        self.assertEqual(saved["id"], attempt["id"])
+
+    def test_attempt_rejects_empty_input_summary(self):
+        task = self.store.create("拒绝空输入摘要", ["检查步骤"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        with self.assertRaisesRegex(ValueError, "输入摘要"):
+            self.store.start_step_attempt(task["id"], 1, input_summary="  ")
+
     def test_step_cannot_be_confirmed_while_execution_attempt_is_running(self):
         task = self.store.create("执行中不能确认完成", ["等待执行结束"])
         self.store.update_step(task["id"], 1, "in_progress")

@@ -542,8 +542,10 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
-    def start_step_attempt(self, task_id: str, step_index: int) -> dict:
-        """Persist an execution attempt before handing work to the model."""
+    def start_step_attempt(
+        self, task_id: str, step_index: int, input_summary: str | None = None,
+    ) -> dict:
+        """Persist an execution attempt and a bounded, non-sensitive input summary."""
         tasks = self._read()
         for task in tasks:
             if task["id"] != task_id:
@@ -553,6 +555,14 @@ class TaskStore:
                 raise ValueError("步骤编号不存在")
             if step["status"] != "in_progress":
                 raise ValueError("只有 in_progress 步骤才能开始执行尝试")
+            if input_summary is not None and (
+                not isinstance(input_summary, str) or not input_summary.strip()
+            ):
+                raise ValueError("执行输入摘要必须是非空文本")
+            safe_input_summary = (
+                input_summary.strip() if input_summary is not None
+                else str(step.get("description", "")).strip()
+            )[:1000]
             unfinished = self._unfinished_step_dependencies(task, step)
             if unfinished:
                 indices = "、".join(str(index) for index in unfinished)
@@ -564,6 +574,7 @@ class TaskStore:
                 "id": uuid.uuid4().hex[:12],
                 "started_at": self._now(),
                 "status": "running",
+                "input_summary": safe_input_summary,
             }
             attempts.append(attempt)
             step["execution_attempts"] = attempts[-50:]
