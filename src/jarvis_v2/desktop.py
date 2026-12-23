@@ -2461,6 +2461,85 @@ class JarvisDesktop:
             self._execute_task(task["id"])
         ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
                    command=execute_selected_task).pack(side="left", padx=8)
+        def confirm_selected_step() -> None:
+            from tkinter import messagebox, simpledialog
+
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            selected_step = step_filter_var.get()
+            if selected_step == "all":
+                messagebox.showinfo("JARVIS", "请先在 STEP SCOPE 中选择一个具体步骤。", parent=window)
+                return
+            try:
+                step_index = int(selected_step)
+                review = prepare_desktop_step_confirmation(
+                    self.tools.task_store, task["id"], step_index,
+                )
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror("JARVIS", f"无法读取步骤审阅状态：{exc}", parent=window)
+                return
+            if not review["ready"]:
+                details = "\n".join(f"• {item}" for item in review["issues"][:8])
+                set_workspace_text(
+                    evidence_detail,
+                    f"OWNER CONFIRMATION BLOCKED\nTASK {task['id']} / STEP {step_index}\n\n{details}",
+                )
+                workspace.select(evidence_tab)
+                messagebox.showwarning(
+                    "尚不能确认", "当前步骤未达到主人确认门槛。请先处理证据审阅中的问题。",
+                    parent=window,
+                )
+                return
+            step = review["step"]
+            verification = review["verification"]
+            verified = "\n".join(
+                f"• {item.get('message', item.get('type', '已核验'))}"
+                for item in verification.get("verified_checks", [])
+            ) or "已达到主人审阅门槛。"
+            prompt = (
+                f"任务：{task.get('goal', task['id'])}\n"
+                f"步骤：{step.get('description', '')}\n"
+                f"最近执行结果：{str(step.get('last_result') or review['latest_attempt'].get('summary') or '无文本摘要')[:1200]}\n"
+                f"独立证据：\n{verified}\n\n"
+                "请填写你亲自核对的完成证据。此操作会把该步骤标记为完成，但不会自动执行下一步。"
+            )
+            evidence = simpledialog.askstring(
+                "主人确认步骤完成", prompt, parent=window,
+            )
+            if not evidence or not evidence.strip():
+                return
+            if not messagebox.askyesno(
+                "最终确认",
+                f"确认第 {step_index} 步已真实完成？\n\n主人证据：{evidence.strip()[:800]}\n\n"
+                "只有确认后才会更新任务状态；不会自动运行下一步。",
+                parent=window,
+            ):
+                return
+            try:
+                result = confirm_desktop_task_step(
+                    self.tools.task_store, ExperienceStore(),
+                    task["id"], step_index, evidence.strip(),
+                )
+                self._refresh_dashboard()
+                refresh()
+                if result["experience_warning"]:
+                    messagebox.showwarning("JARVIS", result["experience_warning"], parent=window)
+                elif result["next_step"] is None:
+                    messagebox.showinfo("JARVIS", "主人确认已保存；该任务所有步骤均已完成。", parent=window)
+                else:
+                    next_step = result["next_step"]
+                    messagebox.showinfo(
+                        "JARVIS",
+                        f"第 {step_index} 步已由主人确认。下一步：{next_step['index']} / "
+                        f"{next_step['description']}。JARVIS 不会自动执行下一步。",
+                        parent=window,
+                    )
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror("JARVIS", f"步骤确认失败：{exc}", parent=window)
+        ttk.Button(actions, text="确认所选步骤完成", style="Jarvis.TButton",
+                   command=confirm_selected_step).pack(side="left", padx=8)
         def open_timeline() -> None:
             task = selected_task()
             if task is None:
