@@ -926,6 +926,20 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(experience["status"], "resolved")
             self.assertEqual(experience["steps"][-1]["event"], "file_written")
 
+    def test_active_repair_consistency_requires_fingerprint_and_target_match(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            failed = {
+                "status": "failed", "target": "tests/test_active_identity.py",
+                "failed_test_ids": ["test_active_identity"], "error_summary": "IdentityAssertion",
+            }
+            record_repair_tool_event("run_tests", {}, json.dumps(failed))
+            active_path = Path(temp) / "active-repair.json"
+            active = json.loads(active_path.read_text(encoding="utf-8"))
+            active["issue_fingerprint"] = "f" * 64
+            active_path.write_text(json.dumps(active), encoding="utf-8")
+            recovery = json.loads(read_repair_recovery())
+            self.assertFalse(recovery["active_session_file_consistent"])
+
 
 if __name__ == "__main__":
     unittest.main()
