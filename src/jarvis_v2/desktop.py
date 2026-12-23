@@ -307,7 +307,7 @@ def capability_proposal_snapshot(item: dict, proposal_root: str | Path) -> str:
         content = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError, RuntimeError):
         return f"关联提案暂不可读：{proposal_id}"
-    return f"JARVIS / CAPABILITY PROPOSAL\\nPROPOSAL ID  {proposal_id}\\nMODE  READ-ONLY / OWNER REVIEW\\n\\n{content[:12000]}"
+    return f"JARVIS / CAPABILITY PROPOSAL\nPROPOSAL ID  {proposal_id}\nMODE  READ-ONLY / OWNER REVIEW\n\n{content[:12000]}"
 
 
 def filter_capability_items(items: list[dict], status: str = "all", query: str = "") -> list[dict]:
@@ -317,7 +317,7 @@ def filter_capability_items(items: list[dict], status: str = "all", query: str =
     if not isinstance(status, str) or not isinstance(query, str):
         raise ValueError("能力筛选条件必须是文本")
     normalized_status = status.strip().casefold() or "all"
-    if normalized_status != "all" and not normalized_status:
+    if normalized_status not in {"all", "planned", "available", "degraded", "retired"}:
         raise ValueError("无效能力状态")
     needle = query.strip().casefold()
     fields = ("capability_id", "name", "description", "status", "version",
