@@ -66,7 +66,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
     raw = str(result)
     summary = {"kind": "tool_return", "result_length": len(raw)}
     if tool_name in {
-        "browser_navigate", "browser_inspect", "browser_click_link",
+        "browser_navigate", "browser_inspect", "browser_inspect_controls", "browser_click_link",
     }:
         try:
             browser_result = json.loads(raw)
@@ -85,6 +85,15 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 http_status = browser_result.get("http_status")
                 if isinstance(http_status, int) and not isinstance(http_status, bool):
                     summary["http_status"] = http_status
+            elif tool_name == "browser_inspect_controls":
+                controls = browser_result.get("controls")
+                summary.update({
+                    "kind": "browser_controls_inspection",
+                    "result_status": status,
+                    "url": _summarize_browser_url(browser_result.get("url", "")),
+                    "control_count": len(controls) if isinstance(controls, list) else 0,
+                    "controls_truncated": browser_result.get("controls_truncated") is True,
+                })
             elif tool_name == "browser_inspect":
                 content = browser_result.get("content")
                 links = browser_result.get("links")
@@ -387,6 +396,14 @@ def format_tool_result_evidence(event: dict) -> str | None:
             f"浏览器导航：{evidence.get('result_status', 'unknown')}；"
             f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}；"
             f"URL：{evidence.get('url', 'unknown')}；HTTP：{http_status}"
+        )
+    if kind == "browser_controls_inspection":
+        return (
+            f"浏览器控件检查：{evidence.get('result_status', 'unknown')}；"
+            f"URL：{evidence.get('url', 'unknown')}；"
+            f"可见控件：{evidence.get('control_count', 0)}；"
+            f"列表截断：{'是' if evidence.get('controls_truncated') else '否'}；"
+            "未读取输入值，未执行交互"
         )
     if kind == "browser_inspection":
         return (
