@@ -53,7 +53,10 @@ def _summarize_browser_url(value: object) -> str:
         parsed = urlsplit(value)
     except ValueError:
         return ""
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+    if (
+        parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc
+        or parsed.username is not None or parsed.password is not None
+    ):
         return ""
     return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path, "", ""))[:2048]
 
