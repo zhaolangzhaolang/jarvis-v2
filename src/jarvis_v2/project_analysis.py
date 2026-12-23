@@ -574,7 +574,10 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             if target_path and symbol_name and symbol_name in {
                 name for name, paths in symbol_definitions.items() if target_path in paths
             } and target_path != relative:
-                reference = f"{relative}:{getattr(node, 'lineno', 1)} {evidence} {symbol_name}"
+                reference = (
+                    f"{relative}:{getattr(node, 'lineno', 1)} {evidence} {symbol_name} "
+                    f"(列 {getattr(node, 'col_offset', 0)})"
+                )
                 symbol_references.setdefault(target_path, set()).add(reference)
                 if id(node) in inheritance_node_ids:
                     inheritance_symbol_references.setdefault(target_path, set()).add(reference)
