@@ -710,6 +710,15 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("X" * 12000, prompt)
         self.assertNotIn("X" * 12001, prompt)
 
+    def test_task_step_prompt_guides_owner_reviewed_multi_file_development(self):
+        task = {"goal": "实现多文件代码开发能力", "id": "task-multi-file"}
+        step = {"index": 2, "description": "检查模块并提出跨文件修复", "status": "pending"}
+        prompt = app.build_task_step_prompt(task, step, project_context="模块：src/jarvis_v2")
+        self.assertIn("inspect_file", prompt)
+        self.assertIn("SHA-256", prompt)
+        self.assertIn("prepare_repair_batch", prompt)
+        self.assertIn("/approve-repair-batch", prompt)
+        self.assertIn("禁止调用 write_file", prompt)
     def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
         task = {"goal": "验证文件修改", "id": "task123"}
         step = {

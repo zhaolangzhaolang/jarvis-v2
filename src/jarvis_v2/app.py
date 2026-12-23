@@ -420,6 +420,14 @@ def build_task_step_prompt(
                 + proposal_text
                 + "\n请将提案目标和约束作为需求参考；如与当前源码、测试证据或主人明确要求冲突，先指出冲突并停止，不得据此绕过 /approve-repair。"
             )
+    prompt += (
+        "\\n\\n代码开发/修复步骤执行规范（仅在当前步骤确实涉及源码变更时适用）："
+        "先根据项目分析识别候选文件及依赖，再读取相关源码；对每个现有目标文件调用 inspect_file，"
+        "以返回的实际 SHA-256 作为 expected_sha256。新增文件使用 NEW_FILE，并确认父目录存在。"
+        "跨文件关联变更应整合为一次 prepare_repair_batch，附上精确测试目标；"
+        "不要把多个互不一致的单文件提案当作完整方案。禁止调用 write_file 直接落盘。"
+        "批次预览只是待审提案，必须等待主人 /approve-repair-batch，审批前不得声称代码已修改。"
+    )
     required_evidence = step.get("required_evidence", [])
     if required_evidence:
         prompt += (
