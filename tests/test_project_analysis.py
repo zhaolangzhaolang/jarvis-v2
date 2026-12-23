@@ -56,19 +56,19 @@ class ProjectAnalysisTests(unittest.TestCase):
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "base.py").write_text(
-                "class Base:\\n    pass\\ndef build():\\n    return Base()\\n",
+                "class Base:\n    pass\ndef build():\n    return Base()\n",
                 encoding="utf-8",
             )
             (package / "consumer.py").write_text(
-                "from samplepkg.base import Base as Parent\\n"
-                "import samplepkg.base as base_mod\\n"
-                "class Child(Parent):\\n    pass\\n"
-                "def make():\\n    return base_mod.build()\\n",
+                "from samplepkg.base import Base as Parent\n"
+                "import samplepkg.base as base_mod\n"
+                "class Child(Parent):\n    pass\n"
+                "def make():\n    return base_mod.build()\n",
                 encoding="utf-8",
             )
             (package / "unrelated.py").write_text(
-                "class Base:\\n    pass\\n"
-                "def unrelated():\\n    return Base()\\n",
+                "class Base:\n    pass\n"
+                "def unrelated():\n    return Base()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
@@ -78,7 +78,7 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("名称引用 Parent", report)
             self.assertIn("属性引用 build", report)
             self.assertIn("调用候选 build", report)
-            self.assertNotIn("unrelated.py 引用了 Base", report)
+            self.assertNotIn("unrelated.py:2 名称引用 Base", report)
 
     def test_resolves_local_relative_absolute_and_reverse_import_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
