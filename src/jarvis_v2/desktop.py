@@ -30,8 +30,7 @@ from .task_planner import create_task_plan
 from .tools import ToolRegistry
 from .execution_verifier import verify_execution_evidence
 from .repair_execution import (
-    attach_repair_task_context, list_pending_repair_approvals,
-    reject_pending_repair_approval,
+    list_pending_repair_approvals, reject_pending_repair_approval,
 )
 from .repair_log import find_repair_patterns, read_repair_history
 import json
@@ -91,7 +90,7 @@ def execute_desktop_task_step(
         ),
         verify_evidence=verify_execution_evidence,
     )
-    if outcome.get("status") != "completed":
+    if outcome.get("status") != "reported":
         return f"本步骤未启动：{outcome.get('status', 'unknown')}。请先检查任务状态。"
 
     attempt = outcome["attempt"]
