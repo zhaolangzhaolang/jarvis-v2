@@ -1177,6 +1177,7 @@ class TestDesktopCapabilityDevelopmentTask(unittest.TestCase):
             self.assertIsNone(linked["owner_approved_at"])
             self.assertEqual(persisted["status"], "pending")
             self.assertEqual(persisted["context"]["proposal_id"], "proposal-a")
+            self.assertEqual(persisted["context"]["capability_verification_step_index"], 6)
             self.assertIn("local browser adapter", persisted["context"]["proposal_content"])
             self.assertTrue(all(step["status"] == "pending" for step in persisted["steps"]))
             self.assertIn("主人审阅", persisted["steps"][3]["description"])

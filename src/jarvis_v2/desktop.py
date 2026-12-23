@@ -340,7 +340,7 @@ def create_capability_development_task(
             existing = task_store.get(linked_task_id)
         except (ValueError, KeyError):
             existing = None
-        if existing is not None:
+        if existing is not None and existing.get("status") in {"pending", "in_progress", "blocked"}:
             reused = dict(existing)
             reused["_reused"] = True
             return reused
@@ -360,6 +360,7 @@ def create_capability_development_task(
             "capability_id": capability_id.strip(),
             "proposal_id": proposal_id,
             "proposal_content": proposal_content[:10000],
+            "capability_verification_step_index": 6,
         },
     )
     linked = capability_registry.link_development_task(capability_id, task["id"])

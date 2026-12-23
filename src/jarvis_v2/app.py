@@ -642,6 +642,7 @@ def main() -> None:
                     "type": "capability_proposal",
                     "proposal_id": proposal_id,
                     "proposal_text": proposal_text,
+                    "capability_verification_step_index": 4,
                 })
                 capability_registry.link_development_task(capability_id, task["id"])
                 print(f"JARVIS: 已从成长提案创建开发任务 {task['id']}，共 {len(steps)} 步。")
@@ -711,6 +712,13 @@ def main() -> None:
                 verification_step_index = 4
                 if linked_task_id:
                     linked_task = task_store.get(linked_task_id)
+                    task_context = linked_task.get("context") or {}
+                    configured_step_index = task_context.get("capability_verification_step_index", 4)
+                    if (isinstance(configured_step_index, bool)
+                            or not isinstance(configured_step_index, int)
+                            or configured_step_index < 1):
+                        raise ValueError("关联开发任务的验收步骤编号无效；拒绝写入错误关联")
+                    verification_step_index = configured_step_index
                     if not any(step.get("index") == verification_step_index for step in linked_task.get("steps", [])):
                         raise ValueError(
                             f"关联开发任务 {linked_task_id} 不包含验收步骤 {verification_step_index}；拒绝写入错误关联"

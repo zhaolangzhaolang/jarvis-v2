@@ -956,7 +956,8 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
         task_store.get.return_value = {
             "id": "task-123",
             "status": "in_progress",
-            "steps": [{"index": 4, "status": "in_progress"}],
+            "context": {"capability_verification_step_index": 6},
+            "steps": [{"index": 6, "status": "in_progress"}],
         }
         registry = Mock()
         registry.get.side_effect = [
@@ -1009,7 +1010,7 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
 
         task_store.record_step_result.assert_called_once()
         args = task_store.record_step_result.call_args.args
-        self.assertEqual(args[:2], ("task-123", 4))
+        self.assertEqual(args[:2], ("task-123", 6))
         self.assertIn("tests/test_core.py: passed", args[2])
         self.assertIn("all tests passed", args[2])
         self.assertIn("不是步骤完成证明", args[2])
