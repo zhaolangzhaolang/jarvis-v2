@@ -6,8 +6,19 @@ import math
 import os
 import tempfile
 import uuid
+from functools import wraps
+
+from .storage_lock import InterProcessFileLock
 from datetime import datetime, timezone
 from pathlib import Path
+
+
+def _serialized_mutation(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._mutation_lock.acquire():
+            return method(self, *args, **kwargs)
+    return wrapped
 
 
 STATUSES = {"pending", "in_progress", "completed", "blocked"}
@@ -20,6 +31,7 @@ class TaskStore:
         configured_home = home if home is not None else os.getenv("JARVIS_HOME")
         root = Path(configured_home or Path.home() / ".jarvis-v2").expanduser()
         self.path = root / "tasks.json"
+        self._mutation_lock = InterProcessFileLock(root / "tasks.json.lock")
         # Read legacy default data when the new location is absent. The old
         # file is left untouched; the next normal write persists its contents
         # to the new location through the existing atomic-write path.
@@ -64,6 +76,7 @@ class TaskStore:
                 pass
             raise
 
+    @_serialized_mutation
     def create(
         self, goal: str, steps: list[str], context: dict | None = None,
         priority: str = "normal", step_dependencies: dict[int, list[int]] | None = None,
@@ -135,6 +148,7 @@ class TaskStore:
         self._write(tasks)
         return task
 
+    @_serialized_mutation
     def revise_pending_task(
         self, task_id: str, goal: str, steps: list[str],
         priority: str = "normal", step_dependencies: dict[int, list[int]] | None = None,
@@ -266,6 +280,7 @@ class TaskStore:
             "differences": differences, "identical": not differences,
         }
 
+    @_serialized_mutation
     def restore_plan_revision(self, task_id: str, revision_id: str) -> dict:
         """Restore an archived plan only while the current plan remains untouched and pending."""
         tasks = self._read()
@@ -313,6 +328,7 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    @_serialized_mutation
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
@@ -352,6 +368,7 @@ class TaskStore:
         self._write(tasks)
         return task
 
+    @_serialized_mutation
     def set_priority(self, task_id: str, priority: str) -> dict:
         """Change a task's scheduling priority with an auditable history event."""
         if not isinstance(priority, str) or priority not in {"urgent", "high", "normal", "low"}:
@@ -393,6 +410,7 @@ class TaskStore:
                 unfinished.append(dependency)
         return unfinished
 
+    @_serialized_mutation
     def update_step(
         self, task_id: str, step_index: int, status: str, completion_evidence: str | None = None,
         reason: str | None = None,
@@ -468,6 +486,7 @@ class TaskStore:
             task_id, step_index, "completed", completion_evidence=evidence.strip()
         )
 
+    @_serialized_mutation
     def record_step_result(self, task_id: str, step_index: int, result: str) -> dict:
         """Persist the latest execution report without changing the step status."""
         if not isinstance(result, str) or not result.strip():
@@ -492,6 +511,7 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    @_serialized_mutation
     def record_approved_repair_result(
         self, task_id: str, step_index: int, result: dict,
         files: list[dict] | None = None,
@@ -571,6 +591,7 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    @_serialized_mutation
     def record_repair_batch_review_summary(self, task_id: str, step_index: int, batch_id: str, summary: dict) -> dict:
         """Link a fully accepted, current per-file review without completing its task step."""
         if not isinstance(batch_id, str) or not batch_id.strip() or len(batch_id) > 80:
@@ -651,6 +672,7 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    @_serialized_mutation
     def start_step_attempt(
         self, task_id: str, step_index: int, input_summary: str | None = None,
     ) -> dict:
@@ -698,6 +720,7 @@ class TaskStore:
             return attempt
         raise ValueError("没有找到该任务")
 
+    @_serialized_mutation
     def finish_step_attempt(
         self, task_id: str, step_index: int, attempt_id: str,
         outcome: str, summary: str, tool_events: list[dict] | None = None,
@@ -830,6 +853,7 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    @_serialized_mutation
     def record_step_verification(
         self, task_id: str, step_index: int, attempt_id: str, verification: dict,
     ) -> dict:
