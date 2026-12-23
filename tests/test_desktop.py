@@ -720,6 +720,28 @@ class TestDesktopTaskWorkspaceSnapshots(unittest.TestCase):
         self.assertIn("[1] pending", views["detail"])
         self.assertIn("STEP 1", views["evidence"])
 
+    def test_workspace_views_can_be_scoped_to_one_step(self):
+        task = {
+            "id": "workspace-2", "goal": "步骤级追踪", "status": "in_progress",
+            "steps": [
+                {"index": 1, "description": "检查第一步", "status": "pending",
+                 "status_history": [{"type": "status", "from": None, "to": "pending", "at": "2026-12-23T08:00:00Z"}]},
+                {"index": 2, "description": "检查第二步", "status": "blocked",
+                 "status_history": [{"type": "status", "from": None, "to": "blocked", "at": "2026-12-23T08:01:00Z"}]},
+            ],
+        }
+        views = desktop.task_workspace_snapshots(task, step_index=2)
+        for view in views.values():
+            self.assertIn("检查第二步", view)
+            self.assertNotIn("检查第一步", view)
+
+    def test_workspace_step_scope_rejects_unknown_or_invalid_index(self):
+        task = {"id": "workspace-3", "steps": [{"index": 1, "description": "唯一步骤"}]}
+        with self.assertRaises(ValueError):
+            desktop.task_workspace_snapshots(task, step_index=9)
+        with self.assertRaises(ValueError):
+            desktop.task_workspace_snapshots(task, step_index=True)
+
 
 class TestDesktopTaskEvidenceReview(unittest.TestCase):
     def test_evidence_review_uses_persisted_required_evidence_and_owner_history(self):
