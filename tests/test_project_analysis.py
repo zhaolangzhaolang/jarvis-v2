@@ -771,5 +771,24 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertEqual(report.count("无法静态确认目标"), 1)
 
 
+    def test_dynamic_import_nonlocal_skips_multiple_nested_class_scopes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "def outer():\\n"
+                "    from importlib import import_module as load\\n"
+                "    class Outer:\\n"
+                "        class Inner:\\n"
+                "            def method(self, name):\\n"
+                "                nonlocal load\\n"
+                "                return load(name)\\n"
+                "    return Outer\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
+
 if __name__ == "__main__":
     unittest.main()
