@@ -164,7 +164,9 @@ def analyze_project() -> str:
         is_package = relative.endswith("/__init__.py") or relative == "__init__.py"
         package = module_name if is_package else module_name.rpartition(".")[0]
         package_parts = package.split(".") if package else []
-        for node in ast.walk(tree):
+        # Only module-level imports enter the module binding table. Imports in
+        # functions/classes are handled conservatively as local shadowing below.
+        for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 symbol_definitions.setdefault(node.name, set()).add(relative)
                 if isinstance(node, ast.ClassDef):
@@ -209,6 +211,50 @@ def analyze_project() -> str:
                         bindings[local_name] = (target_path, "__module__")
         import_bindings[relative] = bindings
 
+    def is_shadowed(tree: ast.AST, node: ast.AST, name: str) -> bool:
+        """Return true when a nearer function/class scope binds name locally.
+
+        This intentionally errs on the side of suppressing a candidate: dynamic
+        Python name resolution is not fully modeled by this lightweight report.
+        """
+        parents: dict[ast.AST, ast.AST] = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                parents[child] = parent
+
+        scopes: list[ast.AST] = []
+        current = parents.get(node)
+        while current is not None:
+            if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                scopes.append(current)
+            elif isinstance(current, ast.ClassDef):
+                # Class namespaces are not closure scopes for methods.
+                if not scopes:
+                    scopes.append(current)
+                else:
+                    break
+            current = parents.get(current)
+
+        for scope in scopes:
+            bound: set[str] = set()
+            for child in ast.walk(scope):
+                if child is not scope and isinstance(
+                    child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+                ):
+                    continue
+                if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                    bound.add(child.id)
+                elif isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and child is not scope:
+                    bound.add(child.name)
+                elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                    for imported in child.names:
+                        bound.add(imported.asname or imported.name.split(".")[0])
+                elif isinstance(child, ast.arg):
+                    bound.add(child.arg)
+            if name in bound:
+                return True
+        return False
+
     symbol_references: dict[str, set[str]] = {}
     for relative, tree in parsed.items():
         bindings = import_bindings.get(relative, {})
@@ -217,13 +263,15 @@ def analyze_project() -> str:
             symbol_name: str | None = None
             evidence = "引用"
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                if is_shadowed(tree, node, node.id):
+                    continue
                 binding = bindings.get(node.id)
                 if binding and binding[1] is not None:
                     target_path, symbol_name = binding
                     evidence = f"名称引用 {node.id}"
             elif isinstance(node, ast.Attribute):
                 parts = dotted_name(node)
-                if len(parts) >= 2 and parts[0] in bindings:
+                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(tree, node, parts[0]):
                     bound_path, bound_symbol = bindings[parts[0]]
                     if bound_symbol == "__module__":
                         # Resolve module aliases such as "import pkg.mod as m; m.Symbol".
@@ -246,13 +294,13 @@ def analyze_project() -> str:
             func = call.func
             target_path = None
             symbol_name = None
-            if isinstance(func, ast.Name) and func.id in bindings:
+            if isinstance(func, ast.Name) and func.id in bindings and not is_shadowed(tree, func, func.id):
                 bound_path, bound_symbol = bindings[func.id]
                 if bound_symbol != "__module__":
                     target_path, symbol_name = bound_path, bound_symbol
             elif isinstance(func, ast.Attribute):
                 parts = dotted_name(func)
-                if len(parts) >= 2 and parts[0] in bindings:
+                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(tree, func, parts[0]):
                     bound_path, bound_symbol = bindings[parts[0]]
                     if bound_symbol == "__module__":
                         if len(parts) == 2:

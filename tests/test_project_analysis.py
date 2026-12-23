@@ -84,6 +84,31 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("调用候选 build", report)
             self.assertNotIn("unrelated.py:2 名称引用 Base", report)
 
+    def test_symbol_resolution_respects_function_scopes_and_shadowing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\\n"
+                "def imported_call():\\n    return build()\\n"
+                "def parameter_shadow(build):\\n    return build()\\n"
+                "def local_shadow():\\n    build = lambda: 2\\n    return build()\\n"
+                "def local_import():\\n    from .base import build\\n    return build()\\n"
+                "def unaffected():\\n    return build()\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:2 调用候选 build", report)
+            self.assertIn("consumer.py:10 调用候选 build", report)
+            self.assertNotIn("consumer.py:4 调用候选 build", report)
+            self.assertNotIn("consumer.py:6 调用候选 build", report)
+            self.assertNotIn("consumer.py:8 调用候选 build", report)
+
     def test_resolves_local_relative_absolute_and_reverse_import_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
