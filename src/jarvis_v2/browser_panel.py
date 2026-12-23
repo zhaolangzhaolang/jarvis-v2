@@ -53,12 +53,12 @@ class BrowserPanel:
                 if self.window.winfo_exists():
                     self.window.deiconify()
                     self.window.lift()
-                    self._poll()
                     return
             except tk.TclError:
                 pass
 
         self._tk = tk
+        self._buttons = []
         window = tk.Toplevel(self.root)
         self.window = window
         window.title("JARVIS  /  BROWSER CONTROL")
@@ -213,6 +213,11 @@ class BrowserPanel:
                 elif status in {"navigated", "link_clicked"}:
                     self.url_entry.delete(0, "end")
                     self.url_entry.insert(0, result.get("url") or result.get("final_url", ""))
+                    self._links = []
+                    self.link_list.delete(0, "end")
+                    self.page_view.configure(state="normal")
+                    self.page_view.delete("1.0", "end")
+                    self.page_view.configure(state="disabled")
                     self.status.configure(
                         text=f"页面已导航：{result.get('title', '')}。可点击“检查页面”读取内容。"
                     )
