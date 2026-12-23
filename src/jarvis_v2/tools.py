@@ -274,11 +274,6 @@ class ToolRegistry:
         if name == "browser_inspect_controls":
             return self.browser_inspect_controls()
         if name == "prepare_browser_action_plan":
-            actions = arguments.get("actions")
-            if not isinstance(actions, list):
-                raise ValueError("prepare_browser_action_plan 参数 actions 必须是数组")
-            return self.prepare_browser_action_plan(actions)
-        if name == "prepare_browser_action_plan":
             actions = argument.get("actions") if isinstance(argument, dict) else None
             if not isinstance(actions, list):
                 raise ValueError("prepare_browser_action_plan 参数 actions 必须是数组")
