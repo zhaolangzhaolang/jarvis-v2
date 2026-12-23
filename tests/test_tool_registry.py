@@ -323,5 +323,35 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "必须是文本"):
             self.tools.call_from_model("read_webpage", {"url": ["https://example.com"]})
 
+
+    def test_copy_to_clipboard_tool_is_registered_and_routes_model_request(self) -> None:
+        self.assertIn("copy_to_clipboard", self.tools.names())
+        with patch("jarvis_v2.tools.copy_local_clipboard", return_value="已复制 12 个字符") as copy:
+            result = self.tools.call_from_model(
+                "copy_to_clipboard", {"text": "hello, JARVIS"},
+            )
+        self.assertEqual(result, "已复制 12 个字符")
+        copy.assert_called_once_with("hello, JARVIS")
+
+    def test_copy_to_clipboard_direct_call_requires_text_object(self) -> None:
+        with patch("jarvis_v2.tools.copy_local_clipboard", return_value="copied") as copy:
+            self.assertEqual(
+                self.tools.call("copy_to_clipboard", {"text": "hello"}),
+                "copied",
+            )
+        copy.assert_called_once_with("hello")
+        with self.assertRaisesRegex(ValueError, "参数对象"):
+            self.tools.call("copy_to_clipboard", "hello")
+
+    def test_copy_to_clipboard_model_schema_requires_explicit_text(self) -> None:
+        spec = next(
+            item["function"] for item in self.tools.model_tool_specs()
+            if item["function"]["name"] == "copy_to_clipboard"
+        )
+        self.assertEqual(spec["parameters"]["required"], ["text"])
+        self.assertEqual(spec["parameters"]["properties"]["text"]["maxLength"], 100000)
+        self.assertIn("明确要求", spec["description"])
+        self.assertIn("不会读取剪贴板", spec["description"])
+
 if __name__ == "__main__":
     unittest.main()
