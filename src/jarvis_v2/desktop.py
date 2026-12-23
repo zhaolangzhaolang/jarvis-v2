@@ -156,12 +156,20 @@ def task_detail_snapshot(task: dict) -> str:
 
 
 
-def task_workspace_snapshots(task: dict) -> dict[str, str]:
-    """Build all task workspace views from one consistent persisted task snapshot."""
+def task_workspace_snapshots(task: dict, step_index: int | None = None) -> dict[str, str]:
+    """Build consistent workspace views, optionally scoped to one persisted step."""
+    scoped_task = task
+    if step_index is not None:
+        if isinstance(step_index, bool) or not isinstance(step_index, int):
+            raise ValueError("步骤编号必须是整数")
+        matching = [step for step in task.get("steps", []) if step.get("index") == step_index]
+        if not matching:
+            raise ValueError("任务中不存在所选步骤")
+        scoped_task = {**task, "steps": matching}
     return {
-        "detail": task_detail_snapshot(task),
-        "timeline": task_execution_timeline_snapshot(task),
-        "evidence": task_evidence_review_snapshot(task),
+        "detail": task_detail_snapshot(scoped_task),
+        "timeline": task_execution_timeline_snapshot(scoped_task),
+        "evidence": task_evidence_review_snapshot(scoped_task),
     }
 
 
@@ -1325,8 +1333,19 @@ class JarvisDesktop:
                                    selectbackground="#075985", relief="flat",
                                    font=("Consolas", 9), exportselection=False)
         listing.pack(side="left", fill="y", padx=(0, 12))
-        workspace = ttk.Notebook(body)
-        workspace.pack(side="left", fill="both", expand=True)
+        workspace_panel = ttk.Frame(body, style="Jarvis.TFrame")
+        workspace_panel.pack(side="left", fill="both", expand=True)
+        step_scope = ttk.Frame(workspace_panel, style="Jarvis.TFrame")
+        step_scope.pack(fill="x", pady=(0, 6))
+        ttk.Label(step_scope, text="STEP SCOPE", style="Jarvis.TLabel").pack(side="left", padx=(0, 8))
+        step_filter_var = self._tk.StringVar(value="all")
+        step_picker = ttk.Combobox(
+            step_scope, textvariable=step_filter_var, width=28, state="readonly",
+            values=("all",),
+        )
+        step_picker.pack(side="left")
+        workspace = ttk.Notebook(workspace_panel)
+        workspace.pack(fill="both", expand=True)
         detail_tab = ttk.Frame(workspace, style="Jarvis.TFrame")
         timeline_tab = ttk.Frame(workspace, style="Jarvis.TFrame")
         evidence_tab = ttk.Frame(workspace, style="Jarvis.TFrame")
@@ -1364,9 +1383,25 @@ class JarvisDesktop:
             workspace.select(tab)
 
         def render_task_workspace(task: dict) -> None:
-            snapshots = task_workspace_snapshots(task)
+            steps = task.get("steps", [])[:50]
+            choices = ("all",) + tuple(str(step.get("index")) for step in steps)
+            step_picker.configure(values=choices)
+            if step_filter_var.get() not in choices:
+                step_filter_var.set("all")
+            selected_step = None if step_filter_var.get() == "all" else int(step_filter_var.get())
+            snapshots = task_workspace_snapshots(task, selected_step)
             for key, content in snapshots.items():
                 set_workspace_text(workspace_text[key][1], content)
+
+        def show_step_scope(_event: Any = None) -> None:
+            task = selected_task()
+            if task is None:
+                return
+            try:
+                current = self.tools.task_store.get(task["id"])
+                render_task_workspace(current)
+            except Exception as exc:
+                show_content(f"步骤视图暂不可读：{type(exc).__name__}")
 
         def selected_task() -> dict | None:
             selection = listing.curselection()
@@ -1400,6 +1435,7 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
+                step_filter_var.set("all")
                 render_task_workspace(current)
                 workspace.select(detail_tab)
             except Exception as exc:
@@ -1419,6 +1455,7 @@ class JarvisDesktop:
                 show_content(f"任务列表暂不可读：{type(exc).__name__}")
 
         listing.bind("<<ListboxSelect>>", show_selected)
+        step_picker.bind("<<ComboboxSelected>>", show_step_scope)
         search_var.trace_add("write", apply_filters)
         status_picker.bind("<<ComboboxSelected>>", apply_filters)
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
@@ -1526,7 +1563,8 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
-                show_content(task_execution_timeline_snapshot(current), "timeline")
+                render_task_workspace(current)
+                workspace.select(timeline_tab)
             except Exception as exc:
                 show_content(f"执行时间线暂不可读：{type(exc).__name__}", "timeline")
         def open_evidence_review() -> None:
@@ -1536,7 +1574,8 @@ class JarvisDesktop:
                 return
             try:
                 current = self.tools.task_store.get(task["id"])
-                show_content(task_evidence_review_snapshot(current), "evidence")
+                render_task_workspace(current)
+                workspace.select(evidence_tab)
             except Exception as exc:
                 show_content(f"证据审阅暂不可读：{type(exc).__name__}", "evidence")
         ttk.Button(actions, text="执行时间线",
