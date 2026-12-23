@@ -107,3 +107,7 @@ py -3.11 -m jarvis_v2
 ```
 
 JARVIS 可以查看工作区顶层结构、读取和检查 UTF-8 文本文件（检查结果包含 SHA-256）、搜索代码，并静态分析 Python 项目模块、符号、导入关系和语法问题。项目静态分析不会执行项目代码；文件修改需主人明确要求，并通过备份与 SHA-256 校验；会跳过常见依赖/构建目录，并限制单文件读取大小。建议在项目根目录启动，或设置 JARVIS_WORKSPACE。
+
+## Development Loop 状态
+
+`/task-show <任务ID>` 会只读评估每个步骤的开发闭环状态：`planned`、`awaiting_owner_approval`、`approved`、`executing`、`verifying`、`verified`、`verification_failed`、`verification_timeout`、`partial_write`、`blocked` 或 `needs_recovery`。评估只使用持久化步骤、获批修复结果和未完成恢复批次证据；计划和批准不会被当作执行，缺少测试通过及零退出码证据不会标记为 verified。该状态评估只读，不修改任务、不批准提案、不触发执行或自动重试；步骤完成仍需主人核验并使用 `/task-confirm`。

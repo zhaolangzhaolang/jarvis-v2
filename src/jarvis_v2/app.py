@@ -25,6 +25,7 @@ from .capability_growth import CapabilityGrowthEngine
 from .capability_registry import CapabilityRegistry
 from .experience_store import ExperienceStore
 from .knowledge_reasoner import KnowledgeReasoner
+from .development_cycle import evaluate_development_cycle
 
 SYSTEM = (
     "你是 JARVIS V2，一个由主人掌握方向和控制权的私人智能体。"
@@ -1669,6 +1670,14 @@ def main() -> None:
                 for review in review_history:
                     reviews_by_step.setdefault(review["step_index"], []).append(review)
                 for step in task["steps"]:
+                    step_batches = [
+                        batch for batch in consistency_snapshot.get("interrupted_batches", [])
+                        if isinstance(batch.get("task_context"), dict)
+                        and batch["task_context"].get("task_id") == task["id"]
+                        and batch["task_context"].get("step_index") == step.get("index")
+                    ]
+                    cycle = evaluate_development_cycle(step, step_batches)
+                    print(f"  开发闭环：{cycle['status']}；{cycle['reason']}（只读）")
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
                     for review in reviews_by_step.get(step["index"], []):
                         print(
