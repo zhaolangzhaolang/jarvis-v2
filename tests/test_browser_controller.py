@@ -141,12 +141,12 @@ class BrowserControllerTests(unittest.TestCase):
         page = FakePage()
         page.url = "https://example.com"
         page.controls = [{
-            "tag": "input", "type": "email", "label": "Email",
+            "tag": "input", "id": "email-field", "type": "email", "label": "Email",
             "name": "email", "placeholder": "name@example.com",
             "disabled": False,
         }]
         expected = {key: page.controls[0][key] for key in
-                    ("tag", "type", "label", "name", "placeholder")}
+                    ("tag", "id", "type", "label", "name", "placeholder")}
         with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
             result = json.loads(self.controller._dispatch(FakeContext(page), "fill_text", {
                 "page_url": page.url, "control_index": 1,
@@ -161,11 +161,11 @@ class BrowserControllerTests(unittest.TestCase):
         page = FakePage()
         page.url = "https://example.com"
         page.controls = [{
-            "tag": "input", "type": "password", "label": "Password",
+            "tag": "input", "id": "password-field", "type": "password", "label": "Password",
             "name": "password", "placeholder": "", "disabled": False,
         }]
         expected = {key: page.controls[0][key] for key in
-                    ("tag", "type", "label", "name", "placeholder")}
+                    ("tag", "id", "type", "label", "name", "placeholder")}
         with self.assertRaisesRegex(ValueError, "普通文本控件"):
             self.controller._dispatch(FakeContext(page), "fill_text", {
                 "page_url": page.url, "control_index": 1,
