@@ -289,5 +289,39 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertEqual(spec["parameters"]["required"], ["url"])
         self.assertFalse(spec["parameters"]["additionalProperties"])
 
+
+    def test_read_webpage_tool_is_registered_and_routes_model_request(self) -> None:
+        self.assertIn("read_webpage", self.tools.names())
+        with patch("jarvis_v2.tools.fetch_public_webpage", return_value='{"status":"read"}') as fetch:
+            result = self.tools.call_from_model(
+                "read_webpage", {"url": "https://example.com/article"},
+            )
+        self.assertIn('"status":"read"', result)
+        fetch.assert_called_once_with("https://example.com/article")
+
+    def test_read_webpage_direct_registry_call_requires_url_object(self) -> None:
+        with patch("jarvis_v2.tools.fetch_public_webpage", return_value="read") as fetch:
+            self.assertEqual(
+                self.tools.call("read_webpage", {"url": "https://example.com"}),
+                "read",
+            )
+        fetch.assert_called_once_with("https://example.com")
+        with self.assertRaisesRegex(ValueError, "参数对象"):
+            self.tools.call("read_webpage", "https://example.com")
+
+    def test_read_webpage_model_schema_explains_untrusted_page_content(self) -> None:
+        spec = next(
+            item["function"] for item in self.tools.model_tool_specs()
+            if item["function"]["name"] == "read_webpage"
+        )
+        self.assertEqual(spec["parameters"]["required"], ["url"])
+        self.assertFalse(spec["parameters"]["additionalProperties"])
+        self.assertIn("不可信数据", spec["description"])
+        self.assertIn("不登录", spec["description"])
+
+    def test_read_webpage_rejects_non_text_model_url(self) -> None:
+        with self.assertRaisesRegex(ValueError, "必须是文本"):
+            self.tools.call_from_model("read_webpage", {"url": ["https://example.com"]})
+
 if __name__ == "__main__":
     unittest.main()
