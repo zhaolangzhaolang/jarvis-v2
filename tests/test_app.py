@@ -133,6 +133,18 @@ class TestTaskRepairReviewGate(unittest.TestCase):
         self.assertEqual([item["record_version"] for item in history], [1, 2])
         self.assertEqual([item["latest_version"] for item in history], [2, 2])
 
+    def test_task_repair_gate_never_falls_back_to_an_older_matching_version(self):
+        batch = self._batch()
+        linked = self._linked_record(batch)
+        old_current = dict(linked, record_version=1, recorded_at="t1")
+        newest_stale = dict(linked, record_version=2, snapshot_sha256="f" * 64, recorded_at="t2")
+        gate = app.evaluate_task_repair_review_gate(
+            self._task([old_current, newest_stale]),
+            {"interrupted_batches": [batch]},
+        )
+        self.assertEqual(gate["status"], "link_required")
+        self.assertEqual(gate["batches"][0]["latest_linked_version"], 2)
+
     def test_task_repair_gate_only_blocks_the_matching_task_step(self):
         batch = self._batch("review_required", task_id="task-b", step_index=2)
         other_step = self._batch("review_required", task_id="task-a", step_index=1)

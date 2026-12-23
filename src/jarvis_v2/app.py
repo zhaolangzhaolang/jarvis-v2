@@ -399,7 +399,7 @@ def format_task_repair_recovery(task_id: str, recovery_snapshot: str | dict) -> 
 
 
 def evaluate_task_repair_review_gate(task: dict, recovery_snapshot: str | dict) -> dict:
-    """Require fresh per-file review evidence to be linked before resuming an interrupted repair step."""
+    """Require the newest linked review version to match the live recovery snapshot."""
     data = json.loads(recovery_snapshot) if isinstance(recovery_snapshot, str) else recovery_snapshot
     if not isinstance(data, dict):
         raise ValueError("恢复记录必须是 JSON 对象")
@@ -419,13 +419,28 @@ def evaluate_task_repair_review_gate(task: dict, recovery_snapshot: str | dict) 
             continue
         if context.get("step_index") != step_index:
             continue
+        batch_id = batch.get("batch_id")
         summary = batch.get("review_summary") or {}
+        versions = [
+            item for item in linked_reviews
+            if isinstance(item, dict) and item.get("batch_id") == batch_id
+        ]
+        latest = max(
+            versions,
+            key=lambda item: (
+                item.get("record_version", 0)
+                if isinstance(item.get("record_version", 0), int)
+                and not isinstance(item.get("record_version", 0), bool) else 0
+            ),
+            default=None,
+        )
+        latest_version = latest.get("record_version", 0) if latest else None
         if summary.get("status") != "all_files_accepted_current":
             results.append({
-                "batch_id": batch.get("batch_id"),
-                "status": "review_required",
+                "batch_id": batch_id, "status": "review_required",
                 "accepted_current_count": summary.get("accepted_current_count", 0),
                 "file_count": summary.get("file_count", 0),
+                "latest_linked_version": latest_version,
             })
             continue
         files = [
@@ -439,18 +454,19 @@ def evaluate_task_repair_review_gate(task: dict, recovery_snapshot: str | dict) 
         ]
         encoded = json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         current_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-        linked = next((
-            item for item in linked_reviews
-            if isinstance(item, dict)
-            and item.get("batch_id") == batch.get("batch_id")
-            and item.get("status") == "all_files_accepted_current"
-            and item.get("snapshot_sha256") == current_digest
-            and item.get("file_count") == len(files)
-        ), None)
+        linked = (
+            latest if latest
+            and latest.get("status") == "all_files_accepted_current"
+            and latest.get("snapshot_sha256") == current_digest
+            and latest.get("file_count") == len(files)
+            else None
+        )
         results.append({
-            "batch_id": batch.get("batch_id"),
+            "batch_id": batch_id,
             "status": "ready" if linked else "link_required",
             "file_count": len(files),
+            "latest_linked_version": latest_version,
+            "current_snapshot_sha256": current_digest,
         })
     if any(item["status"] == "review_required" for item in results):
         status = "review_required"
@@ -461,7 +477,6 @@ def evaluate_task_repair_review_gate(task: dict, recovery_snapshot: str | dict) 
     else:
         status = "no_gate"
     return {"status": status, "batches": results}
-
 
 def evaluate_task_repair_review_history(task: dict, recovery_snapshot: str | dict) -> list[dict]:
     """Compare every persisted review version with the latest read-only recovery snapshot."""
