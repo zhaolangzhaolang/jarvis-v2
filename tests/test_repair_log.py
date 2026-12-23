@@ -50,6 +50,63 @@ class RepairLogTests(unittest.TestCase):
 
 
 
+
+    def test_file_review_is_bound_to_current_file_snapshot_and_detects_later_change(self) -> None:
+        from jarvis_v2.repair_log import record_repair_batch_file_review
+
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            current = b"VALUE = 2"
+            (root / "sample.py").write_bytes(current)
+            expected = hashlib.sha256(b"VALUE = 1").hexdigest()
+            proposed = hashlib.sha256(current).hexdigest()
+            record_repair_batch_event(
+                "file-review-batch", "file_planned", path="sample.py",
+                operation="replace", expected_sha256=expected, proposed_sha256=proposed,
+            )
+            record_repair_batch_event("file-review-batch", "batch_started", test_target="all")
+            result = record_repair_batch_file_review(
+                "file-review-batch", "sample.py", "accept_current", "已核对当前文件内容与提案哈希。", workspace=root
+            )
+            self.assertEqual(result["reconciliation"], "matches_proposed")
+            recovered = read_repair_batch_recovery(workspace=root)[0]["files"][0]
+            self.assertEqual(recovered["owner_review"]["decision"], "accept_current")
+            self.assertTrue(recovered["owner_review"]["snapshot_current"])
+            self.assertEqual(recovered["owner_review"]["snapshot_sha256"], result["snapshot_sha256"])
+            self.assertEqual((root / "sample.py").read_bytes(), current)
+            (root / "sample.py").write_bytes(b"CHANGED")
+            recovered = read_repair_batch_recovery(workspace=root)[0]["files"][0]
+            self.assertFalse(recovered["owner_review"]["snapshot_current"])
+            self.assertEqual(recovered["reconciliation"], "conflict")
+
+    def test_file_review_rejects_conflict_for_acceptance_and_unknown_paths(self) -> None:
+        from jarvis_v2.repair_log import record_repair_batch_file_review
+
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            (root / "conflict.py").write_bytes(b"external")
+            record_repair_batch_event(
+                "conflict-review", "file_planned", path="conflict.py",
+                operation="replace", expected_sha256=hashlib.sha256(b"old").hexdigest(),
+                proposed_sha256=hashlib.sha256(b"new").hexdigest(),
+            )
+            record_repair_batch_event("conflict-review", "batch_started", test_target="all")
+            with self.assertRaisesRegex(ValueError, "不能接受"):
+                record_repair_batch_file_review(
+                    "conflict-review", "conflict.py", "accept_current", "核对冲突", workspace=root
+                )
+            with self.assertRaisesRegex(ValueError, "不属于"):
+                record_repair_batch_file_review(
+                    "conflict-review", "other.py", "investigate", "不属于批次", workspace=root
+                )
+            result = record_repair_batch_file_review(
+                "conflict-review", "conflict.py", "investigate", "需人工调查外部修改。", workspace=root
+            )
+            self.assertEqual(result["decision"], "investigate")
+            self.assertEqual((root / "conflict.py").read_bytes(), b"external")
+
     def test_owner_review_is_append_only_and_bound_to_recovery_snapshot(self) -> None:
         from jarvis_v2.repair_log import record_repair_batch_review
 
