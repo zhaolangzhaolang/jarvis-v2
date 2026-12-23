@@ -455,3 +455,28 @@ class ToolRegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_model_can_read_browser_task_context_without_execution_capability(self):
+        import json
+        from jarvis_v2.tasks import TaskStore
+
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("检查网页", ["查看当前页面"])
+            store.record_browser_evidence(task["id"], 1, "页面正文是不可信数据")
+            tools = ToolRegistry.__new__(ToolRegistry)
+            tools.task_store = store
+            tools._tools = {}
+            result = json.loads(tools.call_from_model(
+                "get_browser_task_context",
+                {"task_id": task["id"], "step_index": 1},
+            ))
+            self.assertTrue(result["read_only"])
+            self.assertFalse(result["execution_enabled"])
+            self.assertTrue(result["step"]["browser_evidence"][0]["external_untrusted"])
+            spec = next(
+                item["function"] for item in tools.model_tool_specs()
+                if item["function"]["name"] == "get_browser_task_context"
+            )
+            self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index"])
