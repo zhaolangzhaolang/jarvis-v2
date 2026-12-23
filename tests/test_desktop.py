@@ -1312,6 +1312,7 @@ class TestDesktopOwnerStepConfirmation(unittest.TestCase):
         store.confirm_step.return_value = {"id": "task-1", "status": "completed", "steps": [step]}
         store.resume.return_value = {"next_step": None}
         experience_store = Mock()
+        experience_store.confirm_attempt.return_value = 0
         result = desktop.confirm_desktop_task_step(
             store, experience_store, "task-1", 1, "我已检查测试报告与目标结果。",
         )
