@@ -1654,6 +1654,8 @@ def main() -> None:
                 for context_line in format_task_context(task):
                     print(f"  {context_line}")
                 consistency_snapshot = read_repair_recovery(50)
+                if isinstance(consistency_snapshot, str):
+                    consistency_snapshot = json.loads(consistency_snapshot)
                 for batch in consistency_snapshot.get("interrupted_batches", []):
                     context = batch.get("task_context") or {}
                     if isinstance(context, dict) and context.get("task_id") == task["id"]:
