@@ -302,6 +302,17 @@ def analyze_project() -> str:
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             continue
         bound: set[str] = set()
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            arguments = scope.args
+            bound.update(argument.arg for argument in (
+                *arguments.posonlyargs,
+                *arguments.args,
+                *arguments.kwonlyargs,
+            ))
+            if arguments.vararg:
+                bound.add(arguments.vararg.arg)
+            if arguments.kwarg:
+                bound.add(arguments.kwarg.arg)
         scope_nodes = [node for root in scope_roots(scope) for node in ast.walk(root)]
         for child in scope_nodes:
             if child is not scope:
