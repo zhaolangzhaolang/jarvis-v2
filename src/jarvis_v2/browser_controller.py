@@ -316,10 +316,12 @@ class BrowserController:
                     const tag = node.tagName.toLowerCase();
                     const labels = node.labels
                         ? Array.from(node.labels).map(label => label.innerText || '').join(' ') : '';
+                    const text = tag === 'button' || node.getAttribute('role') === 'button'
+                        ? (node.innerText || node.textContent || '') : '';
                     return {tag, id: (node.id || '').slice(0, 120),
                         role: (node.getAttribute('role') || '').toLowerCase(),
                         type: node.getAttribute('type') || '',
-                        label: (node.getAttribute('aria-label') || labels || '').trim().slice(0, 120),
+                        label: (node.getAttribute('aria-label') || labels || text).trim().slice(0, 120),
                         name: (node.getAttribute('name') || '').slice(0, 80),
                         placeholder: (node.getAttribute('placeholder') || '').slice(0, 120),
                         disabled: Boolean(node.disabled), required: Boolean(node.required)};
