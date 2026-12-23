@@ -383,7 +383,7 @@ def _events(limit: int = 2000) -> list[dict[str, Any]]:
         try:
             item = json.loads(raw_line.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            is_truncated_tail = offset == len(selected) - 1 and not raw_line.endswith(b"\\n")
+            is_truncated_tail = offset == len(selected) - 1 and not raw_line.endswith(b"\n")
             if is_truncated_tail:
                 break
             raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc

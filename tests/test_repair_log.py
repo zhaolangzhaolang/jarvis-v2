@@ -62,9 +62,9 @@ class RepairLogTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
             journal = Path(temp) / "repair-records.jsonl"
             journal.write_bytes(
-                b'{"event":"first"}\\n'
-                b'{not-json}\\n'
-                b'{"event":"last"}\\n'
+                b'{"event":"first"}\n'
+                b'{not-json}\n'
+                b'{"event":"last"}\n'
             )
             with self.assertRaisesRegex(ValueError, "第 2 行损坏"):
                 _events()
