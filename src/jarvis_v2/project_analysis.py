@@ -534,8 +534,18 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         return any(name in scope_bindings.get(scope, set()) for scope in scopes)
 
     symbol_references: dict[str, set[str]] = {}
+    inheritance_symbol_references: dict[str, set[str]] = {}
     for relative, tree in parsed.items():
         bindings = import_bindings.get(relative, {})
+        # Track the exact AST nodes used in class base expressions. Line-based
+        # classification can mislabel unrelated references on the same line.
+        inheritance_node_ids = {
+            id(child)
+            for definition in ast.walk(tree)
+            if isinstance(definition, ast.ClassDef)
+            for base_node in definition.bases
+            for child in ast.walk(base_node)
+        }
         for node in ast.walk(tree):
             target_path: str | None = None
             symbol_name: str | None = None
@@ -564,9 +574,10 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             if target_path and symbol_name and symbol_name in {
                 name for name, paths in symbol_definitions.items() if target_path in paths
             } and target_path != relative:
-                symbol_references.setdefault(target_path, set()).add(
-                    f"{relative}:{getattr(node, 'lineno', 1)} {evidence} {symbol_name}"
-                )
+                reference = f"{relative}:{getattr(node, 'lineno', 1)} {evidence} {symbol_name}"
+                symbol_references.setdefault(target_path, set()).add(reference)
+                if id(node) in inheritance_node_ids:
+                    inheritance_symbol_references.setdefault(target_path, set()).add(reference)
         for call in (item for item in ast.walk(tree) if isinstance(item, ast.Call)):
             func = call.func
             target_path = None
@@ -648,14 +659,13 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         inheritance_references: dict[str, list[str]] = {}
         direct_references: dict[str, list[str]] = {}
         for target in valid_targets:
+            inheritance_refs = inheritance_symbol_references.get(target, set())
             for reference in sorted(symbol_references.get(target, ())):
-                source_path, _, detail = reference.partition(":")
-                line_number = detail.split(" ", 1)[0]
-                is_base_line = any(
-                    f"(行 {line_number})" in base
-                    for base in class_bases.get(source_path, ())
+                destination = (
+                    inheritance_references
+                    if reference in inheritance_refs
+                    else direct_references
                 )
-                destination = inheritance_references if is_base_line else direct_references
                 destination.setdefault(target, []).append(reference)
         impact = select_affected_files(
             valid_targets, direct_references, inheritance_references, reverse_dependencies
