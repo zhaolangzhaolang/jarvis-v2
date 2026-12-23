@@ -1531,7 +1531,8 @@ class JarvisDesktop:
         self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._busy = False
         self._closed = False
-        self._browser_panel = BrowserPanel(root, tools)
+        self._pending_chat_tool_names: list[str] | None = None
+        self._browser_panel = BrowserPanel(root, tools, on_evidence=self._send_browser_evidence)
 
         root.title("JARVIS V2")
         root.geometry("1180x820")
@@ -3020,6 +3021,23 @@ class JarvisDesktop:
         if not message:
             return
         self.input.delete(0, "end")
+        tool_names = self._pending_chat_tool_names
+        self._pending_chat_tool_names = None
+        self._submit_message(message, tool_names=tool_names)
+
+    def _send_browser_evidence(self, message: str) -> None:
+        """Submit browser evidence after the owner explicitly requests analysis."""
+        if self._busy:
+            self.input.delete(0, "end")
+            self.input.insert(0, message)
+            self._pending_chat_tool_names = []
+            self.status.configure(text="JARVIS 正忙；复查证据已放入输入框，请稍后发送。")
+            return
+        self._submit_message(message, tool_names=[])
+
+    def _submit_message(self, message: str, *, tool_names: list[str] | None = None) -> None:
+        if self._busy or not isinstance(message, str) or not message.strip():
+            return
         self._append("owner", message)
         self._busy = True
         self.send_button.configure(state="disabled")
@@ -3030,7 +3048,9 @@ class JarvisDesktop:
 
         def work() -> None:
             try:
-                answer = ask_jarvis(self.brain, self.memory, self.tools, message)
+                answer = ask_jarvis(
+                    self.brain, self.memory, self.tools, message, tool_names=tool_names,
+                )
                 self._queue.put(("answer", answer or "（没有收到文本回复）"))
             except Exception as exc:
                 self._queue.put(("error", f"{type(exc).__name__}: {exc}"))
