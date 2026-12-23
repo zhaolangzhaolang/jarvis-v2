@@ -717,6 +717,10 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("inspect_file", prompt)
         self.assertIn("SHA-256", prompt)
         self.assertIn("prepare_repair_batch", prompt)
+        self.assertIn("反向依赖", prompt)
+        self.assertIn("A -> B 表示 A 导入 B", prompt)
+        self.assertIn("不得仅因存在 import", prompt)
+        self.assertIn("不得把静态 import 图误称为函数调用图", prompt)
         self.assertIn("/approve-repair-batch", prompt)
         self.assertIn("禁止调用 write_file", prompt)
     def test_non_development_task_prompt_omits_code_repair_instructions(self):
