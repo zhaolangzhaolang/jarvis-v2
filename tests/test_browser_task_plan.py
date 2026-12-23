@@ -1,0 +1,65 @@
+import json
+import unittest
+from jarvis_v2.browser_task_plan import build_browser_action_plan
+
+
+def snapshot(controls, url="https://example.com", truncated=False):
+    return json.dumps({"status":"controls_inspected","url":url,"controls":controls,
+                       "controls_truncated":truncated})
+
+
+class BrowserActionPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.controls = [
+            {"index":1,"tag":"input","type":"email","label":"Email","name":"email",
+             "placeholder":"name@example.com","disabled":False},
+            {"index":2,"tag":"textarea","type":"textarea","label":"Message","disabled":False},
+        ]
+
+    def plan(self, actions, raw=None, url="https://example.com"):
+        return json.loads(build_browser_action_plan(
+            url, raw or snapshot(self.controls), actions))
+
+    def test_prepares_review_only_plan(self):
+        result = self.plan([{"action":"fill_text","control_index":1,"value":"owner@example.com"}])
+        self.assertEqual(result["status"], "plan_prepared")
+        self.assertEqual(result["steps"][0]["control"]["label"], "Email")
+        self.assertEqual(result["steps"][0]["proposed_value"], "owner@example.com")
+        self.assertTrue(result["owner_approval_required"])
+        self.assertFalse(result["execution_enabled"])
+
+    def test_rejects_snapshot_url_mismatch(self):
+        with self.assertRaisesRegex(ValueError, "地址不一致"):
+            self.plan([{"action":"fill_text","control_index":1,"value":"x"}],
+                      url="https://other.example")
+
+    def test_rejects_sensitive_or_non_text_controls(self):
+        for control in ({"index":1,"tag":"input","type":"password"},
+                        {"index":1,"tag":"input","type":"file"},
+                        {"index":1,"tag":"button","type":"submit"},
+                        {"index":1,"tag":"input","type":"text","disabled":True}):
+            with self.subTest(control=control), self.assertRaises(ValueError):
+                self.plan([{"action":"fill_text","control_index":1,"value":"x"}],
+                          raw=snapshot([control]))
+
+    def test_rejects_truncated_snapshot(self):
+        with self.assertRaisesRegex(ValueError, "截断"):
+            self.plan([{"action":"fill_text","control_index":1,"value":"x"}],
+                      raw=snapshot(self.controls, truncated=True))
+
+    def test_rejects_unsupported_actions_and_duplicate_targets(self):
+        with self.assertRaisesRegex(ValueError, "尚未开放"):
+            self.plan([{"action":"click_button","control_index":1,"value":"go"}])
+        with self.assertRaisesRegex(ValueError, "重复"):
+            self.plan([{"action":"fill_text","control_index":1,"value":"a"},
+                       {"action":"fill_text","control_index":1,"value":"b"}])
+
+    def test_rejects_non_public_url(self):
+        with self.assertRaises(ValueError):
+            self.plan([{"action":"fill_text","control_index":1,"value":"x"}],
+                      raw=snapshot(self.controls, url="http://127.0.0.1"),
+                      url="http://127.0.0.1")
+
+
+if __name__ == "__main__":
+    unittest.main()
