@@ -64,14 +64,14 @@ class BrowserController:
 
     def close(self) -> str:
         with self._lock:
-            if self._closed:
-                return "浏览器会话已经关闭。"
             thread = self._thread
             if thread is None:
-                self._closed = True
                 return "浏览器会话尚未启动。"
             if not thread.is_alive():
-                self._closed = True
+                self._thread = None
+                self._ready.clear()
+                self._startup_error = None
+                self._closed = False
                 return "浏览器会话已停止。"
             if not self._ready.wait(timeout=20):
                 self._closed = True
@@ -84,7 +84,13 @@ class BrowserController:
             result = "已请求关闭浏览器会话；后台进程未能在时限内确认退出。"
         thread.join(timeout=2)
         with self._lock:
-            self._closed = True
+            if not thread.is_alive():
+                self._thread = None
+                self._ready.clear()
+                self._startup_error = None
+                self._closed = False
+            else:
+                self._closed = True
         return result
 
     @staticmethod
@@ -96,8 +102,13 @@ class BrowserController:
 
     def _submit(self, action: str, argument: Any = None) -> str:
         with self._lock:
+            if self._closed and self._thread is not None and not self._thread.is_alive():
+                self._thread = None
+                self._ready.clear()
+                self._startup_error = None
+                self._closed = False
             if self._closed:
-                raise RuntimeError("浏览器会话已关闭；请重新启动 JARVIS")
+                raise RuntimeError("浏览器会话正在关闭；请稍后重试")
             if self._thread is None:
                 self._thread = threading.Thread(
                     target=self._worker, name="jarvis-browser", daemon=True,
