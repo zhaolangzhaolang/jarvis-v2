@@ -31,6 +31,30 @@ def format_browser_link_label(link: dict) -> str:
     return f"{text}  —  {url}"
 
 
+def format_browser_action_evidence(result: dict) -> str:
+    """Summarize a completed one-step action and its read-only follow-up evidence."""
+    fill = result.get("fill") if isinstance(result.get("fill"), dict) else {}
+    page = result.get("page") if isinstance(result.get("page"), dict) else {}
+    controls = result.get("controls") if isinstance(result.get("controls"), dict) else {}
+    lines = [
+        "单步填写结果：已执行（未提交表单）",
+        f"页面：{str(fill.get('url') or page.get('url') or '')[:2048]}",
+        f"控件编号：{fill.get('control_index', 'unknown')}",
+        f"页面复查：{'成功' if page.get('status') == 'inspected' else '未完成'}",
+        f"控件复查：{'成功' if controls.get('status') == 'controls_inspected' else '未完成'}",
+    ]
+    if page.get("status") == "inspected":
+        lines.extend(["", "复查页面内容：", format_browser_page(page)])
+    if controls.get("status") == "controls_inspected":
+        lines.extend(["", "复查控件清单：", format_browser_controls(controls)])
+    if page.get("status") != "inspected":
+        lines.append(f"页面复查状态：{str(page.get('status') or 'unknown')[:80]}")
+    if controls.get("status") != "controls_inspected":
+        lines.append(f"控件复查状态：{str(controls.get('status') or 'unknown')[:80]}")
+    lines.append("以上复查不会读取或回显输入框当前值；请主人核对网页真实状态，再决定是否规划下一步。")
+    return "\\n".join(lines)
+
+
 def format_browser_controls(result: dict) -> str:
     """Format visible control metadata without exposing any live field values."""
     controls = result.get("controls")
@@ -280,10 +304,23 @@ class BrowserPanel:
                     self.tools.take_pending_browser_action_plan()
                 elif action == "approve_fill":
                     step = argument["steps"][0]
-                    result = self.tools.browser_fill_text_approved(
+                    fill_result = decode_browser_result(self.tools.browser_fill_text_approved(
                         argument["page_url"], step["control_index"],
                         step["control"], step["proposed_value"],
-                    )
+                    ))
+                    if fill_result.get("status") == "text_filled":
+                        # Re-read page structure after the approved action. These
+                        # follow-up reads never inspect live input values.
+                        page_result = decode_browser_result(self.tools.browser_inspect())
+                        controls_result = decode_browser_result(self.tools.browser_inspect_controls())
+                        result = json.dumps({
+                            "status": "text_filled_review",
+                            "fill": fill_result,
+                            "page": page_result,
+                            "controls": controls_result,
+                        }, ensure_ascii=False)
+                    else:
+                        result = json.dumps(fill_result, ensure_ascii=False)
                 elif action == "click_link":
                     result = self.tools.browser_click_link(argument)
                 elif action == "screenshot":
@@ -355,10 +392,26 @@ class BrowserPanel:
                     self.controls_view.configure(state="disabled")
                     self.page_tabs.select(2)
                     self.status.configure(text="填写计划已生成；尚未修改网页。请审阅后决定是否批准。")
-                elif status == "text_filled":
+                elif status == "text_filled_review":
                     self._pending_fill = None
                     self.fill_value_entry.delete(0, "end")
-                    self.status.configure(text="已按批准填写一个控件；没有提交表单。")
+                    self.page_view.configure(state="normal")
+                    self.page_view.delete("1.0", "end")
+                    page_result = result.get("page") or {}
+                    if page_result.get("status") == "inspected":
+                        self.page_view.insert("1.0", format_browser_page(page_result))
+                    else:
+                        self.page_view.insert("1.0", "填写后页面复查未完成；请手动重新检查页面。")
+                    self.page_view.configure(state="disabled")
+                    self.controls_view.configure(state="normal")
+                    self.controls_view.delete("1.0", "end")
+                    self.controls_view.insert("1.0", format_browser_action_evidence(result))
+                    self.controls_view.configure(state="disabled")
+                    if (result.get("controls") or {}).get("status") == "controls_inspected":
+                        self.page_tabs.select(2)
+                    else:
+                        self.page_tabs.select(1)
+                    self.status.configure(text="已批准填写一个控件，并完成只读复查；未提交表单。请核验结果后再规划下一步。")
                 elif status == "controls_inspected":
                     self._pending_fill = None
                     self.controls_view.configure(state="normal")
