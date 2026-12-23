@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tools import ToolRegistry
+from jarvis_v2.browser_controller import compute_control_snapshot_id
 from jarvis_v2.memory import Memory
 
 
@@ -32,15 +33,17 @@ class ToolRegistryTests(unittest.TestCase):
 
     def test_browser_action_plan_is_queued_for_owner_review_one_step_at_a_time(self):
         import json
+        controls = [{
+            "index": 1, "tag": "input", "id": "email", "type": "email",
+            "label": "Email", "name": "email", "placeholder": "",
+            "disabled": False, "required": False, "role": "",
+        }]
         snapshot = json.dumps({
             "status": "controls_inspected",
             "url": "https://example.com",
-            "controls": [{
-                "index": 1, "tag": "input", "id": "email", "type": "email",
-                "label": "Email", "name": "email", "placeholder": "",
-                "disabled": False,
-            }],
+            "controls": controls,
             "controls_truncated": False,
+            "snapshot_id": compute_control_snapshot_id("https://example.com", controls),
         })
         with patch.object(self.tools.browser, "inspect_controls", return_value=snapshot):
             plan = json.loads(self.tools.call_from_model(
