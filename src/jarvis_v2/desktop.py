@@ -215,7 +215,7 @@ def dashboard_tool_activity_snapshot(tasks: list[dict]) -> str:
             f"{event['tool']} / {event['status']}  ·  {event['at']}  ·  {event['task'][:36]}"
         )
     lines.append("工具时间锚定所属执行尝试结束时间；未记录独立调用时间。")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def capability_growth_snapshot(items: list[dict]) -> str:
@@ -247,7 +247,7 @@ def capability_growth_snapshot(items: list[dict]) -> str:
         lines.append(f"VERIFY {status.upper()}  {name} v{version}  ·  {at or '时间未记录'}")
     if not reports and not any(item.get("owner_approved_at") for item in items):
         lines.append("尚无已记录的验收或主人激活事件。")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 
@@ -1376,8 +1376,10 @@ class JarvisDesktop:
             self.tools.task_store, self.capabilities, self.memory, self.brain
         )
         self.tasks_value.configure(text=snapshot["tasks"])
-        self.operations_value.configure(text=snapshot["operations"])\n        self.tool_activity_value.configure(text=snapshot["tool_activity"])
-        self.capabilities_value.configure(text=snapshot["capabilities"])\n        self.growth_value.configure(text=snapshot["growth"])
+        self.operations_value.configure(text=snapshot["operations"])
+        self.tool_activity_value.configure(text=snapshot["tool_activity"])
+        self.capabilities_value.configure(text=snapshot["capabilities"])
+        self.growth_value.configure(text=snapshot["growth"])
         self.memory_value.configure(text=snapshot["memory"])
         self.owner_queue_value.configure(text=snapshot["owner_queue"])
         self.activity_value.configure(text=snapshot["activity"])
