@@ -124,6 +124,9 @@ class AgentOrchestrator:
                 "ready_for_owner_review": False,
                 "goal_completed": False,
             }
+        self.task_store.record_step_verification(task_id, step["index"], attempt["id"], verification)
+        updated_task = self.task_store.get(task_id)
+        updated_step = next(item for item in updated_task["steps"] if item["index"] == step["index"])
         experience_id = None
         if self.experience_store is not None:
             try:
