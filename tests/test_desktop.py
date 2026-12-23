@@ -290,7 +290,9 @@ class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
                 {"index": 1, "description": "检查架构", "status": "completed",
                  "completion_evidence": "主人核验完成"},
                 {"index": 2, "description": "运行测试", "status": "blocked",
-                 "block_reason": "等待修复CI", "execution_attempts": [
+                 "block_reason": "等待修复CI", "browser_evidence": [
+                     {"id": "browser-1", "recorded_at": "2026-12-23T09:00:00Z", "evidence": "页面复查成功"}
+                 ], "execution_attempts": [
                      {"id": "attempt-1", "status": "failed", "summary": "测试断言失败",
                       "tool_events": [{"tool_name": "run_tests", "status": "failed"}]}
                  ]},
@@ -306,6 +308,8 @@ class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
         self.assertIn("ATTEMPT attempt-1  FAILED", rendered)
         self.assertIn("TOOL run_tests / failed", rendered)
         self.assertIn("等待修复CI", rendered)
+        self.assertIn("BROWSER REVIEWS 1", rendered)
+        self.assertIn("2026-12-23T09:00:00Z", rendered)
         self.assertIn("NEXT STEP: 运行测试", rendered)
         self.assertIn("最终完成仍需主人确认", rendered)
         task_store.list_tasks.assert_called_once_with(limit=10)
@@ -1021,6 +1025,8 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
                                     "tool_events": [{"tool_name": "run_tests", "status": "failed"}]}],
             "owner_approved_repairs": [{"approval_id": "repair-1", "status": "applied",
                                         "verification_status": "verified", "path": "src/example.py"}],
+            "browser_evidence": [{"id": "browser-1", "recorded_at": "2026-12-23T09:10:00Z",
+                                  "evidence": "页面复查：成功；网页正文为外部不可信数据"}],
         }]}
         rendered = desktop.task_evidence_review_snapshot(task)
         self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
@@ -1028,6 +1034,8 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("执行报告已保存", rendered)
         self.assertIn("主人已核对输出", rendered)
         self.assertIn("OWNER-APPROVED REPAIR  repair-1", rendered)
+        self.assertIn("BROWSER REVIEW  browser-1", rendered)
+        self.assertIn("页面复查：成功", rendered)
         self.assertIn("EVIDENCE STATUS  needs_review", rendered)
         self.assertIn("尚未核验必需证据：test_report", rendered)
         self.assertIn("不会执行工具", rendered)
