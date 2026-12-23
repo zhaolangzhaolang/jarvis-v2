@@ -213,21 +213,44 @@ def analyze_project() -> str:
                         bindings[local_name] = (target_path, "__module__")
         import_bindings[relative] = bindings
 
-    def is_shadowed(tree: ast.AST, node: ast.AST, name: str) -> bool:
-        """Return true when a nearer function/class scope binds name locally.
+    parents: dict[ast.AST, ast.AST] = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
 
-        This intentionally errs on the side of suppressing a candidate: dynamic
-        Python name resolution is not fully modeled by this lightweight report.
-        """
-        parents: dict[ast.AST, ast.AST] = {}
-        for parent in ast.walk(tree):
-            for child in ast.iter_child_nodes(parent):
-                parents[child] = parent
+    scope_bindings: dict[ast.AST, set[str]] = {}
+    for scope in ast.walk(tree):
+        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        bound: set[str] = set()
+        for child in ast.walk(scope):
+            if child is not scope:
+                ancestor = parents.get(child)
+                nested_scope = False
+                while ancestor is not None and ancestor is not scope:
+                    if isinstance(ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                        nested_scope = True
+                        break
+                    ancestor = parents.get(ancestor)
+                if nested_scope:
+                    continue
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and child is not scope:
+                bound.add(child.name)
+            elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                bound.add(child.id)
+            elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                for imported in child.names:
+                    bound.add(imported.asname or imported.name.split(".")[0])
+            elif isinstance(child, ast.arg):
+                bound.add(child.arg)
+        scope_bindings[scope] = bound
 
+    def is_shadowed(node: ast.AST, name: str) -> bool:
+        """Conservatively suppress references shadowed by nearer lexical scopes."""
         scopes: list[ast.AST] = []
         current = parents.get(node)
         while current is not None:
-            if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 scopes.append(current)
             elif isinstance(current, ast.ClassDef):
                 # Class namespaces are not closure scopes for methods.
@@ -236,32 +259,7 @@ def analyze_project() -> str:
                 else:
                     break
             current = parents.get(current)
-
-        for scope in scopes:
-            bound: set[str] = set()
-            for child in ast.walk(scope):
-                if child is not scope:
-                    ancestor = parents.get(child)
-                    nested_scope = False
-                    while ancestor is not None and ancestor is not scope:
-                        if isinstance(ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-                            nested_scope = True
-                            break
-                        ancestor = parents.get(ancestor)
-                    if nested_scope:
-                        continue
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and child is not scope:
-                    bound.add(child.name)
-                elif isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
-                    bound.add(child.id)
-                elif isinstance(child, (ast.Import, ast.ImportFrom)):
-                    for imported in child.names:
-                        bound.add(imported.asname or imported.name.split(".")[0])
-                elif isinstance(child, ast.arg):
-                    bound.add(child.arg)
-            if name in bound:
-                return True
-        return False
+        return any(name in scope_bindings.get(scope, set()) for scope in scopes)
 
     symbol_references: dict[str, set[str]] = {}
     for relative, tree in parsed.items():
@@ -271,7 +269,7 @@ def analyze_project() -> str:
             symbol_name: str | None = None
             evidence = "引用"
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                if is_shadowed(tree, node, node.id):
+                if is_shadowed(node, node.id):
                     continue
                 binding = bindings.get(node.id)
                 if binding and binding[1] is not None:
@@ -279,7 +277,7 @@ def analyze_project() -> str:
                     evidence = f"名称引用 {node.id}"
             elif isinstance(node, ast.Attribute):
                 parts = dotted_name(node)
-                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(tree, node, parts[0]):
+                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(node, parts[0]):
                     bound_path, bound_symbol = bindings[parts[0]]
                     if bound_symbol == "__module__":
                         # Resolve module aliases such as "import pkg.mod as m; m.Symbol".
@@ -302,13 +300,13 @@ def analyze_project() -> str:
             func = call.func
             target_path = None
             symbol_name = None
-            if isinstance(func, ast.Name) and func.id in bindings and not is_shadowed(tree, func, func.id):
+            if isinstance(func, ast.Name) and func.id in bindings and not is_shadowed(func, func.id):
                 bound_path, bound_symbol = bindings[func.id]
                 if bound_symbol != "__module__":
                     target_path, symbol_name = bound_path, bound_symbol
             elif isinstance(func, ast.Attribute):
                 parts = dotted_name(func)
-                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(tree, func, parts[0]):
+                if len(parts) >= 2 and parts[0] in bindings and not is_shadowed(func, parts[0]):
                     bound_path, bound_symbol = bindings[parts[0]]
                     if bound_symbol == "__module__":
                         if len(parts) == 2:
