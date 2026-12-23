@@ -292,7 +292,7 @@ class BrowserController:
                     const tag = node.tagName.toLowerCase();
                     const labels = node.labels
                         ? Array.from(node.labels).map(label => label.innerText || '').join(' ') : '';
-                    return {tag, type: node.getAttribute('type') || '',
+                    return {tag, id: (node.id || '').slice(0, 120), type: node.getAttribute('type') || '',
                         label: (node.getAttribute('aria-label') || labels || '').trim().slice(0, 120),
                         name: (node.getAttribute('name') || '').slice(0, 80),
                         placeholder: (node.getAttribute('placeholder') || '').slice(0, 120),
@@ -304,6 +304,7 @@ class BrowserController:
             current = controls[index - 1]
             identity = {
                 "tag": str(current.get("tag") or "").lower(),
+                "id": str(current.get("id") or "")[:120],
                 "type": str(current.get("type") or "text").lower(),
                 "label": " ".join(str(current.get("label") or "").split()) or "未标注控件",
                 "name": str(current.get("name") or "")[:80],
@@ -315,7 +316,7 @@ class BrowserController:
             if tag not in {"input", "textarea"} or (tag == "input" and control_type not in
                     {"text", "email", "search", "url", "tel"}):
                 raise ValueError("目标不再是允许填写的普通文本控件")
-            locator = page.locator(selector).nth(index - 1)
+            locator = page.locator("input:visible, textarea:visible, select:visible, button:visible, [role='button']:visible").nth(index - 1)
             live = locator.evaluate("""node => ({tag: node.tagName.toLowerCase(),
                 type: node.getAttribute('type') || '',
                 label: (node.getAttribute('aria-label') || (node.labels ?
@@ -327,6 +328,7 @@ class BrowserController:
                     getComputedStyle(node).display !== 'none'}))""")
             live_identity = {
                 "tag": str(live.get("tag") or "").lower(),
+                "id": str(live.get("id") or "")[:120],
                 "type": str(live.get("type") or "text").lower(),
                 "label": " ".join(str(live.get("label") or "").split()) or "未标注控件",
                 "name": str(live.get("name") or "")[:80],
