@@ -63,9 +63,11 @@ def evaluate_development_cycle(step: dict[str, Any], repair_batches: list[dict[s
         state = latest.get("status")
         if state == "running":
             return result("executing", "当前步骤存在运行中的执行尝试。")
-        if state in {"interrupted", "unknown"}:
-            return result("needs_recovery", "最近一次执行尝试中断或状态未知，需要核对副作用。")
-        if state in {"reported", "failed"}:
+        if state == "blocked":
+            return result("blocked", "最近一次执行尝试因阻塞而结束；先处理阻塞原因。")
+        if state in {"interrupted", "unknown", "failed"}:
+            return result("needs_recovery", "最近一次执行尝试中断、失败或状态未知，需要核对副作用和执行结果。")
+        if state == "reported":
             return result("verifying", "执行尝试已返回报告，但仍需核验报告和实际结果。")
     if approval_status == "awaiting_owner_approval":
         return result("awaiting_owner_approval", "提案等待主人审阅；尚未执行。")

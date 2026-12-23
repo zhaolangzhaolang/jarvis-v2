@@ -17,6 +17,8 @@ class DevelopmentCycleTests(unittest.TestCase):
     def test_running_reported_and_interrupted_attempts(self):
         self.assertEqual(evaluate_development_cycle({"execution_attempts": [{"status": "running"}]})["status"], "executing")
         self.assertEqual(evaluate_development_cycle({"execution_attempts": [{"status": "reported"}]})["status"], "verifying")
+        self.assertEqual(evaluate_development_cycle({"execution_attempts": [{"status": "blocked"}]})["status"], "blocked")
+        self.assertEqual(evaluate_development_cycle({"execution_attempts": [{"status": "failed"}]})["status"], "needs_recovery")
         self.assertEqual(evaluate_development_cycle({"execution_attempts": [{"status": "interrupted"}]})["status"], "needs_recovery")
 
     def test_verified_repair_requires_passed_test_and_zero_exit(self):
