@@ -61,10 +61,11 @@ class RepairLogTests(unittest.TestCase):
     def test_event_reader_rejects_corruption_before_the_final_record(self) -> None:
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
             journal = Path(temp) / "repair-records.jsonl"
+            newline = bytes([10])
             journal.write_bytes(
-                b'{"event":"first"}\n'
-                b'{not-json}\n'
-                b'{"event":"last"}\n'
+                b'{"event":"first"}' + newline
+                + b'{not-json}' + newline
+                + b'{"event":"last"}' + newline
             )
             with self.assertRaisesRegex(ValueError, "第 2 行损坏"):
                 _events()
