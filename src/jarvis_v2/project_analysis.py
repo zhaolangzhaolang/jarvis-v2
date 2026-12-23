@@ -245,6 +245,32 @@ def analyze_project() -> str:
         for child in ast.iter_child_nodes(parent):
             parents[child] = parent
 
+    def pattern_capture_names(pattern: ast.pattern) -> set[str]:
+        names: set[str] = set()
+        if isinstance(pattern, ast.MatchAs):
+            if pattern.name:
+                names.add(pattern.name)
+            if pattern.pattern:
+                names.update(pattern_capture_names(pattern.pattern))
+        elif isinstance(pattern, ast.MatchStar):
+            if pattern.name:
+                names.add(pattern.name)
+        elif isinstance(pattern, ast.MatchMapping):
+            if pattern.rest:
+                names.add(pattern.rest)
+            for child in pattern.patterns:
+                names.update(pattern_capture_names(child))
+        elif isinstance(pattern, ast.MatchClass):
+            for child in (*pattern.patterns, *pattern.kwd_patterns):
+                names.update(pattern_capture_names(child))
+        elif isinstance(pattern, ast.MatchSequence):
+            for child in pattern.patterns:
+                names.update(pattern_capture_names(child))
+        elif isinstance(pattern, ast.MatchOr):
+            for child in pattern.patterns:
+                names.update(pattern_capture_names(child))
+        return names
+
     scope_bindings: dict[ast.AST, set[str]] = {}
     for scope in ast.walk(analysis_tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
@@ -270,6 +296,10 @@ def analyze_project() -> str:
                     bound.add(imported.asname or imported.name.split(".")[0])
             elif isinstance(child, ast.arg):
                 bound.add(child.arg)
+            elif isinstance(child, ast.ExceptHandler) and child.name:
+                bound.add(child.name)
+            elif isinstance(child, ast.match_case):
+                bound.update(pattern_capture_names(child.pattern))
         # global/nonlocal declarations redirect assignment out of this scope.
         redirected: set[str] = set()
         for child in ast.walk(scope):
