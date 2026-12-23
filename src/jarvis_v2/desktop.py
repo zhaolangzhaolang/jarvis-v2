@@ -1029,8 +1029,14 @@ def capability_detail_snapshot(item: dict) -> str:
              f"STATUS  {item.get('status', 'unknown')}", f"VERIFICATION  {item.get('verification_status', 'not_verified')}",
              f"PROPOSAL  {item.get('proposal_id') or '无关联提案'}",
              f"DEVELOPMENT TASK  {item.get('development_task_id') or '无关联开发任务'}",
+             f"OWNER APPROVED AT  {item.get('owner_approved_at') or '未批准'}",
              f"DEPENDENCIES  {', '.join(item.get('dependencies', [])) or '无'}", "",
-             "ACCEPTANCE CHECKS"]
+             "PROPOSAL HISTORY"]
+    proposal_history = item.get("proposal_history", [])
+    lines.extend("  " + str(value) for value in proposal_history[-20:])
+    if not proposal_history:
+        lines.append("  暂无提案历史")
+    lines.extend(["", "ACCEPTANCE CHECKS"])
     lines.extend("  - " + str(check)[:240] for check in item.get("acceptance_checks", [])[:20])
     lines.append("VERIFICATION HISTORY")
     history = item.get("verification_history", [])
@@ -1351,7 +1357,7 @@ class JarvisDesktop:
         ttk.Button(intelligence_heading, text="记忆详情", style="Jarvis.TButton",
                    command=self._show_memory_detail).pack(side="right", padx=(6, 0))
         ttk.Button(intelligence_heading, text="能力详情", style="Jarvis.TButton",
-                   command=self._show_latest_capability_detail).pack(side="right")
+                   command=self._show_capability_center).pack(side="right")
         self.capabilities_value = ttk.Label(intelligence_card, text="读取能力…", style="Jarvis.TLabel",
                                             justify="left", wraplength=460)
         self.capabilities_value.pack(anchor="w", fill="x", pady=(5, 0))
@@ -2212,12 +2218,131 @@ class JarvisDesktop:
         self._show_detail_window("JARVIS / TASK DETAIL", content)
 
     def _show_latest_capability_detail(self) -> None:
-        try:
-            items = self.capabilities.list_capabilities(limit=1)
-            content = capability_detail_snapshot(self.capabilities.get(items[0]["capability_id"])) if items else "暂无已登记能力。"
-        except Exception as exc:
-            content = f"能力详情暂不可读：{type(exc).__name__}"
-        self._show_detail_window("JARVIS / CAPABILITY DETAIL", content)
+        """Backward-compatible entry point for the capability center."""
+        self._show_capability_center()
+
+    def _show_capability_center(self) -> None:
+        """Browse persisted capabilities and navigate to their linked development task."""
+        from tkinter import messagebox, ttk
+
+        window = self._tk.Toplevel(self.root)
+        window.title("JARVIS / CAPABILITY GROWTH CENTER")
+        window.geometry("1040x680")
+        window.configure(bg="#07111f")
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(
+            shell, text="CAPABILITY GROWTH CENTER  /  OWNER-DIRECTED",
+            style="Jarvis.TLabel", font=("Consolas", 11, "bold"),
+        ).pack(anchor="w")
+        ttk.Label(
+            shell,
+            text="浏览能力版本、提案、开发任务与验收记录。此中心只读，不会自动创建、批准或执行能力。",
+            style="Jarvis.TLabel",
+        ).pack(anchor="w", pady=(5, 10))
+        body = ttk.Frame(shell, style="Jarvis.TFrame")
+        body.pack(fill="both", expand=True)
+        listing = self._tk.Listbox(
+            body, width=38, bg="#081827", fg="#d8f3ff",
+            selectbackground="#155e75", relief="flat",
+            font=("Consolas", 9), exportselection=False,
+        )
+        listing.pack(side="left", fill="y", padx=(0, 12))
+        detail = self._tk.Text(
+            body, wrap="word", bg="#081827", fg="#d8f3ff",
+            insertbackground="#ffffff", relief="flat",
+            padx=12, pady=12, font=("Consolas", 9),
+        )
+        detail.pack(side="left", fill="both", expand=True)
+        detail.configure(state="disabled")
+        state: dict[str, Any] = {"items": [], "tasks": []}
+
+        def set_detail(content: str) -> None:
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", content)
+            detail.configure(state="disabled")
+
+        def selected_item() -> dict[str, Any] | None:
+            selection = listing.curselection()
+            if not selection or selection[0] >= len(state["items"]):
+                return None
+            return state["items"][selection[0]]
+
+        def show_selected(_event: Any = None) -> None:
+            item = selected_item()
+            if item is None:
+                return
+            content = capability_detail_snapshot(item)
+            task_id = item.get("development_task_id")
+            if task_id:
+                task = next((entry for entry in state["tasks"] if entry.get("id") == task_id), None)
+                content += "\n\nLINKED DEVELOPMENT TASK"
+                if task is None:
+                    content += "\n任务未出现在最近读取的任务窗口中；未推断其状态。"
+                else:
+                    content += "\n" + task_detail_snapshot(task)
+            set_detail(content)
+
+        def refresh(select_first: bool = True) -> None:
+            try:
+                state["items"] = self.capabilities.list_capabilities(limit=200)
+            except Exception as exc:
+                state["items"] = []
+                set_detail(f"能力清单暂不可读：{type(exc).__name__}")
+            try:
+                state["tasks"] = self.tools.task_store.list_tasks(limit=100)
+            except Exception:
+                state["tasks"] = []
+            listing.delete(0, "end")
+            for item in state["items"]:
+                name = str(item.get("name") or item.get("capability_id") or "unknown")
+                listing.insert(
+                    "end",
+                    f"[{str(item.get('status', 'unknown')).upper()}] {name[:48]}",
+                )
+            if state["items"] and select_first:
+                listing.selection_set(0)
+                show_selected()
+            elif not state["items"]:
+                set_detail("暂无已登记能力。\n\n能力提案和能力注册由成长流程产生；此处不会虚构能力记录。")
+
+        def open_development_task() -> None:
+            item = selected_item()
+            if item is None:
+                messagebox.showinfo("JARVIS", "请先选择一项能力。", parent=window)
+                return
+            task_id = item.get("development_task_id")
+            if not task_id:
+                messagebox.showinfo("JARVIS", "当前能力没有关联开发任务。", parent=window)
+                return
+            task = next((entry for entry in state["tasks"] if entry.get("id") == task_id), None)
+            if task is None:
+                messagebox.showwarning(
+                    "JARVIS",
+                    "关联任务不在最近读取的任务窗口中；不会猜测任务状态。\n\n" + str(task_id),
+                    parent=window,
+                )
+                return
+            self._show_detail_window(
+                "JARVIS / CAPABILITY DEVELOPMENT TASK",
+                task_detail_snapshot(task),
+            )
+
+        listing.bind("<<ListboxSelect>>", show_selected)
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
+        actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(
+            actions, text="打开关联开发任务", style="Jarvis.TButton",
+            command=open_development_task,
+        ).pack(side="left")
+        ttk.Button(
+            actions, text="刷新能力清单", style="Jarvis.TButton",
+            command=lambda: refresh(False),
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="关闭", style="Jarvis.TButton",
+                   command=window.destroy).pack(side="right")
+        refresh()
 
 
     def _show_memory_detail(self) -> None:

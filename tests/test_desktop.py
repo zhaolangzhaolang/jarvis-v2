@@ -392,6 +392,22 @@ class TestDesktopDetailSnapshots(unittest.TestCase):
         self.assertIn("proposal-1", rendered)
         self.assertIn("断言失败", rendered)
 
+    def test_capability_detail_shows_proposal_history_and_owner_approval(self):
+        rendered = desktop.capability_detail_snapshot({
+            "capability_id": "browser", "name": "浏览器能力", "version": "0.3",
+            "status": "available", "verification_status": "passed",
+            "proposal_id": "proposal-new",
+            "proposal_history": ["proposal-old", "proposal-new"],
+            "owner_approved_at": "2026-12-23T10:00:00Z",
+            "development_task_history": ["task-old", "task-current"],
+            "verification_history": [],
+        })
+        self.assertIn("PROPOSAL HISTORY", rendered)
+        self.assertIn("proposal-old", rendered)
+        self.assertIn("proposal-new", rendered)
+        self.assertIn("OWNER APPROVED AT  2026-12-23T10:00:00Z", rendered)
+        self.assertIn("DEVELOPMENT TASK HISTORY: task-old", rendered)
+
 
 class TestDesktopMemoryDetailSnapshot(unittest.TestCase):
     def test_memory_detail_shows_facts_versions_and_owner_review_queue(self):
