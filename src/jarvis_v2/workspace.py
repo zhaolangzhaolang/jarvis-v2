@@ -102,6 +102,85 @@ def preview_workspace_file_change(relative_path: str, content: str, expected_sha
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
+def _resolve_new_file_target(relative_path: str) -> tuple[Path, Path]:
+    """Resolve a new file path without creating directories or following symlinks."""
+    if not isinstance(relative_path, str) or not relative_path:
+        raise ValueError("请提供新文件的工作区相对路径")
+    root = workspace_root()
+    raw = Path(relative_path)
+    if raw.is_absolute() or any(part in {"", ".", ".."} for part in raw.parts):
+        raise ValueError("仅允许工作区内的规范相对路径")
+    if any(part.startswith(".") or part in IGNORED_DIRS for part in raw.parts):
+        raise ValueError("不允许在隐藏目录或依赖/构建目录中创建文件")
+    current = root
+    for part in raw.parts[:-1]:
+        current = current / part
+        if current.is_symlink() or not current.is_dir():
+            raise ValueError("新文件的父目录必须已存在且不能是符号链接")
+    target = current / raw.parts[-1]
+    if target.is_symlink() or target.exists():
+        raise ValueError("目标路径已存在；新文件提案不能覆盖现有文件")
+    return root, target
+
+
+def preview_workspace_file_creation(relative_path: str, content: str) -> str:
+    """Build a read-only new-file diff; parent directories must already exist."""
+    if not isinstance(content, str):
+        raise ValueError("文件内容必须是文本")
+    encoded = content.encode("utf-8")
+    if len(encoded) > MAX_FILE_BYTES:
+        raise ValueError(f"新文件内容超过 {MAX_FILE_BYTES} 字节上限")
+    root, target = _resolve_new_file_target(relative_path)
+    raw = target.relative_to(root).as_posix()
+    diff = "".join(difflib.unified_diff(
+        [], content.splitlines(keepends=True),
+        fromfile="/dev/null", tofile=f"b/{raw}",
+    ))
+    return json.dumps({
+        "status": "preview_ready",
+        "operation": "create",
+        "path": raw,
+        "current_sha256": None,
+        "proposed_sha256": hashlib.sha256(encoded).hexdigest(),
+        "changed": bool(content),
+        "diff": diff[:MAX_FILE_BYTES],
+        "approval_required": True,
+        "write_performed": False,
+    }, ensure_ascii=False, indent=2)
+
+
+def create_workspace_file(relative_path: str, content: str) -> str:
+    """Create exactly one new UTF-8 file atomically without overwriting any path."""
+    if not isinstance(content, str):
+        raise ValueError("文件内容必须是文本")
+    encoded = content.encode("utf-8")
+    if len(encoded) > MAX_FILE_BYTES:
+        raise ValueError(f"新文件内容超过 {MAX_FILE_BYTES} 字节上限")
+    root, target = _resolve_new_file_target(relative_path)
+    descriptor = None
+    try:
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        with os.fdopen(descriptor, "wb") as handle:
+            descriptor = None
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except Exception:
+        if descriptor is not None:
+            os.close(descriptor)
+        try:
+            target.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    digest = hashlib.sha256(encoded).hexdigest()
+    return (
+        f"已新建：{target.relative_to(root).as_posix()}\n"
+        f"备份：无（新文件，不存在原始内容）\n"
+        f"新文件 SHA-256：{digest}"
+    )
+
+
 def write_workspace_file(relative_path: str, content: str, expected_sha256: str) -> str:
     """Replace one existing workspace text file after hash check and backup."""
     if not isinstance(content, str):

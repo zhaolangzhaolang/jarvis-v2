@@ -9,7 +9,7 @@ import secrets
 from .repair_log import record_repair_tool_event, record_repair_execution, find_repair_patterns, record_repair_approval_decision
 from .repair_planner import build_repair_plan
 from .test_runner import run_workspace_tests
-from .workspace import preview_workspace_file_change, write_workspace_file, workspace_root
+from .workspace import (preview_workspace_file_change, preview_workspace_file_creation,\n                        write_workspace_file, create_workspace_file, workspace_root)
 
 _PENDING: dict[str, dict[str, object]] = {}
 _MAX_PENDING = 20
@@ -39,7 +39,12 @@ def prepare_repair_change(
         raise ValueError("test_target 必须是有效的测试目标")
     test_target = test_target.strip()
     _validate_test_target(test_target)
-    preview = json.loads(preview_workspace_file_change(path, content, expected_sha256))
+    if expected_sha256 == "NEW_FILE":
+        preview = json.loads(preview_workspace_file_creation(path, content))
+        operation = "create"
+    else:
+        preview = json.loads(preview_workspace_file_change(path, content, expected_sha256))
+        operation = "replace"
     if not preview.get("changed"):
         raise ValueError("拟议内容与当前文件完全相同，无需执行")
     approval_id = secrets.token_urlsafe(18)
@@ -48,6 +53,7 @@ def prepare_repair_change(
         "path": path,
         "content": content,
         "expected_sha256": expected_sha256,
+        "operation": operation,
         "proposed_sha256": preview["proposed_sha256"],
         "diff_sha256": hashlib.sha256(diff.encode("utf-8")).hexdigest(),
         "test_target": test_target.strip(),
@@ -58,6 +64,7 @@ def prepare_repair_change(
         "status": "awaiting_owner_approval",
         "approval_id": approval_id,
         "path": preview["path"],
+        "operation": operation,
         "current_sha256": preview["current_sha256"],
         "proposed_sha256": preview["proposed_sha256"],
         "test_target": test_target.strip(),
@@ -142,17 +149,25 @@ def execute_approved_repair(approval_id: str) -> str:
     except (OSError, ValueError):
         pass
 
-    preview = json.loads(preview_workspace_file_change(
-        pending["path"], pending["content"], pending["expected_sha256"]
-    ))
+    if pending.get("operation") == "create":
+        preview = json.loads(preview_workspace_file_creation(
+            str(pending["path"]), str(pending["content"])
+        ))
+    else:
+        preview = json.loads(preview_workspace_file_change(
+            str(pending["path"]), str(pending["content"]), str(pending["expected_sha256"])
+        ))
     diff_hash = hashlib.sha256(preview["diff"].encode("utf-8")).hexdigest()
     if (preview.get("proposed_sha256") != pending["proposed_sha256"]
             or diff_hash != pending["diff_sha256"] or not preview.get("changed")):
         raise ValueError("当前文件或差异已变化，授权失效；请重新检查并审阅")
 
-    write_result = write_workspace_file(
-        pending["path"], pending["content"], pending["expected_sha256"]
-    )
+    if pending.get("operation") == "create":
+        write_result = create_workspace_file(str(pending["path"]), str(pending["content"]))
+    else:
+        write_result = write_workspace_file(
+            str(pending["path"]), str(pending["content"]), str(pending["expected_sha256"])
+        )
     try:
         record_repair_tool_event(
             "write_file",

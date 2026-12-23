@@ -171,6 +171,29 @@ class RepairExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair(approval_id)
 
+    def test_new_file_creation_requires_owner_approval_and_runs_verification(self) -> None:
+        result = json.loads(repair_execution.prepare_repair_change(
+            "new_module.py", "VALUE = 42\\n", "NEW_FILE",
+            "test_sample.py::SampleTests::test_value"
+        ))
+        self.assertEqual(result["operation"], "create")
+        self.assertFalse(result["write_performed"])
+        self.assertFalse((self.root / "new_module.py").exists())
+        approval_id = result["approval_id"]
+        with patch("jarvis_v2.repair_execution.run_workspace_tests", return_value=self._report("passed", 0)):
+            executed = json.loads(repair_execution.execute_approved_repair(approval_id))
+        self.assertEqual(executed["status"], "verified")
+        self.assertEqual(executed["operation"], "create")
+        self.assertEqual((self.root / "new_module.py").read_text(encoding="utf-8"), "VALUE = 42\\n")
+        self.assertIn("备份：无", executed["write_result"])
+        with self.assertRaisesRegex(ValueError, "不存在、已使用"):
+            repair_execution.execute_approved_repair(approval_id)
+
+    def test_new_file_creation_rejects_existing_target_before_staging(self) -> None:
+        digest = hashlib.sha256((self.root / "sample.py").read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "已存在"):
+            repair_execution.prepare_repair_change("sample.py", "new", "NEW_FILE")
+
     def test_unknown_approval_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair("not-a-token")
