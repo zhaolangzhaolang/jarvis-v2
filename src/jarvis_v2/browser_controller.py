@@ -366,6 +366,7 @@ class BrowserController:
                     return {
                         index: index + 1,
                         tag,
+                        id: (node.id || '').slice(0, 120),
                         role: node.getAttribute('role') || '',
                         type: node.getAttribute('type') || '',
                         label: (node.getAttribute('aria-label') || labels || text).trim().slice(0, 120),
