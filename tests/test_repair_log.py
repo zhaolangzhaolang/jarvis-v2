@@ -382,6 +382,10 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(recovery[0]["files"][0]["state"], "written")
             self.assertEqual(recovery[0]["files"][0]["reconciliation"], "matches_expected")
 
+            record_repair_batch_event(
+                "old-open-batch", "verification_completed", test_target="all",
+                status="passed", exit_code=0,
+            )
             record_repair_batch_event("old-open-batch", "batch_completed", status="passed")
             self.assertEqual(read_repair_batch_recovery(workspace=root), [])
 
