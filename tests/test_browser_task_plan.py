@@ -60,6 +60,23 @@ class BrowserActionPlanTests(unittest.TestCase):
                       raw=snapshot(self.controls, url="http://127.0.0.1"),
                       url="http://127.0.0.1")
 
+    def test_plan_carries_explicit_task_step_binding(self):
+        result = json.loads(build_browser_action_plan(
+            "https://example.com", snapshot(self.controls),
+            [{"action": "fill_text", "control_index": 1, "value": "owner@example.com"}],
+            task_id="task-123", step_index=2,
+        ))
+        self.assertEqual(result["task_binding"], {"task_id": "task-123", "step_index": 2})
+
+    def test_rejects_partial_or_invalid_task_binding(self):
+        action = [{"action": "fill_text", "control_index": 1, "value": "x"}]
+        with self.assertRaisesRegex(ValueError, "必须同时提供"):
+            build_browser_action_plan("https://example.com", snapshot(self.controls), action,
+                                      task_id="task-123")
+        with self.assertRaisesRegex(ValueError, "任务关联信息无效"):
+            build_browser_action_plan("https://example.com", snapshot(self.controls), action,
+                                      task_id="task-123", step_index=True)
+
 
 if __name__ == "__main__":
     unittest.main()
