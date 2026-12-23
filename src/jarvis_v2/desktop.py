@@ -194,7 +194,7 @@ def task_evidence_review_snapshot(task: dict) -> str:
         except (TypeError, ValueError): lines.append('EVIDENCE STATUS  needs_review')
         lines.append('')
     lines.append('核验只评估最近一次已保存尝试；不会执行工具、修改步骤状态或替主人确认目标完成。')
-    return '\\n'.join(lines)[:18000]
+    return '\n'.join(lines)[:18000]
 
 def task_execution_timeline_snapshot(task: dict) -> str:
     """Render persisted task events using the actual TaskStore timestamp schema."""
