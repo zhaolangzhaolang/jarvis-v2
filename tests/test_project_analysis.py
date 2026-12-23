@@ -429,6 +429,46 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("consumer.py:5 调用候选 build", report)
 
 
+    def test_method_default_uses_class_scope_not_method_local_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\n"
+                "class Example:\n"
+                "    def method(build, value=build()):\n"
+                "        return value\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:3 调用候选 build", report)
+
+    def test_method_body_does_not_capture_class_namespace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\n"
+                "class Example:\n"
+                "    build = None\n"
+                "    def method(self):\n"
+                "        return build()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:5 调用候选 build", report)
+
+
 
 if __name__ == "__main__":
     unittest.main()

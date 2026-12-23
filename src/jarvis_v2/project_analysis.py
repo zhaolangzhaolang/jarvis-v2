@@ -271,13 +271,39 @@ def analyze_project() -> str:
                 names.update(pattern_capture_names(child))
         return names
 
+    def scope_roots(scope: ast.AST) -> list[ast.AST]:
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return list(scope.body)
+        if isinstance(scope, ast.Lambda):
+            return [scope.body]
+        if isinstance(scope, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            roots: list[ast.AST] = []
+            for index, generator in enumerate(scope.generators):
+                roots.append(generator.target)
+                if index:
+                    roots.append(generator.iter)
+                roots.extend(generator.ifs)
+            if isinstance(scope, ast.DictComp):
+                roots.extend((scope.key, scope.value))
+            else:
+                roots.append(scope.elt)
+            return roots
+        return list(ast.iter_child_nodes(scope))
+
+    scope_execution_nodes: dict[ast.AST, set[ast.AST]] = {
+        scope: {node for root in scope_roots(scope) for node in ast.walk(root)}
+        for scope in ast.walk(analysis_tree)
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda,
+                              ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp))
+    }
     scope_bindings: dict[ast.AST, set[str]] = {}
     scope_declarations: dict[ast.AST, tuple[set[str], set[str]]] = {}
     for scope in ast.walk(analysis_tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             continue
         bound: set[str] = set()
-        for child in ast.walk(scope):
+        scope_nodes = [node for root in scope_roots(scope) for node in ast.walk(root)]
+        for child in scope_nodes:
             if child is not scope:
                 ancestor = parents.get(child)
                 nested_scope = False
@@ -305,7 +331,7 @@ def analyze_project() -> str:
         redirected: set[str] = set()
         declared_global: set[str] = set()
         declared_nonlocal: set[str] = set()
-        for child in ast.walk(scope):
+        for child in scope_nodes:
             if child is not scope:
                 ancestor = parents.get(child)
                 nested_scope = False
@@ -326,7 +352,7 @@ def analyze_project() -> str:
         # PEP 572: assignment expressions inside comprehensions bind in
         # the nearest containing function/lambda scope, not the comprehension.
         if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            pending = [(child, False) for child in reversed(list(ast.iter_child_nodes(scope)))]
+            pending = [(child, False) for child in reversed(list(scope.body))]
             while pending:
                 child, in_comprehension = pending.pop()
                 if child is not scope and isinstance(
@@ -364,7 +390,7 @@ def analyze_project() -> str:
             if not isinstance(scope, scope_types):
                 continue
             scoped: dict[str, tuple[str, str | None]] = {}
-            stack = list(reversed(list(ast.iter_child_nodes(scope))))
+            stack = [node for root in reversed(scope_roots(scope)) for node in [root]]
             while stack:
                 child = stack.pop()
                 if isinstance(child, scope_types):
@@ -380,6 +406,9 @@ def analyze_project() -> str:
         current = parents.get(node)
         while current is not None:
             if isinstance(current, scope_types):
+                if node not in scope_execution_nodes.get(current, set()):
+                    current = parents.get(current)
+                    continue
                 declared_global, declared_nonlocal = scope_declarations.get(current, (set(), set()))
                 if name in declared_global:
                     # global bypasses every enclosing function/class scope.
@@ -399,14 +428,15 @@ def analyze_project() -> str:
                 if isinstance(current, ast.ClassDef):
                     # A class namespace is visible in its body, not in methods.
                     parent = parents.get(current)
-                    inside_method = False
+                    inside_method_body = False
                     probe = parents.get(node)
                     while probe is not None and probe is not current:
                         if isinstance(probe, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-                            inside_method = True
+                            if node in scope_execution_nodes.get(probe, set()):
+                                inside_method_body = True
                             break
                         probe = parents.get(probe)
-                    if inside_method:
+                    if inside_method_body:
                         current = parent
                         continue
                 if name in scope_import_bindings.get(current, {}):
