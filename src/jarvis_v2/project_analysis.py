@@ -205,10 +205,13 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             if dynamic_loader:
                 try:
                     expression = ast.unparse(node.args[0]) if node.args else "<无模块参数>"
+                    loader_name = ast.unparse(function)
                 except Exception:
                     expression = "<无法解析模块参数>"
+                    loader_name = "<动态加载入口>"
                 dynamic_loads.append(
-                    f"{relative}:{node.lineno}: {expression}（运行时动态加载，无法静态确认目标）"
+                    f"{relative}:{node.lineno}: {loader_name}({expression})"
+                    "（运行时动态加载，无法静态确认目标）"
                 )
         for line_no, line in enumerate(source.splitlines(), 1):
             if any(marker in line for marker in ("TODO", "FIXME", "XXX")):
