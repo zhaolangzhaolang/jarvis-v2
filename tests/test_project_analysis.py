@@ -199,14 +199,14 @@ class ProjectAnalysisTests(unittest.TestCase):
             package = root / "samplepkg"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             (package / "a_consumer.py").write_text(
-                "from .base import build\\n"
-                "def shadowed(build):\\n    return build()\\n"
-                "def imported():\\n    return build()\\n",
+                "from .base import build\n"
+                "def shadowed(build):\n    return build()\n"
+                "def imported():\n    return build()\n",
                 encoding="utf-8",
             )
-            (package / "z_other.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            (package / "z_other.py").write_text("VALUE = 1\n", encoding="utf-8")
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project()
 
