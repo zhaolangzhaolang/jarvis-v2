@@ -150,6 +150,16 @@ class ToolRegistry:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
 
+        if name == "list_applications":
+            return self.list_applications()
+        if name == "open_application":
+            if not isinstance(argument, dict):
+                raise ValueError("open_application 必须提供参数对象")
+            app_id = argument.get("app_id")
+            if not isinstance(app_id, str):
+                raise ValueError("open_application 参数 app_id 必须是文本")
+            return self.open_application(app_id)
+
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
             if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(x, str) for x in steps):
