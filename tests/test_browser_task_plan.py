@@ -1,5 +1,8 @@
 import json
+import tempfile
 import unittest
+from jarvis_v2.tasks import TaskStore
+from jarvis_v2.tools import ToolRegistry
 from jarvis_v2.browser_task_plan import build_browser_action_plan
 
 
@@ -76,6 +79,33 @@ class BrowserActionPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "任务关联信息无效"):
             build_browser_action_plan("https://example.com", snapshot(self.controls), action,
                                       task_id="task-123", step_index=True)
+
+    def test_tool_registry_binds_plan_only_to_existing_open_task_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskStore(directory)
+            task = store.create("Complete a web workflow", ["Enter contact details"])
+            registry = ToolRegistry(task_store=store)
+
+            class FakeBrowser:
+                def inspect_controls(self):
+                    return snapshot(self.controls)
+
+            registry.browser = FakeBrowser()
+            result = json.loads(registry.call_from_model("prepare_browser_action_plan", {
+                "actions": [{"action": "fill_text", "control_index": 1, "value": "owner@example.com"}],
+                "task_id": task["id"], "step_index": 1,
+            }))
+            self.assertEqual(result["task_binding"], {
+                "task_id": task["id"], "step_index": 1,
+            })
+            self.assertFalse(result["execution_enabled"])
+
+            store.confirm_step(task["id"], 1, "Owner confirmed this step")
+            with self.assertRaisesRegex(ValueError, "只能为待处理或进行中的任务步骤"):
+                registry.prepare_browser_action_plan(
+                    [{"action": "fill_text", "control_index": 1, "value": "x"}],
+                    task["id"], 1,
+                )
 
 
 if __name__ == "__main__":
