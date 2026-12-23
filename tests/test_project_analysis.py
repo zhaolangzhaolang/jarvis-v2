@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jarvis_v2.project_analysis import analyze_project
+from jarvis_v2.project_analysis import analyze_project, select_affected_files
 
 
 class ProjectAnalysisTests(unittest.TestCase):
