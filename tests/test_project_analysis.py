@@ -580,5 +580,24 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("未解析的目标文件：../outside.py", report)
 
 
+    def test_dynamic_imports_are_reported_as_unresolved_runtime_loading(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "import importlib\\n"
+                "def load(name):\\n"
+                "    return importlib.import_module(name)\\n"
+                "def legacy(name):\\n"
+                "    return __import__(name)\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("动态加载提示", report)
+            self.assertIn("importlib.import_module", report)
+            self.assertIn("__import__", report)
+            self.assertIn("无法静态确认目标", report)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -154,6 +154,7 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
     symbols: list[str] = []
     todo: list[str] = []
     external_imports: dict[str, set[str]] = {}
+    dynamic_loads: list[str] = []
 
     for path in python_files:
         relative = path.relative_to(root).as_posix()
@@ -189,6 +190,26 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             symbols.append(f"{relative}: " + ", ".join(names[:12]))
         if dependencies:
             external_imports[relative] = dependencies
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            function = node.func
+            dynamic_loader = (
+                isinstance(function, ast.Name) and function.id == "__import__"
+            ) or (
+                isinstance(function, ast.Attribute)
+                and function.attr == "import_module"
+                and isinstance(function.value, ast.Name)
+                and function.value.id == "importlib"
+            )
+            if dynamic_loader:
+                try:
+                    expression = ast.unparse(node.args[0]) if node.args else "<无模块参数>"
+                except Exception:
+                    expression = "<无法解析模块参数>"
+                dynamic_loads.append(
+                    f"{relative}:{node.lineno}: {expression}（运行时动态加载，无法静态确认目标）"
+                )
         for line_no, line in enumerate(source.splitlines(), 1):
             if any(marker in line for marker in ("TODO", "FIXME", "XXX")):
                 todo.append(f"{relative}:{line_no}: {line.strip()[:160]}")
@@ -695,6 +716,10 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         f"- {name} -> {', '.join(sorted(deps))}"
         for name, deps in list(external_imports.items())[:60]
     )
+    lines.extend(["", "动态加载提示（仅识别常见动态导入入口，不能穷尽反射/插件机制）："])
+    lines.extend(f"- {item}" for item in dynamic_loads[:40] or ["未发现常见 __import__/importlib.import_module 调用"])
+    if len(dynamic_loads) > 40:
+        lines.append(f"- 另有 {len(dynamic_loads) - 40} 条未显示")
     lines.extend(["", "初步问题："])
     lines.extend(f"- {item}" for item in issues[:30] or ["未发现 Python 语法错误或读取问题"])
     lines.extend(["", "待办标记："])
