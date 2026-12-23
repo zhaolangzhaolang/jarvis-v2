@@ -282,13 +282,31 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
         if not isinstance(batch_id, str) or not batch_id:
             continue
         batch = grouped.setdefault(batch_id, {
-            "started": False, "completed": False, "files": {},
+            "started": False, "completed": False, "files": {}, "timeline": [], "verification": None,
             "last_event": None, "last_event_at": None,
             "task_context": None, "test_target": None, "owner_review": None,
         })
         name = event.get("batch_event")
         batch["last_event"] = name
         batch["last_event_at"] = event.get("timestamp")
+        timeline_item = {
+            key: event.get(key) for key in (
+                "batch_event", "timestamp", "path", "operation", "status",
+                "test_target", "expected_sha256", "proposed_sha256",
+                "result_sha256", "error",
+            ) if event.get(key) is not None
+        }
+        batch["timeline"].append(timeline_item)
+        if len(batch["timeline"]) > 100:
+            del batch["timeline"][:-100]
+        if name == "verification_completed":
+            batch["verification"] = {
+                key: event.get(key) for key in (
+                    "status", "test_target", "timestamp", "exit_code",
+                    "duration_seconds", "timeout_seconds", "failed_test_ids",
+                    "error_summary",
+                ) if event.get(key) is not None
+            }
         if name == "batch_started":
             batch["started"] = True
         elif name == "batch_completed":
@@ -395,7 +413,9 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             "batch_id": batch_id, "task_context": batch["task_context"],
             "test_target": batch["test_target"], "owner_review": batch["owner_review"],
             "last_event": batch["last_event"], "last_event_at": batch["last_event_at"],
-            "files": file_states, "status": "interrupted_or_incomplete",
+            "files": file_states, "timeline": batch["timeline"],
+            "verification": batch["verification"],
+            "status": "interrupted_or_incomplete",
             "review_summary": review_summary,
             "automatic_retry": False,
             "recommended_action": (
@@ -780,6 +800,34 @@ def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
                 f"    判断：{finding['finding']}",
                 f"    建议：{finding['suggested_action']}",
             ])
+        verification = batch.get("verification")
+        if isinstance(verification, dict):
+            lines.append(
+                f"  最近验证：{verification.get('status', 'unknown')}；"
+                f"目标：{verification.get('test_target') or batch.get('test_target') or '未记录'}；"
+                f"退出码：{verification.get('exit_code', '未记录')}"
+            )
+            if verification.get("failed_test_ids"):
+                lines.append("  失败测试：" + ", ".join(verification["failed_test_ids"][:20]))
+            if verification.get("error_summary"):
+                lines.append(f"  验证摘要：{verification['error_summary']}")
+        else:
+            lines.append("  验证证据：没有找到 verification_completed 事件；不能视为测试通过。")
+        timeline = batch.get("timeline", [])
+        lines.append(f"  生命周期时间线（最近 {len(timeline)} 条，最多保留 100 条）：")
+        if not timeline:
+            lines.append("    没有生命周期事件。")
+        for event in timeline:
+            parts = [event.get("timestamp") or "时间未知", event.get("batch_event") or "unknown"]
+            if event.get("path"):
+                parts.append(event["path"])
+            if event.get("status"):
+                parts.append(f"status={event['status']}")
+            if event.get("test_target"):
+                parts.append(f"target={event['test_target']}")
+            if event.get("exit_code") is not None:
+                parts.append(f"exit={event['exit_code']}")
+            lines.append("    " + " | ".join(parts))
         files = batch.get("files", [])
         if not files:
             lines.append("  文件：没有文件级日志")

@@ -13,6 +13,43 @@ from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, r
 
 
 class RepairLogTests(unittest.TestCase):
+    def test_batch_recovery_exposes_bounded_lifecycle_timeline_and_verification_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            original, proposed = b"before", b"after"
+            (root / "sample.py").write_bytes(proposed)
+            expected, proposed_hash = hashlib.sha256(original).hexdigest(), hashlib.sha256(proposed).hexdigest()
+            record_repair_batch_event("timeline-batch", "batch_started", test_target="tests/test_sample.py")
+            record_repair_batch_event("timeline-batch", "file_planned", path="sample.py", operation="replace", expected_sha256=expected, proposed_sha256=proposed_hash)
+            record_repair_batch_event("timeline-batch", "file_write_started", path="sample.py", operation="replace", expected_sha256=expected, proposed_sha256=proposed_hash)
+            record_repair_batch_event("timeline-batch", "file_write_completed", path="sample.py", operation="replace", expected_sha256=expected, proposed_sha256=proposed_hash, result_sha256=proposed_hash)
+            record_repair_batch_event("timeline-batch", "verification_started", test_target="tests/test_sample.py", status="running")
+            record_repair_batch_event("timeline-batch", "verification_completed", test_target="tests/test_sample.py", status="failed", exit_code=1, duration_seconds=2.5, timeout_seconds=300, failed_test_ids=["test_sample.TestSample.test_case"], error_summary="AssertionError")
+            batch = read_repair_batch_recovery(workspace=root)[0]
+            self.assertEqual([item["batch_event"] for item in batch["timeline"]], ["batch_started", "file_planned", "file_write_started", "file_write_completed", "verification_started", "verification_completed"])
+            self.assertEqual(batch["verification"]["status"], "failed")
+            self.assertEqual(batch["verification"]["exit_code"], 1)
+            self.assertEqual(batch["verification"]["failed_test_ids"], ["test_sample.TestSample.test_case"])
+            report = format_repair_recovery({"recovery_status": "open_work_found", "open_issue_count": 0, "interrupted_batch_count": 1, "interrupted_batches": [batch]})
+            self.assertIn("生命周期时间线", report)
+            self.assertIn("verification_completed", report)
+            self.assertIn("最近验证：failed", report)
+            self.assertIn("AssertionError", report)
+            self.assertEqual((root / "sample.py").read_bytes(), proposed)
+
+    def test_batch_recovery_timeline_is_bounded_to_latest_100_events(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            record_repair_batch_event("bounded-timeline", "batch_started", test_target="all")
+            for index in range(105):
+                record_repair_batch_event("bounded-timeline", "file_write_failed", path=f"file{index}.py", error="test")
+            batch = read_repair_batch_recovery(workspace=root)[0]
+            self.assertEqual(len(batch["timeline"]), 100)
+            self.assertEqual(batch["timeline"][0]["path"], "file5.py")
+            self.assertEqual(batch["timeline"][-1]["path"], "file104.py")
+
     def test_batch_recovery_reconciles_current_hash_without_writing(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
