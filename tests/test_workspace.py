@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
+from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change, preview_workspace_file_creation
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -58,6 +58,24 @@ class WorkspaceTests(unittest.TestCase):
     def test_preview_rejects_unsafe_path(self) -> None:
         with self.assertRaises(ValueError):
             preview_workspace_file_change("../outside.py", "changed", "0" * 64)
+
+    def test_preview_new_file_is_read_only_and_requires_existing_parent(self) -> None:
+        preview = json.loads(preview_workspace_file_creation("src/new_module.py", "VALUE = 7\n"))
+        self.assertEqual(preview["operation"], "create")
+        self.assertTrue(preview["approval_required"])
+        self.assertFalse(preview["write_performed"])
+        self.assertIn("+VALUE = 7", preview["diff"])
+        self.assertFalse((self.root / "src" / "new_module.py").exists())
+        with self.assertRaises(ValueError):
+            preview_workspace_file_creation("missing/new.py", "pass\n")
+
+    def test_create_new_file_is_exclusive_and_never_overwrites(self) -> None:
+        from jarvis_v2.workspace import create_workspace_file
+        result = create_workspace_file("src/new_module.py", "VALUE = 7\n")
+        self.assertIn("新文件 SHA-256：", result)
+        self.assertEqual((self.root / "src" / "new_module.py").read_text(encoding="utf-8"), "VALUE = 7\n")
+        with self.assertRaises(ValueError):
+            create_workspace_file("src/new_module.py", "VALUE = 8\n")
 
     def test_write_requires_matching_hash_and_creates_backup(self) -> None:
         target = self.root / "src" / "sample.py"
