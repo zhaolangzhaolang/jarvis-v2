@@ -377,11 +377,26 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
                     hashlib.sha256(snapshot_text.encode("utf-8")).hexdigest()
                     == review.get("snapshot_sha256")
                 )
+        safe_reconciliations = {"matches_proposed", "matches_expected", "matches_expected_absent"}
+        accepted = [
+            isinstance(item.get("owner_review"), dict)
+            and item["owner_review"].get("decision") == "accept_current"
+            and item["owner_review"].get("snapshot_current") is True
+            and item.get("reconciliation") in safe_reconciliations
+            for item in file_states
+        ]
+        review_summary = {
+            "file_count": len(file_states),
+            "accepted_current_count": sum(accepted),
+            "unreviewed_or_stale_count": len(file_states) - sum(accepted),
+            "status": "all_files_accepted_current" if file_states and all(accepted) else "review_required",
+        }
         unfinished.append({
             "batch_id": batch_id, "task_context": batch["task_context"],
             "test_target": batch["test_target"], "owner_review": batch["owner_review"],
             "last_event": batch["last_event"], "last_event_at": batch["last_event_at"],
             "files": file_states, "status": "interrupted_or_incomplete",
+            "review_summary": review_summary,
             "automatic_retry": False,
             "recommended_action": (
                 "核对 current_sha256 与 expected_sha256/proposed_sha256：matches_proposed 表示提案内容已在工作区；matches_expected 表示仍为原内容；conflict、missing 或 unreadable_or_unsafe_path 需人工调查。此核对只读；"
@@ -658,6 +673,16 @@ def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
             ])
         else:
             lines.append("  主人核对：尚未记录")
+        review_summary = batch.get("review_summary") or {}
+        lines.append(
+            f"  逐文件核对汇总：{review_summary.get('accepted_current_count', 0)}/"
+            f"{review_summary.get('file_count', 0)} 已接受且快照仍有效；状态："
+            f"{review_summary.get('status', 'review_required')}"
+        )
+        if review_summary.get("status") != "all_files_accepted_current":
+            lines.append("  门禁：仍有文件未核对、处置不接受或快照已过期；不得视为批次核对完成。")
+        else:
+            lines.append("  门禁：所有文件均有当前有效的 accept_current；这不代表写入成功或任务完成。")
         files = batch.get("files", [])
         if not files:
             lines.append("  文件：没有文件级日志")

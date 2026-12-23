@@ -943,5 +943,35 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             self.assertEqual(resumed["waiting_on_dependencies"][0]["index"], 1)
             self.assertEqual(resumed["waiting_on_dependencies"][0]["unfinished_dependencies"], [2])
 
+    def test_repair_batch_review_summary_links_evidence_without_completing_task(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("关联批次核对证据", ["复核修复批次"])
+            saved = store.record_repair_batch_review_summary(task["id"], 1, "batch-123", {
+                "status": "all_files_accepted_current", "snapshot_sha256": "c" * 64,
+                "files": [{"path": "src/one.py", "decision": "accept_current",
+                           "snapshot_sha256": "a" * 64, "snapshot_current": True}],
+            })
+            step = saved["steps"][0]
+            self.assertEqual(step["repair_batch_reviews"][0]["batch_id"], "batch-123")
+            self.assertEqual(step["status"], "pending")
+            self.assertNotIn("completion_evidence", step)
+            reopened = TaskStore(home).get(task["id"])
+            self.assertEqual(reopened["steps"][0]["repair_batch_reviews"], step["repair_batch_reviews"])
+
+    def test_repair_batch_review_summary_rejects_stale_or_incomplete_evidence(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("拒绝不完整核对", ["复核"])
+            invalid = [
+                {"status": "review_required", "files": []},
+                {"status": "all_files_accepted_current", "files": [{"path": "a.py", "decision": "investigate", "snapshot_sha256": "a" * 64, "snapshot_current": True}]},
+                {"status": "all_files_accepted_current", "files": [{"path": "a.py", "decision": "accept_current", "snapshot_sha256": "bad", "snapshot_current": False}]},
+            ]
+            for summary in invalid:
+                with self.subTest(summary=summary), self.assertRaises(ValueError):
+                    store.record_repair_batch_review_summary(task["id"], 1, "batch-x", summary)
+
+
 if __name__ == "__main__":
     unittest.main()

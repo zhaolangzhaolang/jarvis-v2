@@ -673,7 +673,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /recovery-review <批次ID> | <hold|accept_snapshot|reproposal_required> | <核对说明>  /recovery-file-review <批次ID> | <相对路径> | <accept_current|investigate|reproposal_required> | <核对说明>  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
+            print("命令：/help  /status  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /recovery-review <批次ID> | <hold|accept_snapshot|reproposal_required> | <核对说明>  /recovery-file-review <批次ID> | <相对路径> | <accept_current|investigate|reproposal_required> | <核对说明>  /recovery-link-review <批次ID>  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -951,6 +951,38 @@ def main() -> None:
                 print("JARVIS: 该记录仅针对此文件的当前只读快照；不会写入、重试、回滚、关闭批次或确认关联任务。请重新运行 /recovery 检查核对记录是否仍匹配。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"文件恢复处置记录失败：{exc}")
+            continue
+        if user_text.startswith("/recovery-link-review "):
+            batch_id = user_text[len("/recovery-link-review "):].strip()
+            try:
+                batch = next((item for item in read_repair_batch_recovery(100) if item.get("batch_id") == batch_id), None)
+                if batch is None:
+                    raise ValueError("未找到未完成批次；请先运行 /recovery")
+                summary = batch.get("review_summary") or {}
+                if summary.get("status") != "all_files_accepted_current":
+                    raise ValueError(
+                        f"批次仍需核对：{summary.get('accepted_current_count', 0)}/"
+                        f"{summary.get('file_count', 0)} 个文件已接受且快照有效"
+                    )
+                context = batch.get("task_context") or {}
+                task_id, step_index = context.get("task_id"), context.get("step_index")
+                if not isinstance(task_id, str) or not isinstance(step_index, int) or isinstance(step_index, bool):
+                    raise ValueError("该批次没有有效的原任务关联，不能猜测任务")
+                summary["files"] = [
+                    {"path": item.get("path"),
+                     "decision": (item.get("owner_review") or {}).get("decision"),
+                     "snapshot_sha256": (item.get("owner_review") or {}).get("snapshot_sha256"),
+                     "snapshot_current": (item.get("owner_review") or {}).get("snapshot_current")}
+                    for item in batch.get("files", [])
+                ]
+                import hashlib
+                encoded = json.dumps(summary["files"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                summary["snapshot_sha256"] = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+                task_store.record_repair_batch_review_summary(task_id, step_index, batch_id, summary)
+                print(f"JARVIS: 已将 {summary['file_count']} 项当前有效核对证据关联到任务 {task_id} 第 {step_index} 步；步骤状态未改变。")
+                print("JARVIS: 此记录不代表写入成功或任务完成；最终仍需主人使用 /task-confirm。")
+            except (ValueError, OSError, RuntimeError, TypeError) as exc:
+                print(f"逐文件核对摘要关联失败：{exc}")
             continue
         if user_text.startswith("/recovery-review "):
             payload = user_text[len("/recovery-review "):]

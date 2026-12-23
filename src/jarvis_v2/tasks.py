@@ -571,6 +571,51 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_repair_batch_review_summary(self, task_id: str, step_index: int, batch_id: str, summary: dict) -> dict:
+        """Link a fully accepted, current per-file review without completing its task step."""
+        if not isinstance(batch_id, str) or not batch_id.strip() or len(batch_id) > 80:
+            raise ValueError("修复批次 ID 无效")
+        if not isinstance(summary, dict) or summary.get("status") != "all_files_accepted_current":
+            raise ValueError("只有所有文件均已接受且快照仍有效时才能关联核对摘要")
+        files = summary.get("files")
+        if not isinstance(files, list) or not 1 <= len(files) <= 20:
+            raise ValueError("核对摘要必须包含 1 到 20 个文件")
+        safe_files = []
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError("文件核对摘要无效")
+            path, digest = item.get("path"), item.get("snapshot_sha256")
+            if not isinstance(path, str) or not path.strip() or len(path) > 500:
+                raise ValueError("文件核对路径无效")
+            if not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest.lower()):
+                raise ValueError("文件核对快照必须是 SHA-256")
+            if item.get("decision") != "accept_current" or item.get("snapshot_current") is not True:
+                raise ValueError("文件核对摘要包含未接受或过期项目")
+            safe_files.append({"path": path.strip(), "decision": "accept_current", "snapshot_sha256": digest.lower()})
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task["steps"] if item["index"] == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            recorded_at = self._now()
+            record = {
+                "batch_id": batch_id, "status": "all_files_accepted_current",
+                "file_count": len(safe_files), "files": safe_files,
+                "snapshot_sha256": summary.get("snapshot_sha256"), "recorded_at": recorded_at,
+            }
+            records = [item for item in step.setdefault("repair_batch_reviews", []) if item.get("batch_id") != batch_id]
+            records.append(record)
+            step["repair_batch_reviews"] = records[-20:]
+            history = step.setdefault("status_history", [])
+            history.append({"type": "repair_batch_review_linked", "batch_id": batch_id, "at": recorded_at})
+            step["status_history"] = history[-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def start_step_attempt(
         self, task_id: str, step_index: int, input_summary: str | None = None,
     ) -> dict:

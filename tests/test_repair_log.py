@@ -619,5 +619,29 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(events[0]["task_context"], {"task_id": "task-1", "step_index": 2})
 
 
+    def test_batch_review_summary_requires_every_file_to_be_accepted_and_current(self) -> None:
+        from jarvis_v2.repair_log import record_repair_batch_file_review
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            for name, value in (("one.py", b"ONE"), ("two.py", b"TWO")):
+                (root / name).write_bytes(value)
+                record_repair_batch_event("summary-batch", "file_planned", path=name, operation="replace",
+                    expected_sha256=hashlib.sha256(b"OLD").hexdigest(),
+                    proposed_sha256=hashlib.sha256(value).hexdigest())
+            record_repair_batch_event("summary-batch", "batch_started", test_target="all")
+            record_repair_batch_file_review("summary-batch", "one.py", "accept_current", "已核对", workspace=root)
+            batch = read_repair_batch_recovery(workspace=root)[0]
+            self.assertEqual(batch["review_summary"]["status"], "review_required")
+            self.assertEqual(batch["review_summary"]["accepted_current_count"], 1)
+            record_repair_batch_file_review("summary-batch", "two.py", "accept_current", "已核对", workspace=root)
+            batch = read_repair_batch_recovery(workspace=root)[0]
+            self.assertEqual(batch["review_summary"]["status"], "all_files_accepted_current")
+            (root / "one.py").write_bytes(b"CHANGED")
+            batch = read_repair_batch_recovery(workspace=root)[0]
+            self.assertEqual(batch["review_summary"]["status"], "review_required")
+            self.assertEqual(batch["review_summary"]["unreviewed_or_stale_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
