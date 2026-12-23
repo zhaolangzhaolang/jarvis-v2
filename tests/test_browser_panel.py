@@ -21,6 +21,18 @@ class BrowserPanelFormattingTests(unittest.TestCase):
         self.assertEqual(result["status"], "inspected")
         self.assertEqual(result["links"][0]["text"], "About")
 
+    def test_decodes_local_screenshot_payload(self):
+        raw = json.dumps({
+            "status": "screenshot",
+            "url": "https://example.com",
+            "image_base64": "cG5n",
+            "image_bytes": 3,
+        })
+        result = decode_browser_result(raw)
+        self.assertEqual(result["status"], "screenshot")
+        self.assertEqual(result["image_base64"], "cG5n")
+        self.assertEqual(result["image_bytes"], 3)
+
     def test_preserves_plain_text_messages_and_rejects_non_object_json(self):
         self.assertEqual(
             decode_browser_result("浏览器会话尚未启动。"),
