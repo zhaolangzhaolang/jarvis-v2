@@ -7,6 +7,29 @@ from jarvis_v2 import app
 
 
 
+class TestReportedAttemptRecoveryGate(unittest.TestCase):
+    def test_reported_attempt_is_never_reexecuted_when_verification_is_missing_or_persisted(self):
+        for verification in (None, {"status": "needs_review", "ready_for_owner_review": False}):
+            with self.subTest(verification=verification):
+                step = {
+                    "index": 1,
+                    "description": "执行并核验当前步骤",
+                    "status": "in_progress",
+                    "execution_attempts": [{
+                        "id": "attempt-1",
+                        "status": "reported",
+                        **({"verification": verification} if verification is not None else {}),
+                    }],
+                }
+                store = Mock()
+                store.resume.return_value = {"id": "task-1", "next_step": step}
+                result = app.prepare_task_step(store, "task-1")
+                self.assertEqual(result["status"], "needs_review")
+                self.assertIs(result["step"], step)
+                store.update_step.assert_not_called()
+                store.start_step_attempt.assert_not_called()
+
+
 class TestRepairBatchTaskConsistency(unittest.TestCase):
     def _batch(self, **overrides):
         batch = {"batch_id": "batch-1", "task_context": {"task_id": "task-1", "step_index": 1},
