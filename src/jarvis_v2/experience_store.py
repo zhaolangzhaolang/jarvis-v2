@@ -50,18 +50,21 @@ class ExperienceStore:
             os.fsync(handle.fileno())
 
     def _events(self) -> list[dict[str, Any]]:
-        if not self.path.is_file():
-            return []
-        events = []
-        with self.path.open("r", encoding="utf-8", errors="replace") as handle:
-            for line in handle.readlines()[-5000:]:
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(item, dict):
-                    events.append(item)
-        return events
+        # Read under the same cross-process lock as appends so a reader never
+        # mistakes an in-flight final JSONL record for corrupt history.
+        with self._mutation_lock.acquire():
+            if not self.path.is_file():
+                return []
+            events = deque(maxlen=5000)
+            with self.path.open("r", encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(item, dict):
+                        events.append(item)
+            return list(events)
 
     def _latest(self) -> dict[str, dict[str, Any]]:
         latest = {}
