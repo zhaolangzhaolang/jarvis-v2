@@ -722,6 +722,8 @@ def read_repair_recovery(limit: int = 10) -> str:
     active_matches_open = bool(
         active and any(
             item.get("repair_session_id") == active.get("repair_session_id")
+            and item.get("issue_fingerprint") == active.get("issue_fingerprint")
+            and item.get("target") == active.get("target")
             for item in open_issues
         )
     )
