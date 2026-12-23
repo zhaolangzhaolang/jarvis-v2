@@ -189,11 +189,13 @@ class BrowserControllerTests(unittest.TestCase):
         }]
         expected = {key: page.controls[0][key] for key in
                     ("tag", "id", "type", "label", "name", "placeholder")}
+        approved_snapshot = compute_control_snapshot_id(page.url, page.controls)
+        page.controls[0]["label"] = "Changed label"
         with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
             with self.assertRaisesRegex(ValueError, "快照已过期"):
                 self.controller._dispatch(FakeContext(page), "fill_text", {
                     "page_url": page.url, "control_index": 1, "expected_control": expected,
-                    "value": "owner@example.com", "snapshot_id": "0" * 64,
+                    "value": "owner@example.com", "snapshot_id": approved_snapshot,
                 })
         self.assertNotIn("value", page.controls[0])
 
