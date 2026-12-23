@@ -906,10 +906,10 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "from importlib import import_module as load\\n"
-                "def run(names):\\n"
-                "    values = [name for load in names]\\n"
-                "    return load('target')\\n",
+                "from importlib import import_module as load\n"
+                "def run(names):\n"
+                "    values = [name for load in names]\n"
+                "    return load('target')\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
@@ -921,9 +921,9 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "from importlib import import_module as load\\n"
-                "def run():\\n"
-                "    return [item for item in load('target')]\\n",
+                "from importlib import import_module as load\n"
+                "def run():\n"
+                "    return [item for item in load('target')]\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
@@ -935,9 +935,9 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "class Container:\\n"
-                "    from importlib import import_module as load\\n"
-                "    values = [load(name) for name in names]\\n",
+                "class Container:\n"
+                "    from importlib import import_module as load\n"
+                "    values = [load(name) for name in names]\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
