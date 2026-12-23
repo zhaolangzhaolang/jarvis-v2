@@ -1,6 +1,7 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
 import json
+from urllib.parse import urlsplit, urlunsplit
 import math
 import re
 import sqlite3
@@ -44,10 +45,76 @@ SYSTEM = (
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
+def _summarize_browser_url(value: object) -> str:
+    """Keep browser evidence URLs useful without persisting query/fragment tokens."""
+    if not isinstance(value, str):
+        return ""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return ""
+    if (
+        parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc
+        or parsed.username is not None or parsed.password is not None
+    ):
+        return ""
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path, "", ""))[:2048]
+
+
 def summarize_tool_result(tool_name: str, result: object) -> dict:
     """Extract small, typed verification metadata; never persist raw tool output."""
     raw = str(result)
     summary = {"kind": "tool_return", "result_length": len(raw)}
+    if tool_name in {
+        "browser_navigate", "browser_inspect", "browser_click_link",
+    }:
+        try:
+            browser_result = json.loads(raw)
+        except (TypeError, ValueError):
+            browser_result = None
+        if isinstance(browser_result, dict):
+            status = str(browser_result.get("status", "unknown"))[:40]
+            title = str(browser_result.get("title", ""))[:300]
+            if tool_name == "browser_navigate":
+                summary.update({
+                    "kind": "browser_navigation",
+                    "result_status": status,
+                    "url": _summarize_browser_url(browser_result.get("url", "")),
+                    "title": title,
+                })
+                http_status = browser_result.get("http_status")
+                if isinstance(http_status, int) and not isinstance(http_status, bool):
+                    summary["http_status"] = http_status
+            elif tool_name == "browser_inspect":
+                content = browser_result.get("content")
+                links = browser_result.get("links")
+                summary.update({
+                    "kind": "browser_inspection",
+                    "result_status": status,
+                    "url": _summarize_browser_url(browser_result.get("url", "")),
+                    "title": title,
+                    "content_chars": len(content) if isinstance(content, str) else 0,
+                    "link_count": len(links) if isinstance(links, list) else 0,
+                    "content_truncated": browser_result.get("content_truncated") is True,
+                })
+            else:
+                summary.update({
+                    "kind": "browser_link_navigation",
+                    "result_status": status,
+                    "requested_destination": _summarize_browser_url(browser_result.get("requested_destination", "")),
+                    "final_url": _summarize_browser_url(browser_result.get("final_url", "")),
+                    "title": title,
+                })
+            return summary
+    if tool_name == "close_browser":
+        summary.update({
+            "kind": "browser_session",
+            "result_status": (
+                "closed" if "已关闭" in raw or "已经关闭" in raw
+                else "not_started" if "尚未启动" in raw else "unknown"
+            ),
+        })
+        return summary
     if tool_name == "run_tests":
         decoder = json.JSONDecoder()
         report = None
@@ -314,6 +381,31 @@ def format_tool_result_evidence(event: dict) -> str | None:
             f"目标：{evidence.get('path', 'unknown')}；"
             f"实际写入：{'是' if evidence.get('write_performed') else '否'}"
         )
+    if kind == "browser_navigation":
+        http_status = evidence.get("http_status", "unknown")
+        return (
+            f"浏览器导航：{evidence.get('result_status', 'unknown')}；"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}；"
+            f"URL：{evidence.get('url', 'unknown')}；HTTP：{http_status}"
+        )
+    if kind == "browser_inspection":
+        return (
+            f"浏览器页面读取：{evidence.get('result_status', 'unknown')}；"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}；"
+            f"URL：{evidence.get('url', 'unknown')}；"
+            f"正文字符：{evidence.get('content_chars', 0)}；"
+            f"链接：{evidence.get('link_count', 0)}；"
+            f"正文截断：{'是' if evidence.get('content_truncated') else '否'}"
+        )
+    if kind == "browser_link_navigation":
+        return (
+            f"浏览器链接导航：{evidence.get('result_status', 'unknown')}；"
+            f"目标：{evidence.get('requested_destination', 'unknown')}；"
+            f"最终 URL：{evidence.get('final_url', 'unknown')}；"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}"
+        )
+    if kind == "browser_session":
+        return f"浏览器会话：{evidence.get('result_status', 'unknown')}"
     return f"工具返回类型：{kind or 'unknown'}；结果长度：{event.get('result_length', 0)}"
 
 
