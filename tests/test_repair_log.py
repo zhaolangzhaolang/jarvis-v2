@@ -80,7 +80,7 @@ class RepairLogTests(unittest.TestCase):
                 "recovery_status": "open_work_found",
                 "open_issue_count": 0,
                 "interrupted_batch_count": 1,
-                "interrupted_batches": recovery,
+                "interrupted_batches": [recovery],
             })
             self.assertIn("主人最近核对：accept_snapshot", report)
             self.assertIn("已核对文件哈希和当前内容", report)
