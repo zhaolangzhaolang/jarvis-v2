@@ -799,6 +799,37 @@ class RepairLogTests(unittest.TestCase):
                     record_repair_tool_event("run_tests", {}, json.dumps(passed))
             self.assertEqual(json.loads(active_path.read_text(encoding="utf-8")), original_active)
 
+    def test_resolution_is_recoverable_if_active_state_cleanup_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            failed = {
+                "status": "failed", "target": "tests/test_cleanup.py",
+                "failed_test_ids": ["test_cleanup"], "error_summary": "AssertionError",
+            }
+            record_repair_tool_event("run_tests", {}, json.dumps(failed))
+            active_path = Path(temp) / "active-repair.json"
+            original_unlink = Path.unlink
+
+            def fail_active_cleanup(path, *args, **kwargs):
+                if path == active_path:
+                    raise OSError("simulated active-state cleanup failure")
+                return original_unlink(path, *args, **kwargs)
+
+            passed = {
+                "status": "passed", "target": failed["target"],
+                "failed_test_ids": [], "exit_code": 0,
+            }
+            with patch.object(Path, "unlink", fail_active_cleanup):
+                with self.assertRaisesRegex(OSError, "simulated active-state cleanup failure"):
+                    record_repair_tool_event("run_tests", {}, json.dumps(passed))
+
+            events = [json.loads(line) for line in
+                      (Path(temp) / "repair-records.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(events[-1]["event"], "issue_resolved")
+            self.assertTrue(active_path.exists())
+            recovered = json.loads(read_repair_recovery())
+            self.assertEqual(recovered["open_issue_count"], 0)
+            self.assertFalse(recovered["active_session_file_consistent"])
+
     def test_atomic_active_state_write_preserves_previous_file_on_replace_failure(self) -> None:
         from jarvis_v2.repair_log import _write_json_atomic
         with tempfile.TemporaryDirectory() as temp:
