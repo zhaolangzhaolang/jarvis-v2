@@ -387,8 +387,9 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             }
         if name == "batch_started":
             batch["started"] = True
-        elif name == "batch_completed":
-            batch["completed"] = True
+        # Completion is valid only when it is the latest event for this batch.
+        # A later lifecycle event reopens the record for conservative review.
+        batch["completed"] = name == "batch_completed"
         if event.get("task_context"):
             batch["task_context"] = event["task_context"]
         if event.get("test_target"):
@@ -421,9 +422,15 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
 
     unfinished = []
     for batch_id, batch in grouped.items():
+        file_states = list(batch["files"].values())
+        if batch["completed"] and (
+            not batch["verification"]
+            or not file_states
+            or any(item.get("state") != "written" for item in file_states)
+        ):
+            batch["completed"] = False
         if not batch["started"] or batch["completed"]:
             continue
-        file_states = list(batch["files"].values())
         for state in file_states:
             relative = Path(state["path"])
             try:
