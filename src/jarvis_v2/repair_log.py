@@ -1145,26 +1145,22 @@ def record_experience_feedback(
     if decision not in {"applied", "ignored"}:
         raise ValueError("决策必须是 applied 或 ignored")
 
-    events = list(_iter_events())
-    matching = [
-        event for event in events
-        if isinstance(event.get("issue_fingerprint"), str)
-        and event["issue_fingerprint"].startswith(fingerprint_prefix.strip())
-        and event.get("event") in {"issue_observed", "issue_resolved", "repair_execution_completed"}
-    ]
-    fingerprints = {event["issue_fingerprint"] for event in matching}
+    fingerprints: set[str] = set()
+    latest_test = None
+    for event in _iter_events():
+        event_name = event.get("event")
+        fingerprint = event.get("issue_fingerprint")
+        if (isinstance(fingerprint, str)
+                and fingerprint.startswith(fingerprint_prefix.strip())
+                and event_name in {"issue_observed", "issue_resolved", "repair_execution_completed"}):
+            fingerprints.add(fingerprint)
+        if (event.get("target") == current_test_target.strip()
+                and event_name in {"tests_executed", "issue_observed", "issue_resolved"}):
+            latest_test = event
     if len(fingerprints) != 1:
         raise ValueError("历史经验指纹不存在或不唯一；请先用 /experience 查询完整指纹前缀")
-    fingerprint = next(iter(fingerprints))
-
-    test_events = [
-        event for event in events
-        if event.get("target") == current_test_target.strip()
-        and event.get("event") in {"tests_executed", "issue_observed", "issue_resolved"}
-    ]
-    if not test_events:
+    if latest_test is None:
         raise ValueError("当前测试目标没有已记录的测试结果；先运行对应测试，再记录经验反馈")
-    latest_test = test_events[-1]
     test_status = latest_test.get("status", "unknown")
     exit_code = latest_test.get("exit_code")
     verified = test_status == "passed" and exit_code == 0
