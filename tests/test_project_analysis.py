@@ -143,6 +143,36 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("consumer.py:11 调用候选 build", report)
             self.assertNotIn("consumer.py:14 调用候选 build", report)
 
+    def test_symbol_resolution_handles_global_nonlocal_and_comprehension_scopes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\n    return 1\n", encoding="utf-8")
+            (package / "consumer.py").write_text(
+                "from .base import build\n"
+                "def global_call():\n"
+                "    global build\n"
+                "    return build()\n"
+                "def comprehension_shadow():\n"
+                "    return [build() for build in (lambda: 2,)]\n"
+                "def outer_nonlocal():\n"
+                "    build = lambda: 3\n"
+                "    def inner():\n"
+                "        nonlocal build\n"
+                "        build = lambda: 4\n"
+                "        return build()\n"
+                "    return inner()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("consumer.py:4 调用候选 build", report)
+            self.assertNotIn("consumer.py:6 调用候选 build", report)
+            self.assertNotIn("consumer.py:12 调用候选 build", report)
+
     def test_resolves_local_relative_absolute_and_reverse_import_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
