@@ -1,6 +1,7 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
 import json
+from urllib.parse import urlsplit, urlunsplit
 import math
 import re
 import sqlite3
@@ -44,6 +45,19 @@ SYSTEM = (
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
+def _summarize_browser_url(value: object) -> str:
+    """Keep browser evidence URLs useful without persisting query/fragment tokens."""
+    if not isinstance(value, str):
+        return ""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path, "", ""))[:2048]
+
+
 def summarize_tool_result(tool_name: str, result: object) -> dict:
     """Extract small, typed verification metadata; never persist raw tool output."""
     raw = str(result)
@@ -62,7 +76,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 summary.update({
                     "kind": "browser_navigation",
                     "result_status": status,
-                    "url": str(browser_result.get("url", ""))[:2048],
+                    "url": _summarize_browser_url(browser_result.get("url", "")),
                     "title": title,
                 })
                 http_status = browser_result.get("http_status")
@@ -84,8 +98,8 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 summary.update({
                     "kind": "browser_link_navigation",
                     "result_status": status,
-                    "requested_destination": str(browser_result.get("requested_destination", ""))[:2048],
-                    "final_url": str(browser_result.get("final_url", ""))[:2048],
+                    "requested_destination": _summarize_browser_url(browser_result.get("requested_destination", "")),
+                    "final_url": _summarize_browser_url(browser_result.get("final_url", "")),
                     "title": title,
                 })
             return summary
@@ -368,7 +382,7 @@ def format_tool_result_evidence(event: dict) -> str | None:
         http_status = evidence.get("http_status", "unknown")
         return (
             f"浏览器导航：{evidence.get('result_status', 'unknown')}；"
-            f"标题：{evidence.get('title', 'unknown')}；"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}；"
             f"URL：{evidence.get('url', 'unknown')}；HTTP：{http_status}"
         )
     if kind == "browser_inspection":
@@ -385,7 +399,7 @@ def format_tool_result_evidence(event: dict) -> str | None:
             f"浏览器链接导航：{evidence.get('result_status', 'unknown')}；"
             f"目标：{evidence.get('requested_destination', 'unknown')}；"
             f"最终 URL：{evidence.get('final_url', 'unknown')}；"
-            f"标题：{evidence.get('title', 'unknown')}"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}"
         )
     if kind == "browser_session":
         return f"浏览器会话：{evidence.get('result_status', 'unknown')}"
