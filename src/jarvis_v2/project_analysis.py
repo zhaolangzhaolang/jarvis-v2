@@ -196,10 +196,24 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             for child in ast.iter_child_nodes(parent)
         }
 
+        comprehension_scopes = (
+            ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
+        )
+
         def lexical_scope(node: ast.AST) -> ast.AST:
+            # The outermost iterable is evaluated in the enclosing scope;
+            # targets, filters, later iterables and result expressions live
+            # in the comprehension's implicit function scope.
+            first_iterable_ancestors: set[int] = set()
             current = node
             while id(current) in parent_by_id:
                 current = parent_by_id[id(current)]
+                if isinstance(current, comprehension_scopes):
+                    first_iterable = current.generators[0].iter
+                    first_iterable_ancestors = {id(item) for item in ast.walk(first_iterable)}
+                    if id(node) in first_iterable_ancestors:
+                        continue
+                    return current
                 if isinstance(
                     current,
                     (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda),
@@ -305,7 +319,7 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
                 current_scope = scopes_by_id.get(current)
                 if isinstance(
                     current_scope,
-                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, *comprehension_scopes),
                 ):
                     crossed_function_scope = True
                 elif isinstance(current_scope, ast.ClassDef) and crossed_function_scope:
@@ -341,7 +355,7 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
                 current_scope = scopes_by_id.get(current)
                 if isinstance(
                     current_scope,
-                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, *comprehension_scopes),
                 ):
                     crossed_function_scope = True
                 elif isinstance(current_scope, ast.ClassDef) and crossed_function_scope:
