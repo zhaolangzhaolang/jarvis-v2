@@ -1,8 +1,42 @@
 import tempfile
+import multiprocessing
 import unittest
 from pathlib import Path
 
 from jarvis_v2.capability_registry import CapabilityRegistry
+
+
+def _register_capability_in_process(home: str, barrier, index: int) -> None:
+    registry = CapabilityRegistry(home)
+    barrier.wait(timeout=10)
+    registry.register(
+        f"concurrent_{index}", f"Concurrent {index}", "1.0",
+        ["tests/test_concurrency.py"],
+    )
+
+
+class CapabilityRegistryMultiprocessTests(unittest.TestCase):
+    def test_concurrent_process_registrations_are_not_lost(self):
+        with tempfile.TemporaryDirectory() as temp:
+            context = multiprocessing.get_context("spawn")
+            count = 5
+            barrier = context.Barrier(count)
+            processes = [
+                context.Process(target=_register_capability_in_process, args=(temp, barrier, i))
+                for i in range(count)
+            ]
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(20)
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+            self.assertEqual([process.exitcode for process in processes], [0] * count)
+            items = CapabilityRegistry(temp).list_capabilities(limit=20)
+            self.assertEqual({item["capability_id"] for item in items},
+                             {f"concurrent_{i}" for i in range(count)})
 
 
 class TestCapabilityVerificationFollowUp(unittest.TestCase):
