@@ -182,6 +182,39 @@ class TestDesktopGrowthAndToolTelemetry(unittest.TestCase):
         self.assertIn("2026-12-23T08:10:00Z", rendered)
         self.assertIn("未记录独立调用时间", rendered)
 
+    def test_tool_activity_shows_newest_attempts_not_task_input_order(self):
+        tasks = [
+            {"goal": "较新任务", "steps": [{"execution_attempts": [{
+                "ended_at": "2026-12-23T10:00:00Z",
+                "tool_events": [{"tool_name": "new_tool", "status": "success"}],
+            }]}]},
+            {"goal": "较旧任务", "steps": [{"execution_attempts": [{
+                "ended_at": "2026-12-23T08:00:00Z",
+                "tool_events": [{"tool_name": "old_tool", "status": "success"}],
+            }]}]},
+            {"goal": "最新任务", "steps": [{"execution_attempts": [{
+                "ended_at": "2026-12-23T11:00:00Z",
+                "tool_events": [{"tool_name": "latest_tool", "status": "success"}],
+            }]}]},
+        ]
+        rendered = desktop.dashboard_tool_activity_snapshot(tasks)
+        self.assertLess(rendered.index("latest_tool / success"), rendered.index("new_tool / success"))
+        self.assertLess(rendered.index("new_tool / success"), rendered.index("old_tool / success"))
+        self.assertLess(rendered.index("11:00:00Z"), rendered.index("10:00:00Z"))
+
+    def test_tool_activity_places_unknown_timestamps_after_recorded_times(self):
+        tasks = [
+            {"goal": "无时间", "steps": [{"execution_attempts": [{
+                "tool_events": [{"tool_name": "unknown_time", "status": "success"}],
+            }]}]},
+            {"goal": "有时间", "steps": [{"execution_attempts": [{
+                "ended_at": "2026-12-23T09:00:00Z",
+                "tool_events": [{"tool_name": "recorded_time", "status": "success"}],
+            }]}]},
+        ]
+        rendered = desktop.dashboard_tool_activity_snapshot(tasks)
+        self.assertLess(rendered.index("recorded_time / success"), rendered.index("unknown_time / success"))
+
     def test_tool_activity_handles_empty_and_malformed_events(self):
         self.assertIn("暂无持久化工具调用", desktop.dashboard_tool_activity_snapshot([]))
         rendered = desktop.dashboard_tool_activity_snapshot([{

@@ -208,7 +208,10 @@ def dashboard_tool_activity_snapshot(tasks: list[dict]) -> str:
         f"{name} {status.upper()} x{count}"
         for (name, status), count in sorted(counts.items())
     )
-    latest = events[-3:]
+    # Attempt end times are the only persisted time anchor for tool events.
+    # Sort newest first so task-list traversal order cannot mislabel old calls as recent.
+    events.sort(key=lambda event: (bool(event["at"] and event["at"] != "时间未记录"), event["at"]), reverse=True)
+    latest = events[:3]
     lines = [f"TOOL CALLS  {len(events)}  /  {summary[:180]}"]
     for event in latest:
         lines.append(
