@@ -842,5 +842,43 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(list(Path(temp).glob(".active-repair.json.*.tmp")), [])
 
 
+
+    def test_recovery_finds_open_issue_older_than_default_event_window(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            failed = {
+                "status": "failed", "target": "tests/test_old_issue.py",
+                "failed_test_ids": ["test_old_issue"], "error_summary": "OldAssertion",
+            }
+            record_repair_tool_event("run_tests", {}, json.dumps(failed))
+            from jarvis_v2.repair_log import _append
+            for index in range(2105):
+                _append({"event": "unrelated_audit_event", "sequence": index})
+            recovery = json.loads(read_repair_recovery())
+            self.assertEqual(recovery["open_issue_count"], 1)
+            self.assertEqual(recovery["open_issues"][0]["target"], failed["target"])
+            self.assertEqual(recovery["open_issues"][0]["error_summary"], "OldAssertion")
+
+    def test_recovery_tracks_resolution_and_reopened_issue_across_full_history(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            failed = {
+                "status": "failed", "target": "tests/test_reopen.py",
+                "failed_test_ids": ["test_reopen"], "error_summary": "ReopenAssertion",
+            }
+            passed = {
+                "status": "passed", "target": failed["target"],
+                "failed_test_ids": [], "exit_code": 0,
+            }
+            record_repair_tool_event("run_tests", {}, json.dumps(failed))
+            record_repair_tool_event("run_tests", {}, json.dumps(passed))
+            from jarvis_v2.repair_log import _append
+            for index in range(2105):
+                _append({"event": "unrelated_audit_event", "sequence": index})
+            record_repair_tool_event("run_tests", {}, json.dumps(failed))
+            recovery = json.loads(read_repair_recovery())
+            self.assertEqual(recovery["open_issue_count"], 1)
+            self.assertEqual(recovery["open_issues"][0]["occurrences"], 2)
+            self.assertEqual(recovery["open_issues"][0]["target"], failed["target"])
+
+
 if __name__ == "__main__":
     unittest.main()
