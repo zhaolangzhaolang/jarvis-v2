@@ -528,6 +528,29 @@ class ProjectAnalysisTests(unittest.TestCase):
 
 
 
+    def test_same_line_class_body_reference_is_not_misclassified_as_inheritance(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "api.py").write_text("class Base:\\n    pass\\n", encoding="utf-8")
+            (package / "child.py").write_text(
+                "from .api import Base\\n"
+                "class Child(Base): instance = Base()\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project(["samplepkg/api.py"])
+
+            child_impact = next(
+                line for line in report.splitlines()
+                if line.startswith("- samplepkg/child.py:")
+            )
+            self.assertIn("inheritance", child_impact)
+            self.assertIn("direct_symbol_reference", child_impact)
+
+
     def test_workspace_scan_skips_file_symlinks_outside_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
             root = Path(directory)
