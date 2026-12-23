@@ -640,71 +640,81 @@ def read_repair_history(limit: int = 20) -> str:
 
 
 def read_repair_recovery(limit: int = 10) -> str:
-    """Rebuild open repair sessions and recent repair outcomes from the durable journal."""
+    """Rebuild repair sessions from the complete journal using bounded event memory."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError("恢复记录条数必须在 1 到 50 之间")
-    events = _events()
-    grouped: dict[str, list[tuple[int, dict[str, Any]]]] = {}
-    for index, event in enumerate(events):
+
+    # Keep only the latest state per fingerprint, never the raw journal history.
+    issue_states: dict[str, dict[str, Any]] = {}
+    recent_repairs: deque[dict[str, Any]] = deque(maxlen=limit)
+    repair_fields = (
+        "repair_id", "repair_session_id", "path", "previous_sha256",
+        "new_sha256", "backup", "test_target", "status",
+        "test_status", "test_exit_code", "verification_scope",
+        "full_suite_verified", "baseline_status", "regression_assessment", "timestamp",
+    )
+    step_events = {
+        "file_inspected", "file_written", "tests_executed",
+        "issue_resolved", "repair_execution_completed",
+    }
+
+    for event in _iter_events():
+        if event.get("event") == "repair_execution_completed":
+            recent_repairs.append({
+                key: event.get(key) for key in repair_fields if key in event
+            })
+
         fingerprint = event.get("issue_fingerprint")
-        if isinstance(fingerprint, str) and fingerprint:
-            grouped.setdefault(fingerprint, []).append((index, event))
+        if not isinstance(fingerprint, str) or not fingerprint:
+            continue
+        name = event.get("event")
+        if name == "issue_observed":
+            state = issue_states.setdefault(fingerprint, {
+                "occurrences": 0, "resolved": False, "steps": deque(maxlen=100),
+                "steps_truncated": False,
+            })
+            state["occurrences"] += 1
+            state["latest"] = event
+            state["resolved"] = False
+            state["steps"].clear()
+            state["steps_truncated"] = False
+        elif fingerprint in issue_states:
+            state = issue_states[fingerprint]
+            if name in step_events and "latest" in state and not state["resolved"]:
+                step = {
+                    "event": name,
+                    "timestamp": event.get("timestamp"),
+                    "path": event.get("path"),
+                    "status": event.get("status"),
+                    "test_target": event.get("test_target") or event.get("target"),
+                    "backup": event.get("backup"),
+                }
+                if len(state["steps"]) == state["steps"].maxlen:
+                    state["steps_truncated"] = True
+                state["steps"].append(step)
+            if name == "issue_resolved":
+                state["resolved"] = True
 
     open_issues = []
-    for fingerprint, indexed in grouped.items():
-        observations = [(i, e) for i, e in indexed if e.get("event") == "issue_observed"]
-        if not observations:
+    for fingerprint, state in issue_states.items():
+        latest = state.get("latest")
+        if latest is None or state["resolved"]:
             continue
-        latest_index, latest = observations[-1]
-        resolved = any(
-            i > latest_index and event.get("event") == "issue_resolved"
-            for i, event in indexed
-        )
-        if resolved:
-            continue
-        steps = [
-            {
-                "event": event.get("event"),
-                "timestamp": event.get("timestamp"),
-                "path": event.get("path"),
-                "status": event.get("status"),
-                "test_target": event.get("test_target") or event.get("target"),
-                "backup": event.get("backup"),
-            }
-            for i, event in indexed
-            if i > latest_index and event.get("event") in {
-                "file_inspected", "file_written", "tests_executed",
-                "issue_resolved", "repair_execution_completed",
-            }
-        ]
         open_issues.append({
             "repair_session_id": latest.get("repair_session_id"),
             "issue_fingerprint": fingerprint,
             "target": latest.get("target"),
             "error_summary": latest.get("error_summary"),
             "failed_test_ids": latest.get("failed_test_ids", []),
-            "occurrences": len(observations),
+            "occurrences": state["occurrences"],
             "observed_at": latest.get("timestamp"),
-            "steps_since_latest_observation": steps,
+            "steps_since_latest_observation": list(state["steps"]),
+            "steps_truncated": state["steps_truncated"],
             "status": "unresolved",
             "recommended_action": "恢复调查：先检查当前源码和最近修复记录，再决定是否生成新的主人审批方案。",
         })
     open_issues.sort(key=lambda item: item.get("observed_at") or "", reverse=True)
 
-    recent_repairs = [
-        {
-            key: event.get(key)
-            for key in (
-                "repair_id", "repair_session_id", "path", "previous_sha256",
-                "new_sha256", "backup", "test_target", "status",
-                "test_status", "test_exit_code", "verification_scope",
-                "full_suite_verified", "baseline_status", "regression_assessment", "timestamp",
-            )
-            if key in event
-        }
-        for event in reversed(events)
-        if event.get("event") == "repair_execution_completed"
-    ][:limit]
     interrupted_batches = read_repair_batch_recovery(limit)
     active = _read_json(_home() / _ACTIVE_NAME)
     active_matches_open = bool(
@@ -720,13 +730,12 @@ def read_repair_recovery(limit: int = 10) -> str:
         "interrupted_batch_count": len(interrupted_batches),
         "interrupted_batches": interrupted_batches,
         "active_session_file_consistent": active_matches_open if active else not open_issues,
-        "recent_repair_executions": recent_repairs,
-        "source": "repair-records.jsonl plus active-repair.json; repair batches reconstructed from the append-only journal after restart",
+        "recent_repair_executions": list(reversed(recent_repairs)),
+        "source": "complete repair-records.jsonl plus active-repair.json; repair batches reconstructed from the append-only journal after restart",
         "write_authorized": False,
         "execution_performed": False,
     }
     return json.dumps(result, ensure_ascii=False, indent=2)
-
 
 
 def analyze_repair_recovery_changes(batch: dict[str, Any]) -> dict[str, Any]:
