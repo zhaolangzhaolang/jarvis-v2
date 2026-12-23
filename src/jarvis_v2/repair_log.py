@@ -6,6 +6,7 @@ from collections import deque
 import json
 import os
 import re
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,6 +38,30 @@ def _home() -> Path:
 
 def _bounded(value: Any, limit: int = 500) -> str:
     return str(value)[:limit]
+
+
+def _write_json_atomic(path: Path, value: dict[str, Any]) -> None:
+    """Replace a small state file atomically so crashes cannot leave partial JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
+            handle.write(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    except BaseException:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            temporary_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -227,7 +252,7 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
             event["occurrence"] = _count_fingerprint(root / _LOG_NAME, fingerprint) + 1
             active = {"repair_session_id": session_id, "issue_fingerprint": fingerprint,
                       "target": event["target"], "failed_test_ids": event["failed_test_ids"]}
-            active_path.write_text(json.dumps(active, ensure_ascii=False), encoding="utf-8")
+            _write_json_atomic(active_path, active)
         elif active and (event["target"] == active.get("target") or
                          bool(set(event["failed_test_ids"]) & set(active.get("failed_test_ids", [])))):
             event.update({"repair_session_id": active["repair_session_id"],
