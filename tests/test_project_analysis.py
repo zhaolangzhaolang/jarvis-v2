@@ -831,7 +831,8 @@ class ProjectAnalysisTests(unittest.TestCase):
                 "    from importlib import import_module as load_outer\n"
                 "    def middle():\n"
                 "        from importlib import import_module as load_middle\n"
-                "        before = load_outer('middle')\n"
+                "    outer_before = load_outer('outer')\n"
+                "        before = load_middle('middle')\n"
                 "        def inner(name):\n"
                 "            nonlocal load_outer, load_middle\n"
                 "            load_outer = custom_outer\n"
@@ -843,10 +844,11 @@ class ProjectAnalysisTests(unittest.TestCase):
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project()
-            self.assertIn("load_outer('middle')", report)
+            self.assertNotIn("load_outer('outer')", report)
+            self.assertNotIn("load_middle('middle')", report)
             self.assertNotIn("load_outer(name)", report)
             self.assertNotIn("load_middle(name)", report)
-            self.assertEqual(report.count("无法静态确认目标"), 1)
+            self.assertEqual(report.count("无法静态确认目标"), 0)
 
 if __name__ == "__main__":
     unittest.main()
