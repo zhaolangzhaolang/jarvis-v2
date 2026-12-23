@@ -263,43 +263,56 @@ def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
 
 
 def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = None) -> list[dict[str, Any]]:
-    """Reconstruct incomplete batch writes from the append-only journal."""
+    """Reconstruct incomplete batch writes from the complete append-only journal."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("批次恢复条数必须在 1 到 100 之间")
     root = Path(workspace if workspace is not None else os.getenv('JARVIS_WORKSPACE', Path.cwd())).expanduser().resolve()
-    grouped: dict[str, list[dict[str, Any]]] = {}
+    grouped: dict[str, dict[str, Any]] = {}
+    state_names = {
+        "file_planned": "planned_not_started",
+        "file_write_started": "write_started_unconfirmed",
+        "file_write_completed": "written",
+        "file_write_failed": "write_failed",
+    }
     for event in _iter_events():
-        if event.get("event") == "repair_batch_lifecycle":
-            batch_id = event.get("batch_id")
-            if isinstance(batch_id, str) and batch_id:
-                grouped.setdefault(batch_id, []).append(event)
-    unfinished = []
-    for batch_id, events in grouped.items():
-        if not any(item.get("batch_event") == "batch_started" for item in events):
+        if event.get("event") != "repair_batch_lifecycle":
             continue
-        if any(item.get("batch_event") == "batch_completed" for item in events):
+        batch_id = event.get("batch_id")
+        if not isinstance(batch_id, str) or not batch_id:
             continue
-        file_states: dict[str, dict[str, Any]] = {}
-        state_names = {
-            "file_planned": "planned_not_started",
-            "file_write_started": "write_started_unconfirmed",
-            "file_write_completed": "written",
-            "file_write_failed": "write_failed",
-        }
-        for item in events:
-            name = item.get("batch_event")
-            path = item.get("path")
-            if name not in state_names or not isinstance(path, str):
-                continue
-            state = file_states.setdefault(path, {"path": path})
+        batch = grouped.setdefault(batch_id, {
+            "started": False, "completed": False, "files": {},
+            "last_event": None, "last_event_at": None,
+            "task_context": None, "test_target": None,
+        })
+        name = event.get("batch_event")
+        batch["last_event"] = name
+        batch["last_event_at"] = event.get("timestamp")
+        if name == "batch_started":
+            batch["started"] = True
+        elif name == "batch_completed":
+            batch["completed"] = True
+        if event.get("task_context"):
+            batch["task_context"] = event["task_context"]
+        if event.get("test_target"):
+            batch["test_target"] = event["test_target"]
+        path = event.get("path")
+        if name in state_names and isinstance(path, str):
+            state = batch["files"].setdefault(path, {"path": path})
             state.update({
-                "state": state_names[name], "operation": item.get("operation"),
-                "expected_sha256": item.get("expected_sha256"),
-                "proposed_sha256": item.get("proposed_sha256"),
-                "result_sha256": item.get("result_sha256"),
-                "error": item.get("error"), "timestamp": item.get("timestamp"),
+                "state": state_names[name], "operation": event.get("operation"),
+                "expected_sha256": event.get("expected_sha256"),
+                "proposed_sha256": event.get("proposed_sha256"),
+                "result_sha256": event.get("result_sha256"),
+                "error": event.get("error"), "timestamp": event.get("timestamp"),
             })
-        for state in file_states.values():
+
+    unfinished = []
+    for batch_id, batch in grouped.items():
+        if not batch["started"] or batch["completed"]:
+            continue
+        file_states = list(batch["files"].values())
+        for state in file_states:
             relative = Path(state["path"])
             try:
                 if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
@@ -333,19 +346,11 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             except (OSError, ValueError):
                 state["current_sha256"] = None
                 state["reconciliation"] = "unreadable_or_unsafe_path"
-        latest = events[-1]
-        context = next(
-            (item.get("task_context") for item in reversed(events) if item.get("task_context")),
-            None,
-        )
-        target = next(
-            (item.get("test_target") for item in reversed(events) if item.get("test_target")),
-            None,
-        )
         unfinished.append({
-            "batch_id": batch_id, "task_context": context, "test_target": target,
-            "last_event": latest.get("batch_event"), "last_event_at": latest.get("timestamp"),
-            "files": list(file_states.values()), "status": "interrupted_or_incomplete",
+            "batch_id": batch_id, "task_context": batch["task_context"],
+            "test_target": batch["test_target"],
+            "last_event": batch["last_event"], "last_event_at": batch["last_event_at"],
+            "files": file_states, "status": "interrupted_or_incomplete",
             "automatic_retry": False,
             "recommended_action": (
                 "核对 current_sha256 与 expected_sha256/proposed_sha256：matches_proposed 表示提案内容已在工作区；matches_expected 表示仍为原内容；conflict、missing 或 unreadable_or_unsafe_path 需人工调查。此核对只读；"
@@ -353,7 +358,6 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             ),
         })
     return unfinished[-limit:][::-1]
-
 
 def _count_fingerprint(path: Path, fingerprint: str) -> int:
     if not path.is_file():
