@@ -221,13 +221,17 @@ class ExperienceStoreTests(unittest.TestCase):
 
     def test_history_older_than_5000_events_remains_available(self):
         identity = self.record()
-        for index in range(5000):
-            self.store._append({
+        records = [
+            json.dumps({
                 "event": "feedback_recorded",
                 "experience_id": identity,
                 "feedback_result": "uncertain",
                 "feedback_note": str(index),
-            })
+            }, separators=(",", ":")) + "\\n"
+            for index in range(5000)
+        ]
+        with self.store.path.open("a", encoding="utf-8") as handle:
+            handle.writelines(records)
         item = next(x for x in self.store.list_recent() if x["experience_id"] == identity)
         self.assertEqual(item["status"], "unverified")
         self.assertEqual(item["feedback"][-1]["note"], "4999")
