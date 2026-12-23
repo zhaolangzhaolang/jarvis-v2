@@ -863,3 +863,25 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         rendered = desktop.task_evidence_review_snapshot({"id": "empty", "steps": []})
         self.assertIn("暂无任务步骤", rendered)
         self.assertIn("OWNER DECISION REQUIRED", rendered)
+
+
+class TestDesktopStructuredTimelineEvents(unittest.TestCase):
+    def test_events_expose_types_steps_timestamps_and_evidence_refs(self):
+        snapshot = (
+            "JARVIS / EXECUTION TIMELINE\\n"
+            "2026-12-23T08:00:00Z  |  STEP 2  STATUS  pending -> in_progress\\n"
+            "2026-12-23T08:01:00Z  |  STEP 2  ATTEMPT STARTED  attempt-2\\n"
+            "2026-12-23T08:02:00Z  |  STEP 2  TOOL run_tests / success / EVIDENCE test_report\\n"
+            "2026-12-23T08:03:00Z  |  STEP 2  OWNER DECISION: COMPLETION CONFIRMED"
+        )
+        events = desktop.task_execution_timeline_events(snapshot)
+        self.assertEqual([item["event_type"] for item in events],
+                         ["status", "attempt", "tool", "owner"])
+        self.assertEqual(events[0]["step_index"], 2)
+        self.assertEqual(events[0]["timestamp"], "2026-12-23T08:00:00Z")
+        self.assertEqual(events[2]["evidence_refs"], ["test_report"])
+        self.assertTrue(all(item["timestamp_recorded"] for item in events))
+
+    def test_structured_timeline_rejects_non_text_snapshot(self):
+        with self.assertRaises(ValueError):
+            desktop.task_execution_timeline_events(None)

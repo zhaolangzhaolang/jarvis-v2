@@ -374,6 +374,49 @@ def task_execution_timeline_snapshot(task: dict) -> str:
     ])
     return "\n".join(lines)[:18000]
 
+
+def task_execution_timeline_events(snapshot: str) -> list[dict[str, Any]]:
+    """Parse the persisted timeline rendering into selectable, read-only event records."""
+    if not isinstance(snapshot, str):
+        raise ValueError("时间线快照必须是文本")
+    events: list[dict[str, Any]] = []
+    for line in snapshot.splitlines():
+        if "  |  " not in line:
+            continue
+        timestamp, detail = line.split("  |  ", 1)
+        upper = detail.upper()
+        if "OWNER DECISION" in upper or "OWNER CONFIRMATION" in upper or "OWNER-APPROVED REPAIR" in upper:
+            event_type = "owner"
+        elif "EVIDENCE" in upper or "VERIFIED EVIDENCE" in upper:
+            event_type = "evidence"
+        elif " TOOL " in upper or "TOOL CALL ASSESSMENT" in upper:
+            event_type = "tool"
+        elif "ATTEMPT" in upper or "INPUT SUMMARY" in upper or "OUTPUT SUMMARY" in upper:
+            event_type = "attempt"
+        elif "PLAN REVISION" in upper or "TASK PRIORITY" in upper:
+            event_type = "plan"
+        elif " STATUS " in upper:
+            event_type = "status"
+        else:
+            event_type = "event"
+        step_index = None
+        if detail.startswith("STEP "):
+            token = detail[5:].split(None, 1)[0]
+            if token.isdigit():
+                step_index = int(token)
+        events.append({
+            "timestamp": timestamp,
+            "timestamp_recorded": bool(timestamp.strip()),
+            "event_type": event_type,
+            "step_index": step_index,
+            "title": detail.splitlines()[0][:180],
+            "detail": detail[:1200],
+            "evidence_refs": [value for value in ("test_report", "file_write", "file_inspection")
+                              if value in detail],
+        })
+    return events
+
+
 def filter_task_timeline_snapshot(
     snapshot: str, event_filter: str = "all", query: str = "",
 ) -> str:
@@ -1510,6 +1553,12 @@ class JarvisDesktop:
             return widget
 
         detail = make_workspace_text(detail_tab)
+        timeline_events = self._tk.Listbox(
+            timeline_tab, height=8, bg="#081827", fg="#d8f3ff",
+            selectbackground="#075985", relief="flat",
+            font=("Consolas", 9), exportselection=False,
+        )
+        timeline_events.pack(fill="x", padx=10, pady=(4, 2))
         timeline_detail = make_workspace_text(timeline_tab)
         evidence_detail = make_workspace_text(evidence_tab)
         workspace_text = {
@@ -1517,7 +1566,7 @@ class JarvisDesktop:
             "timeline": (timeline_tab, timeline_detail),
             "evidence": (evidence_tab, evidence_detail),
         }
-        state: dict[str, Any] = {"tasks": [], "visible_tasks": [], "timeline_snapshot": ""}
+        state: dict[str, Any] = {"tasks": [], "visible_tasks": [], "timeline_snapshot": "", "timeline_events": []}
 
         def set_workspace_text(widget: Any, content: str) -> None:
             widget.configure(state="normal")
@@ -1539,6 +1588,7 @@ class JarvisDesktop:
             selected_step = None if step_filter_var.get() == "all" else int(step_filter_var.get())
             snapshots = task_workspace_snapshots(task, selected_step)
             state["timeline_snapshot"] = snapshots["timeline"]
+            state["timeline_events"] = task_execution_timeline_events(snapshots["timeline"])
             for key, content in snapshots.items():
                 if key == "timeline":
                     content = filter_task_timeline_snapshot(
@@ -1552,7 +1602,46 @@ class JarvisDesktop:
                 timeline_filter_var.get(), timeline_query_var.get(),
             )
             set_workspace_text(timeline_detail, content)
+            timeline_events.delete(0, "end")
+            selected_lines = {
+                line.split("  |  ", 1)[0] + "  |  " + line.split("  |  ", 1)[1]
+                for line in content.splitlines() if "  |  " in line
+            }
+            for event in state.get("timeline_events", []):
+                rendered = f"{event['timestamp']}  |  {event['detail']}"
+                if rendered in selected_lines:
+                    step = f"STEP {event['step_index']}" if event["step_index"] is not None else "TASK"
+                    timeline_events.insert("end", f"[{event['event_type'].upper()}] {step}  {event['timestamp']}  {event['title'][:90]}")
+                    timeline_events.itemconfig("end", foreground={
+                        "owner": "#f6c85f", "evidence": "#70d6ff", "tool": "#80ed99",
+                        "attempt": "#a0c4ff", "plan": "#cdb4db", "status": "#d8f3ff",
+                    }.get(event["event_type"], "#d8f3ff"))
 
+        def open_timeline_event(_event: Any = None) -> None:
+            selection = timeline_events.curselection()
+            if not selection:
+                return
+            visible = []
+            content = filter_task_timeline_snapshot(
+                state.get("timeline_snapshot", ""), timeline_filter_var.get(), timeline_query_var.get(),
+            )
+            visible_lines = [line for line in content.splitlines() if "  |  " in line]
+            if selection[0] >= len(visible_lines):
+                return
+            selected_line = visible_lines[selection[0]]
+            selected_event = next((item for item in state.get("timeline_events", [])
+                                   if selected_line.startswith(item["timestamp"] + "  |  ")), None)
+            if selected_event and selected_event["step_index"] is not None:
+                step_filter_var.set(str(selected_event["step_index"]))
+                task = selected_task()
+                if task is not None:
+                    current = self.tools.task_store.get(task["id"])
+                    render_task_workspace(current)
+            set_workspace_text(timeline_detail, selected_event["detail"] if selected_event else selected_line.split("  |  ", 1)[-1])
+            if selected_event and selected_event["event_type"] == "evidence":
+                workspace.select(evidence_tab)
+
+        timeline_events.bind("<<ListboxSelect>>", open_timeline_event)
         timeline_filter.bind("<<ComboboxSelected>>", apply_timeline_filters)
         timeline_query.bind("<Return>", apply_timeline_filters)
         ttk.Button(timeline_controls, text="筛选", command=apply_timeline_filters).pack(side="left")
