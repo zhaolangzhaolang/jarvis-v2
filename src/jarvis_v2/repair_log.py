@@ -387,11 +387,13 @@ def record_repair_batch_review(
         batch_id, "batch_owner_reviewed", decision=decision,
         evidence=evidence.strip(), snapshot_sha256=snapshot_sha256,
     )
+    latest_events = _events(limit=1)
+    reviewed_at = latest_events[-1].get("timestamp") if latest_events else None
     return {
         "batch_id": batch_id, "decision": decision,
         "snapshot_sha256": snapshot_sha256,
         "file_count": len(batch.get("files", [])),
-        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_at": reviewed_at,
         "task_context": batch.get("task_context"),
     }
 
@@ -572,6 +574,16 @@ def format_repair_recovery(recovery: str | dict[str, Any]) -> str:
             f"  关联任务：{task_label}",
             f"  自动重试：{'允许' if batch.get('automatic_retry') else '禁止'}",
         ])
+        owner_review = batch.get("owner_review")
+        if isinstance(owner_review, dict):
+            lines.extend([
+                f"  主人最近核对：{owner_review.get('decision') or 'unknown'}（{owner_review.get('reviewed_at') or '时间未知'}）",
+                f"  核对快照 SHA256：{owner_review.get('snapshot_sha256') or '未记录'}",
+                f"  核对说明：{owner_review.get('evidence') or '未提供'}",
+                "  注意：核对记录不会关闭批次，也不会确认关联任务；文件状态可能已变化，请重新核对当前哈希。",
+            ])
+        else:
+            lines.append("  主人核对：尚未记录")
         files = batch.get("files", [])
         if not files:
             lines.append("  文件：没有文件级日志")
