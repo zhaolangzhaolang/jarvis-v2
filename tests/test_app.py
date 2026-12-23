@@ -41,7 +41,8 @@ class TestTaskRepairRecovery(unittest.TestCase):
         report = app.format_task_repair_recovery("task-a", snapshot)
         self.assertIn("batch-for-task-a", report)
         self.assertIn("src/a.py", report)
-        self.assertIn("禁止直接重复执行修复步骤", "禁止直接重复执行修复步骤")
+        self.assertIn("自动重试：禁止", report)
+        self.assertIn("不会自动重试", report)
         self.assertNotIn("batch-for-task-b", report)
 
     def test_task_recovery_returns_none_when_task_has_no_interrupted_batch(self):
