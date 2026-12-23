@@ -466,6 +466,8 @@ class ToolRegistry:
             return self.browser_navigate(url)
         if name == "browser_inspect":
             return self.browser_inspect()
+        if name == "browser_inspect_controls":
+            return self.browser_inspect_controls()
         if name == "browser_click_link":
             value = arguments.get("text")
             if not isinstance(value, str):
