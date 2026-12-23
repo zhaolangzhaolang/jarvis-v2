@@ -249,16 +249,32 @@ def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
         "path": 300, "operation": 20, "expected_sha256": 64,
         "proposed_sha256": 64, "result_sha256": 64, "test_target": 300,
         "status": 40, "error": 500, "decision": 32, "evidence": 500,
-        "snapshot_sha256": 64,
+        "snapshot_sha256": 64, "error_summary": 500,
     }
+    numeric_fields = {"exit_code", "duration_seconds", "timeout_seconds"}
+    list_fields = {"failed_test_ids"}
     event_data = {
         "event": "repair_batch_lifecycle", "batch_id": batch_id,
         "batch_event": event, "task_context": context,
     }
     for key, value in fields.items():
-        if key not in limits:
+        if key not in limits and key not in numeric_fields and key not in list_fields:
             raise ValueError("未知批次审计字段")
-        if value is not None:
+        if value is None:
+            continue
+        if key in numeric_fields:
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or (key == "exit_code" and not isinstance(value, int))):
+                raise ValueError("批次验证数值字段无效")
+            event_data[key] = value
+        elif key in list_fields:
+            if (not isinstance(value, list) or len(value) > 20
+                    or any(not isinstance(item, str) for item in value)):
+                raise ValueError("批次失败测试列表无效")
+            event_data[key] = [_bounded(item, 300) for item in value]
+        else:
+            if not isinstance(value, str):
+                raise ValueError("批次审计文本字段无效")
             event_data[key] = _bounded(value, limits[key])
     return _append(event_data)
 
@@ -293,7 +309,8 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
             key: event.get(key) for key in (
                 "batch_event", "timestamp", "path", "operation", "status",
                 "test_target", "expected_sha256", "proposed_sha256",
-                "result_sha256", "error",
+                "result_sha256", "error", "exit_code", "duration_seconds",
+                "timeout_seconds", "failed_test_ids", "error_summary",
             ) if event.get(key) is not None
         }
         batch["timeline"].append(timeline_item)
