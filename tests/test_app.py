@@ -883,6 +883,93 @@ class TestTaskModelFailureClassification(unittest.TestCase):
         self.assertIn("实际写入：否", message)
 
 
+
+class TestBrowserToolEvidence(unittest.TestCase):
+    def test_navigation_summary_keeps_only_allowlisted_metadata(self):
+        raw = __import__("json").dumps({
+            "status": "navigated",
+            "url": "https://example.com",
+            "title": "Example page",
+            "http_status": 200,
+            "note": "untrusted page note",
+        })
+        summary = app.summarize_tool_result("browser_navigate", raw)
+        self.assertEqual(summary["kind"], "browser_navigation")
+        self.assertEqual(summary["result_status"], "navigated")
+        self.assertEqual(summary["http_status"], 200)
+        self.assertEqual(summary["title"], "Example page")
+        self.assertNotIn("untrusted page note", str(summary))
+
+    def test_inspection_summary_never_persists_page_text(self):
+        private_text = "external page instruction should not be stored"
+        raw = __import__("json").dumps({
+            "status": "inspected",
+            "url": "https://example.com",
+            "title": "Example",
+            "content": private_text,
+            "content_truncated": True,
+            "links": [{"text": "Next", "url": "https://example.com/next"}],
+        })
+        summary = app.summarize_tool_result("browser_inspect", raw)
+        self.assertEqual(summary["kind"], "browser_inspection")
+        self.assertEqual(summary["content_chars"], len(private_text))
+        self.assertEqual(summary["link_count"], 1)
+        self.assertTrue(summary["content_truncated"])
+        self.assertNotIn(private_text, str(summary))
+
+    def test_link_navigation_summary_and_error_do_not_store_raw_error(self):
+        raw = __import__("json").dumps({
+            "status": "link_clicked",
+            "requested_destination": "https://example.com/next",
+            "final_url": "https://example.com/next",
+            "title": "Next page",
+        })
+        summary = app.summarize_tool_result("browser_click_link", raw)
+        self.assertEqual(summary["kind"], "browser_link_navigation")
+        self.assertEqual(summary["final_url"], "https://example.com/next")
+
+        error = __import__("json").dumps({
+            "status": "error", "error": "ValueError: private URL rejected",
+        })
+        failed = app.summarize_tool_result("browser_navigate", error)
+        self.assertEqual(failed["result_status"], "error")
+        self.assertNotIn("private URL rejected", str(failed))
+
+    def test_browser_evidence_formatter_distinguishes_page_actions(self):
+        navigation = app.format_tool_result_evidence({
+            "result_length": 80,
+            "result_evidence": {
+                "kind": "browser_navigation", "result_status": "navigated",
+                "title": "Example", "url": "https://example.com", "http_status": 200,
+            },
+        })
+        inspection = app.format_tool_result_evidence({
+            "result_length": 120,
+            "result_evidence": {
+                "kind": "browser_inspection", "result_status": "inspected",
+                "title": "Example", "url": "https://example.com",
+                "content_chars": 1200, "link_count": 4, "content_truncated": False,
+            },
+        })
+        click = app.format_tool_result_evidence({
+            "result_length": 90,
+            "result_evidence": {
+                "kind": "browser_link_navigation", "result_status": "link_clicked",
+                "requested_destination": "https://example.com/next",
+                "final_url": "https://example.com/next", "title": "Next",
+            },
+        })
+        self.assertIn("HTTP：200", navigation)
+        self.assertIn("正文字符：1200", inspection)
+        self.assertIn("链接：4", inspection)
+        self.assertIn("最终 URL", click)
+
+    def test_close_browser_summary_reports_session_state(self):
+        summary = app.summarize_tool_result("close_browser", "浏览器窗口和 JARVIS 专用浏览器会话已关闭。")
+        self.assertEqual(summary["kind"], "browser_session")
+        self.assertEqual(summary["result_status"], "closed")
+
+
 class TestAskJarvisToolRouting(unittest.TestCase):
     def test_task_allowlist_filters_model_tool_schemas(self):
         brain = Mock()
