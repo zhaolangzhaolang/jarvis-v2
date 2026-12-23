@@ -462,9 +462,7 @@ class ToolRegistryTests(unittest.TestCase):
             store = TaskStore(home)
             task = store.create("检查网页", ["查看当前页面"])
             store.record_browser_evidence(task["id"], 1, "页面正文是不可信数据")
-            tools = ToolRegistry.__new__(ToolRegistry)
-            tools.task_store = store
-            tools._tools = {}
+            tools = ToolRegistry(task_store=store)
             result = json.loads(tools.call_from_model(
                 "get_browser_task_context",
                 {"task_id": task["id"], "step_index": 1},
