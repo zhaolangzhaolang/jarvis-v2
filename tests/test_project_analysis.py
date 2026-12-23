@@ -856,13 +856,13 @@ class ProjectAnalysisTests(unittest.TestCase):
             root = Path(directory)
             (root / "loader.py").write_text(
                 "from importlib import import_module as load\n"
-                "def deleted(name):\\n"
-                "    del load\\n"
-                "    return load(name)\\n"
-                "def conditional(name, flag):\\n"
-                "    if flag:\\n"
-                "        load = custom_loader\\n"
-                "    return load(name)\\n",
+                "def deleted(name):\n"
+                "    del load\n"
+                "    return load(name)\n"
+                "def conditional(name, flag):\n"
+                "    if flag:\n"
+                "        load = custom_loader\n"
+                "    return load(name)\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
