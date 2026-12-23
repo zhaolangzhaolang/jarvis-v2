@@ -13,9 +13,9 @@ _RULES = {
     "task_management": (("任务", "步骤", "继续执行", "task", "step"), ("create_task", "list_tasks", "update_task_step")),
     "calculation": (("计算", "算一下", "求和", "乘以", "除以", "calculate"), ("calc",)),
     "time": (("现在几点", "当前时间", "今天日期", "时间", "time"), ("time",)),
+    "browser": (("浏览器", "网页", "上网", "网站", "browser", "web page"), ("browser_navigate", "browser_inspect", "browser_click_link", "read_webpage", "open_url", "close_browser")),
 }
 _UNAVAILABLE = {
-    "browser": ("浏览器", "网页", "上网", "网站", "browser", "web search"),
     "email": ("邮件", "邮箱", "发邮件", "email", "gmail"),
     "calendar": ("日历", "会议", "日程", "calendar", "meeting"),
     "mobile": ("手机端", "安卓", "android", "ios", "iphone", "mobile app"),

@@ -353,5 +353,51 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIn("明确要求", spec["description"])
         self.assertIn("不会读取剪贴板", spec["description"])
 
+
+    def test_browser_tools_are_registered_and_route_owner_requests(self) -> None:
+        self.assertTrue({
+            "browser_navigate", "browser_inspect", "browser_click_link", "close_browser",
+        }.issubset(set(self.tools.names())))
+        with (
+            patch.object(self.tools.browser, "navigate", return_value="navigated") as navigate,
+            patch.object(self.tools.browser, "inspect", return_value="inspected") as inspect,
+            patch.object(self.tools.browser, "click_link", return_value="clicked") as click,
+            patch.object(self.tools.browser, "close", return_value="closed") as close,
+        ):
+            self.assertEqual(
+                self.tools.call_from_model("browser_navigate", {"url": "https://example.com"}),
+                "navigated",
+            )
+            self.assertEqual(self.tools.call_from_model("browser_inspect", {}), "inspected")
+            self.assertEqual(
+                self.tools.call_from_model("browser_click_link", {"text": "Continue"}),
+                "clicked",
+            )
+            self.assertEqual(self.tools.call_from_model("close_browser", {}), "closed")
+        navigate.assert_called_once_with("https://example.com")
+        inspect.assert_called_once_with()
+        click.assert_called_once_with("Continue")
+        close.assert_called_once_with()
+
+    def test_browser_tool_schemas_describe_explicit_owner_control(self) -> None:
+        specs = {
+            item["function"]["name"]: item["function"]
+            for item in self.tools.model_tool_specs()
+        }
+        self.assertEqual(
+            specs["browser_navigate"]["parameters"]["required"], ["url"],
+        )
+        self.assertIn("主人明确要求", specs["browser_navigate"]["description"])
+        self.assertIn("填写或提交表单", specs["browser_navigate"]["description"])
+        self.assertIn("唯一匹配", specs["browser_click_link"]["description"])
+        self.assertIn("不填写或提交表单", specs["browser_click_link"]["description"])
+        self.assertFalse(specs["browser_inspect"]["parameters"]["additionalProperties"])
+
+    def test_browser_direct_dispatch_validates_argument_types(self) -> None:
+        with self.assertRaisesRegex(ValueError, "参数对象"):
+            self.tools.call("browser_navigate", "https://example.com")
+        with self.assertRaisesRegex(ValueError, "必须是文本"):
+            self.tools.call_from_model("browser_click_link", {"text": ["Continue"]})
+
 if __name__ == "__main__":
     unittest.main()

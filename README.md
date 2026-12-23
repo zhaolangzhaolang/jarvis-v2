@@ -8,7 +8,7 @@
 
 - **Brain**：可插拔 OpenAI-compatible Chat Completions 模型接口。
 - **Memory**：SQLite 持久化对话记忆；模型可搜索最近上下文之外的历史对话，重启后仍可检索。
-- **Body**：模型可按需调用时间、计算器、项目文件读取/检查/搜索/备份式修改、Python 静态分析和受限测试执行工具。
+- **Body**：模型可按需调用时间、计算器、项目文件读取/检查/搜索/备份式修改、Python 静态分析和受限测试执行工具；可启动 JARVIS 专用可见浏览器、读取渲染页面并按主人指定点击唯一链接。
 - **Evolution**：根据项目静态分析生成升级计划和待审阅提案；不自动修改或部署代码。
 - **Core**：负责把模型请求交给本地已注册工具，再把结果交回模型。
 
@@ -28,6 +28,19 @@ jarvis
 ```
 
 如果电脑只有一个 Python 版本，也可以把 `py -3.11` 换成 `python`。
+
+## 浏览器自动化（可选）
+
+浏览器能力使用独立的 Playwright Chromium 配置，不会读取或复用系统默认浏览器的个人配置。首次使用前，在 PowerShell 中安装：
+
+```powershell
+py -3.11 -m pip install -e ".[browser]"
+py -3.11 -m playwright install chromium
+```
+
+模型只能在主人明确要求时调用浏览器工具：导航到公开 HTTP(S) 页面、读取当前页面正文/链接、按主人给出的精确文字点击唯一可见链接，或关闭浏览器。当前不支持自动登录、填写/提交表单、点击按钮或下载文件。网页脚本会在独立浏览器配置中运行；网页正文始终是不可信数据。
+
+浏览器配置和网站会话保存在 `%USERPROFILE%\\.jarvis-v2\\browser-profile`（或 `JARVIS_HOME\\browser-profile`），因此请只在该专用配置中登录你愿意让 JARVIS 使用的网站。该配置与日常 Chrome/Edge 配置分离；关闭 JARVIS 会话不会清除保存的 cookies。要清除登录状态，请关闭 JARVIS 后手动删除该目录。
 
 ## 接入模型
 

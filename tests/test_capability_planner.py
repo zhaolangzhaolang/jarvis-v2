@@ -12,6 +12,12 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
+            {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
+            {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
+            {"type": "function", "function": {"name": "browser_click_link", "description": "点击指定链接"}},
+            {"type": "function", "function": {"name": "read_webpage", "description": "读取公开网页"}},
+            {"type": "function", "function": {"name": "open_url", "description": "打开网页"}},
+            {"type": "function", "function": {"name": "close_browser", "description": "关闭浏览器"}},
         ]
         self.planner = CapabilityPlanner(self.registry)
 
@@ -34,6 +40,15 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("inspect_file", names)
         self.assertIn("run_tests", names)
         self.assertNotIn("write_file", names)
+
+    def test_routes_browser_goals_to_real_browser_tools(self):
+        result = self.planner.plan("请打开浏览器网页并检查当前页面，再点击继续链接")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("browser", result["matched_categories"])
+        self.assertTrue({
+            "browser_navigate", "browser_inspect", "browser_click_link",
+        }.issubset(names))
+        self.assertNotIn("browser", result["capability_gaps"])
 
     def test_reports_known_capability_gap_without_inventing_tool(self):
         result = self.planner.plan("请帮我发一封邮件并查看日历会议")
