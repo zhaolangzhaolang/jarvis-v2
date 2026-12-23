@@ -4,6 +4,17 @@ import json, os, re, uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from functools import wraps
+
+from .storage_lock import InterProcessFileLock
+
+
+def _serialized_mutation(method):
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        with self._mutation_lock.acquire():
+            return method(self, *args, **kwargs)
+    return wrapped
 
 _SCHEMA_VERSION = 1
 _STALE_AFTER_DAYS = 180
@@ -26,6 +37,7 @@ class ExperienceStore:
     def __init__(self, path: str | None = None) -> None:
         self.path = Path(path).expanduser() if path else _home() / "task-experiences.jsonl"
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._mutation_lock = InterProcessFileLock(self.path.with_name(self.path.name + ".lock"))
 
     def _append(self, event: dict[str, Any]) -> None:
         event["timestamp"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -71,6 +83,7 @@ class ExperienceStore:
                 latest[identity] = {**current, **event}
         return latest
 
+    @_serialized_mutation
     def record_attempt(self, *, task_id: str, attempt_id: str, goal: str, step: str,
                        outcome: str, verification_status: str,
                        tool_events: list[dict] | None = None,
@@ -108,6 +121,7 @@ class ExperienceStore:
         })
         return identity
 
+    @_serialized_mutation
     def confirm_attempt(self, attempt_id: str) -> int:
         if not isinstance(attempt_id, str) or not attempt_id.strip():
             raise ValueError("执行尝试 ID 不能为空")
@@ -124,6 +138,7 @@ class ExperienceStore:
             count += 1
         return count
 
+    @_serialized_mutation
     def record_feedback(self, experience_id: str, result: str, note: str = "") -> bool:
         if result not in {"effective", "ineffective", "uncertain"}:
             raise ValueError("反馈结果必须为 effective、ineffective 或 uncertain")
@@ -139,6 +154,7 @@ class ExperienceStore:
         })
         return True
 
+    @_serialized_mutation
     def revoke(self, experience_id: str) -> bool:
         item = self._latest().get(str(experience_id).strip())
         if item is None:
