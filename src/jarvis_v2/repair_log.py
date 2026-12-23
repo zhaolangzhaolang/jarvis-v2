@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections import deque
 import json
 import os
 import re
@@ -267,7 +268,7 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
         raise ValueError("批次恢复条数必须在 1 到 100 之间")
     root = Path(workspace if workspace is not None else os.getenv('JARVIS_WORKSPACE', Path.cwd())).expanduser().resolve()
     grouped: dict[str, list[dict[str, Any]]] = {}
-    for event in _events():
+    for event in _iter_events():
         if event.get("event") == "repair_batch_lifecycle":
             batch_id = event.get("batch_id")
             if isinstance(batch_id, str) and batch_id:
@@ -369,29 +370,36 @@ def _count_fingerprint(path: Path, fingerprint: str) -> int:
     return count
 
 
-def _events(limit: int = 2000) -> list[dict[str, Any]]:
+def _iter_events():
+    """Stream the complete journal with bounded per-record memory."""
     path = _home() / _LOG_NAME
     if not path.is_file():
-        return []
+        return
     with path.open("rb") as handle:
-        lines = handle.readlines()
-    selected = lines[-limit:]
-    result = []
-    first_line_number = max(1, len(lines) - len(selected) + 1)
-    for offset, raw_line in enumerate(selected):
-        line_number = first_line_number + offset
-        try:
-            item = json.loads(raw_line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            is_truncated_tail = offset == len(selected) - 1 and not raw_line.endswith(b"\n")
-            if is_truncated_tail:
+        line_number = 0
+        while True:
+            raw_line = handle.readline(_MAX_EVENT_BYTES + 1)
+            if not raw_line:
                 break
-            raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
-        if not isinstance(item, dict):
-            raise ValueError(f"修复日志第 {line_number} 行不是 JSON 对象；已停止读取。")
-        result.append(item)
-    return result
+            line_number += 1
+            if len(raw_line) > _MAX_EVENT_BYTES:
+                raise ValueError(f"修复日志第 {line_number} 行超过大小限制；已停止读取。")
+            try:
+                item = json.loads(raw_line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                if not raw_line.endswith(bytes([10])):
+                    break
+                raise ValueError(f"修复日志第 {line_number} 行损坏；为避免丢失恢复证据，已停止读取。") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"修复日志第 {line_number} 行不是 JSON 对象；已停止读取。")
+            yield item
 
+
+def _events(limit: int = 2000) -> list[dict[str, Any]]:
+    """Return a bounded tail while validating every complete journal record."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("修复日志读取条数必须为正整数")
+    return list(deque(_iter_events(), maxlen=limit))
 
 def read_repair_history(limit: int = 20) -> str:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:

@@ -70,6 +70,40 @@ class RepairLogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "第 2 行损坏"):
                 _events()
 
+    def test_batch_recovery_scans_past_history_tail_and_handles_duplicate_events(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": temp}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            (root / "planned.py").write_bytes(b"VALUE = 1")
+            digest = hashlib.sha256(b"VALUE = 1").hexdigest()
+            record_repair_batch_event("old-open-batch", "batch_started", test_target="all")
+            for _ in range(2):
+                record_repair_batch_event(
+                    "old-open-batch", "file_planned", path="planned.py",
+                    operation="replace", expected_sha256=digest, proposed_sha256=digest,
+                )
+                record_repair_batch_event(
+                    "old-open-batch", "file_write_started", path="planned.py",
+                    operation="replace", expected_sha256=digest, proposed_sha256=digest,
+                )
+                record_repair_batch_event(
+                    "old-open-batch", "file_write_completed", path="planned.py",
+                    operation="replace", expected_sha256=digest, proposed_sha256=digest,
+                    result_sha256=digest,
+                )
+            journal = Path(temp) / "repair-records.jsonl"
+            with journal.open("ab") as stream:
+                for index in range(2005):
+                    stream.write((json.dumps({"event": "unrelated", "index": index}) + chr(10)).encode("utf-8"))
+            recovery = read_repair_batch_recovery(workspace=root)
+            self.assertEqual(len(recovery), 1)
+            self.assertEqual(recovery[0]["batch_id"], "old-open-batch")
+            self.assertEqual(recovery[0]["files"][0]["state"], "written")
+            self.assertEqual(recovery[0]["files"][0]["reconciliation"], "matches_expected")
+
+            record_repair_batch_event("old-open-batch", "batch_completed", status="passed")
+            self.assertEqual(read_repair_batch_recovery(workspace=root), [])
+
     def test_inspection_event_records_digest_not_file_contents(self) -> None:
         secret_source = "SECRET_SOURCE_CONTENT"
         digest = "a" * 64
