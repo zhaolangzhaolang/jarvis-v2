@@ -275,21 +275,26 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             scope_parent_by_id[scope_id] = id(parent)
 
         # Assignments declared global/nonlocal mutate the redirected binding.
-        # Resolve each nonlocal name independently: different names in one
-        # declaration may belong to different enclosing function scopes.
+        # A nonlocal name may resolve at a different enclosing function level
+        # from another name in the same declaration.
         for scope_id in scopes_by_id:
             redirected_writes = shadowed_by_scope.get(scope_id, set())
             for name in global_names_by_scope.get(scope_id, set()) & redirected_writes:
                 shadowed_by_scope.setdefault(id(tree), set()).add(name)
             for name in nonlocal_names_by_scope.get(scope_id, set()) & redirected_writes:
                 parent_id = scope_parent_by_id.get(scope_id)
-                while parent_id is not None and not isinstance(
-                    scopes_by_id.get(parent_id),
-                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
-                ):
+                while parent_id is not None:
+                    parent_scope = scopes_by_id.get(parent_id)
+                    if isinstance(
+                        parent_scope,
+                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                    ) and (
+                        name in shadowed_by_scope.get(parent_id, set())
+                        or name in imports_by_scope.get(parent_id, set())
+                    ):
+                        shadowed_by_scope.setdefault(parent_id, set()).add(name)
+                        break
                     parent_id = scope_parent_by_id.get(parent_id)
-                if parent_id is not None:
-                    shadowed_by_scope.setdefault(parent_id, set()).add(name)
 
         def resolves_dynamic_binding(
             name: str, scope_id: int, dynamic_bindings: dict[int, set[str]]

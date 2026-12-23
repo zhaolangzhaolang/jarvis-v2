@@ -823,5 +823,30 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("__import__(name)", report)
             self.assertEqual(report.count("无法静态确认目标"), 0)
 
+    def test_nonlocal_reassignment_targets_each_enclosing_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "def outer():\n"
+                "    from importlib import import_module as load_outer\n"
+                "    def middle():\n"
+                "        from importlib import import_module as load_middle\n"
+                "        before = load_outer('middle')\n"
+                "        def inner(name):\n"
+                "            nonlocal load_outer, load_middle\n"
+                "            load_outer = custom_outer\n"
+                "            load_middle = custom_middle\n"
+                "            return load_outer(name), load_middle(name)\n"
+                "        return before, inner\n"
+                "    return middle()\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("load_outer('middle')", report)
+            self.assertNotIn("load_outer(name)", report)
+            self.assertNotIn("load_middle(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
+
 if __name__ == "__main__":
     unittest.main()
