@@ -177,7 +177,10 @@ def dashboard_snapshot(
         "operations": operations_text, "activity": activity_text,
         "model": model_text,
         "tool_activity": dashboard_tool_activity_snapshot(all_tasks if "all_tasks" in locals() else []),
-        "growth": capability_growth_snapshot(all_items if "all_items" in locals() else []),
+        "growth": capability_growth_snapshot(
+            all_items if "all_items" in locals() else [],
+            all_tasks if "all_tasks" in locals() else [],
+        ),
     }
 
 
@@ -221,19 +224,27 @@ def dashboard_tool_activity_snapshot(tasks: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def capability_growth_snapshot(items: list[dict]) -> str:
-    """Show persisted capability lifecycle evidence without inferring status transitions."""
+def capability_growth_snapshot(items: list[dict], tasks: list[dict] | None = None) -> str:
+    """Show persisted proposals, development tasks, verification and owner activation."""
     if not items:
         return "CAPABILITY GROWTH  暂无能力成长记录"
+    tasks = tasks if isinstance(tasks, list) else []
+    task_by_id = {
+        task.get("id"): task for task in tasks
+        if isinstance(task, dict) and isinstance(task.get("id"), str)
+    }
     reports = []
     for item in items:
-        for report in item.get("verification_history", [])[-20:]:
+        history = item.get("verification_history", [])
+        for report in history[-20:] if isinstance(history, list) else []:
             if isinstance(report, dict):
                 reports.append((
                     str(report.get("verified_at") or ""),
                     str(item.get("name") or item.get("capability_id") or "unknown"),
                     str(report.get("status") or "unknown"),
                     str(report.get("version") or "unknown"),
+                    str(report.get("task_id") or ""),
+                    report.get("step_index"),
                 ))
     reports.sort(key=lambda entry: entry[0])
     lines = [
@@ -241,17 +252,41 @@ def capability_growth_snapshot(items: list[dict]) -> str:
         f"OWNER-ACTIVATED  {sum(item.get('status') == 'available' and bool(item.get('owner_approved_at')) for item in items)}",
         f"VERIFICATION RECORDS  {len(reports)}",
     ]
-    for item in items[:3]:
-        if item.get("owner_approved_at"):
+    for item in items[:5]:
+        name = str(item.get("name") or item.get("capability_id") or "unknown")
+        proposal_id = item.get("proposal_id")
+        if isinstance(proposal_id, str) and proposal_id:
+            lines.append(f"PROPOSAL  {name}  /  {proposal_id}")
+        proposal_history = item.get("proposal_history", [])
+        if isinstance(proposal_history, list) and len(proposal_history) > 1:
+            lines.append(f"PROPOSAL HISTORY  {name}  /  {' -> '.join(str(value) for value in proposal_history[-5:])}")
+        task_ids = []
+        current_task = item.get("development_task_id")
+        if isinstance(current_task, str) and current_task:
+            task_ids.append(current_task)
+        task_history = item.get("development_task_history", [])
+        if isinstance(task_history, list):
+            task_ids.extend(value for value in task_history if isinstance(value, str) and value)
+        for task_id in list(dict.fromkeys(task_ids))[-5:]:
+            task = task_by_id.get(task_id)
+            if task is None:
+                lines.append(f"DEVELOPMENT TASK  {name}  /  {task_id}  /  not in recent task window")
+                continue
+            steps = task.get("steps", [])
+            completed = sum(isinstance(step, dict) and step.get("status") == "completed" for step in steps)
             lines.append(
-                f"OWNER APPROVED  {item.get('name') or item.get('capability_id')}  ·  {item['owner_approved_at']}"
+                f"DEVELOPMENT TASK  {name}  /  {task_id}  /  "
+                f"{task.get('status', 'unknown')}  /  STEPS {completed}/{len(steps)}"
             )
-    for at, name, status, version in reports[-3:][::-1]:
-        lines.append(f"VERIFY {status.upper()}  {name} v{version}  ·  {at or '时间未记录'}")
+        if item.get("owner_approved_at"):
+            lines.append(f"OWNER APPROVED  {name}  ·  {item['owner_approved_at']}")
+    for at, name, status, version, task_id, step_index in reports[-5:][::-1]:
+        link = f"  /  TASK {task_id} STEP {step_index}" if task_id and step_index is not None else ""
+        lines.append(f"VERIFY {status.upper()}  {name} v{version}{link}  ·  {at or '时间未记录'}")
     if not reports and not any(item.get("owner_approved_at") for item in items):
-        lines.append("尚无已记录的验收或主人激活事件。")
+        if not any(item.get("proposal_id") or item.get("development_task_id") for item in items):
+            lines.append("尚无已记录的提案、开发任务、验收或主人激活事件。")
     return "\n".join(lines)
-
 
 
 def task_detail_snapshot(task: dict) -> str:

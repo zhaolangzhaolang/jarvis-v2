@@ -235,6 +235,39 @@ class TestDesktopGrowthAndToolTelemetry(unittest.TestCase):
         self.assertIn("OWNER APPROVED  记忆检索", rendered)
         self.assertIn("VERIFY PASSED  记忆检索 v1.2", rendered)
 
+    def test_capability_growth_connects_proposal_development_task_and_verification(self):
+        rendered = desktop.capability_growth_snapshot(
+            [{
+                "capability_id": "browser", "name": "浏览器能力", "status": "planned",
+                "proposal_id": "proposal-001",
+                "proposal_history": ["proposal-old", "proposal-001"],
+                "development_task_id": "task-browser",
+                "development_task_history": ["task-browser-old", "task-browser"],
+                "verification_history": [{
+                    "version": "0.2", "status": "failed",
+                    "verified_at": "2026-12-23T10:00:00Z",
+                    "task_id": "task-browser", "step_index": 2,
+                }],
+            }],
+            [{
+                "id": "task-browser", "goal": "实现浏览器能力", "status": "in_progress",
+                "steps": [{"status": "completed"}, {"status": "in_progress"}],
+            }],
+        )
+        self.assertIn("PROPOSAL  浏览器能力  /  proposal-001", rendered)
+        self.assertIn("PROPOSAL HISTORY  浏览器能力", rendered)
+        self.assertIn("DEVELOPMENT TASK  浏览器能力  /  task-browser  /  in_progress  /  STEPS 1/2", rendered)
+        self.assertIn("VERIFY FAILED  浏览器能力 v0.2  /  TASK task-browser STEP 2", rendered)
+        self.assertNotIn("OWNER APPROVED  浏览器能力", rendered)
+
+    def test_capability_growth_marks_unavailable_task_history_without_inference(self):
+        rendered = desktop.capability_growth_snapshot([{
+            "capability_id": "calendar", "name": "日历能力", "status": "planned",
+            "development_task_id": "task-not-loaded",
+        }], [])
+        self.assertIn("not in recent task window", rendered)
+        self.assertNotIn("OWNER APPROVED", rendered)
+
     def test_capability_growth_does_not_infer_missing_lifecycle_events(self):
         rendered = desktop.capability_growth_snapshot([{
             "capability_id": "planned", "name": "待开发", "status": "planned",
