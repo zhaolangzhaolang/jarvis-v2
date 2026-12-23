@@ -63,7 +63,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - `/task-require <任务ID> <步骤编号> | test_report,file_write`：为步骤指定必需证据类型；可单独指定其中一种，也可同时指定两种
 - `/task-verify <任务ID> [步骤编号]`：只读核验最近一次执行尝试；配置了必需证据时，必须逐项满足后才允许进入主人复核
 - 自动核验仅确认测试报告与文件哈希等证据的一致性，不判断任务目标是否完成；最终仍由主人检查并使用 `/task-confirm` 确认
-- `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；重启后可继续调查，不自动修改文件；可用 `/recovery 20` 指定展示数量（1–50）
+- `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；重启后可继续调查，不自动修改文件；可用 `/recovery 20` 指定展示数量（1–50）；对未完成批次核对后，可用 `/recovery-review <批次ID> | <hold|accept_snapshot|reproposal_required> | <核对说明>` 追加主人核对记录。该记录绑定当时恢复快照 SHA-256，不会关闭批次、重试/回滚文件或确认关联任务；后续状态变化需重新运行 `/recovery` 核对。
 - `/repairs`：查看最近 20 条修复证据记录；可用 `/repairs 50` 指定 1–100 条
 - `/experience AssertionError`：检索历史相似故障和解决状态；只有匹配目标复测通过的历史记录才提供 `verified_solution` 修复步骤，同时保留 `verification_scope`、`full_suite_verified`、`baseline_status` 和 `regression_assessment`，避免把局部测试通过说成完整回归通过；复用前仍须检查当前代码并重新测试
 - `/memory 关键词`：搜索最近 20 条上下文之外的持久化历史对话；模型也可以按需调用 `search_memory` 找回旧信息。
