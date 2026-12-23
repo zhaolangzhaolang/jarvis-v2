@@ -543,9 +543,10 @@ class ProjectAnalysisTests(unittest.TestCase):
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project(["samplepkg/api.py"])
 
+            impact_section = report.split("本次目标文件的跨文件影响范围", 1)[1]
             child_impact = next(
-                line for line in report.splitlines()
-                if line.startswith("- samplepkg/child.py:")
+                line for line in impact_section.splitlines()
+                if line.startswith("- samplepkg/child.py: candidate")
             )
             self.assertIn("inheritance", child_impact)
             self.assertIn("direct_symbol_reference", child_impact)
