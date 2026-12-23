@@ -1267,3 +1267,80 @@ class TestDesktopTaskExecution(unittest.TestCase):
         self.assertIn("needs_review", result)
         self.assertIn("不会自动进入下一步或宣告任务完成", result)
         orchestrator.return_value.run_one_step.assert_called_once()
+
+
+class TestDesktopOwnerStepConfirmation(unittest.TestCase):
+    def _reported_step(self):
+        return {
+            "index": 1, "description": "运行并检查测试", "status": "in_progress",
+            "execution_attempts": [{
+                "id": "attempt-1", "status": "reported", "summary": "测试已通过",
+                "tool_events": [{
+                    "tool_name": "run_tests", "status": "success",
+                    "result_evidence": {
+                        "kind": "test_report", "result_status": "passed",
+                        "target": "pytest", "exit_code": 0, "duration_seconds": 1.2,
+                    },
+                }],
+            }],
+        }
+
+    def test_unreported_step_cannot_be_confirmed(self):
+        step = {"index": 1, "status": "in_progress", "execution_attempts": []}
+        store = Mock()
+        store.get.return_value = {"id": "task-1", "steps": [step]}
+        review = desktop.prepare_desktop_step_confirmation(store, "task-1", 1)
+        self.assertFalse(review["ready"])
+        self.assertTrue(any("不是正常报告" in item for item in review["issues"]))
+
+    def test_needs_review_evidence_cannot_be_confirmed(self):
+        step = {"index": 1, "status": "in_progress", "execution_attempts": [{
+            "id": "attempt-1", "status": "reported", "summary": "无独立证据",
+            "tool_events": [],
+        }]}
+        store = Mock()
+        store.get.return_value = {"id": "task-1", "steps": [step]}
+        review = desktop.prepare_desktop_step_confirmation(store, "task-1", 1)
+        self.assertFalse(review["ready"])
+        self.assertIn("没有发现足以独立核验", " ".join(review["issues"]))
+
+    def test_valid_reported_step_requires_owner_evidence_and_confirms_once(self):
+        step = self._reported_step()
+        task = {"id": "task-1", "status": "in_progress", "steps": [step]}
+        store = Mock()
+        store.get.return_value = task
+        store.confirm_step.return_value = {"id": "task-1", "status": "completed", "steps": [step]}
+        store.resume.return_value = {"next_step": None}
+        experience_store = Mock()
+        result = desktop.confirm_desktop_task_step(
+            store, experience_store, "task-1", 1, "我已检查测试报告与目标结果。",
+        )
+        store.confirm_step.assert_called_once_with(
+            "task-1", 1, "我已检查测试报告与目标结果。",
+        )
+        experience_store.confirm_attempt.assert_called_once_with("attempt-1")
+        self.assertEqual(result["verified_experiences"], 0)
+        self.assertIsNone(result["next_step"])
+
+    def test_unverified_repair_result_blocks_owner_confirmation(self):
+        step = self._reported_step()
+        step["owner_approved_repairs"] = [{
+            "approval_id": "repair-1", "status": "applied",
+            "verification_status": "needs_review",
+        }]
+        store = Mock()
+        store.get.return_value = {"id": "task-1", "steps": [step]}
+        review = desktop.prepare_desktop_step_confirmation(store, "task-1", 1)
+        self.assertFalse(review["ready"])
+        self.assertTrue(any("尚未完成写入与验证审阅" in item for item in review["issues"]))
+
+    def test_duplicate_confirmation_is_rejected(self):
+        step = self._reported_step()
+        step["status"] = "completed"
+        store = Mock()
+        store.get.return_value = {"id": "task-1", "steps": [step]}
+        with self.assertRaisesRegex(ValueError, "已经由主人确认"):
+            desktop.confirm_desktop_task_step(
+                store, Mock(), "task-1", 1, "重复确认",
+            )
+        store.confirm_step.assert_not_called()
