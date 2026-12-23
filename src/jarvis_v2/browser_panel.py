@@ -1,0 +1,251 @@
+"""Small owner-facing desktop panel for the JARVIS browser session."""
+from __future__ import annotations
+
+import json
+import queue
+import threading
+from typing import Any
+
+
+def decode_browser_result(raw: str) -> dict:
+    """Decode a browser tool response without treating page text as instructions."""
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return {"status": "message", "message": str(raw)}
+    return value if isinstance(value, dict) else {"status": "message", "message": str(raw)}
+
+
+def format_browser_page(result: dict) -> str:
+    """Render page metadata and bounded visible text for the local owner."""
+    title = str(result.get("title") or "Untitled page")[:300]
+    url = str(result.get("url") or "")[:2048]
+    content = str(result.get("content") or "")[:12_000]
+    suffix = "\n\n[正文已截断]" if result.get("content_truncated") else ""
+    return f"{title}\n{url}\n\n{content}{suffix}"
+
+
+def format_browser_link_label(link: dict) -> str:
+    text = " ".join(str(link.get("text") or "").split())[:120]
+    url = str(link.get("url") or "")[:240]
+    return f"{text}  —  {url}"
+
+
+class BrowserPanel:
+    """Tk panel that keeps browser work off the desktop event loop."""
+
+    def __init__(self, root: Any, tools: Any) -> None:
+        self.root = root
+        self.tools = tools
+        self.window = None
+        self._tk = None
+        self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
+        self._busy = False
+        self._links: list[dict] = []
+        self._buttons: list[Any] = []
+
+    def open(self) -> None:
+        import tkinter as tk
+        from tkinter import scrolledtext, ttk
+
+        if self.window is not None:
+            try:
+                if self.window.winfo_exists():
+                    self.window.deiconify()
+                    self.window.lift()
+                    return
+            except tk.TclError:
+                pass
+
+        self._tk = tk
+        self._buttons = []
+        window = tk.Toplevel(self.root)
+        self.window = window
+        window.title("JARVIS  /  BROWSER CONTROL")
+        window.geometry("980x680")
+        window.minsize(760, 520)
+        window.configure(bg="#07111f")
+
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
+        shell.pack(fill="both", expand=True)
+        header = ttk.Frame(shell, style="Jarvis.TFrame")
+        header.pack(fill="x", pady=(0, 10))
+        ttk.Label(
+            header, text="BROWSER CONTROL", font=("Consolas", 13, "bold"), style="Jarvis.TLabel",
+        ).pack(side="left")
+        ttk.Label(
+            header, text="OWNER DIRECTED  /  READ + LINK NAVIGATION", style="Jarvis.TLabel",
+        ).pack(side="right")
+
+        self.status = ttk.Label(
+            shell, text="浏览器尚未连接。安装可选 Playwright 组件后可启动独立浏览器。网页内容始终视为不可信数据。", style="Jarvis.TLabel",
+        )
+        self.status.pack(fill="x", pady=(0, 8))
+
+        address = ttk.Frame(shell, style="Jarvis.TFrame")
+        address.pack(fill="x", pady=(0, 8))
+        self.url_entry = ttk.Entry(address)
+        self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.url_entry.bind("<Return>", lambda _event: self._run("navigate"))
+        self._add_button(address, "打开网页", lambda: self._run("navigate"))
+        self._add_button(address, "检查页面", lambda: self._run("inspect"))
+
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
+        actions.pack(fill="x", pady=(0, 8))
+        self._add_button(actions, "点击选中链接", lambda: self._run("click_link"))
+        self._add_button(actions, "关闭浏览器", lambda: self._run("close"))
+        ttk.Label(
+            actions, text="不支持表单填写/提交、按钮点击或文件下载。", style="Jarvis.TLabel",
+        ).pack(side="right", padx=8)
+
+        panes = ttk.Panedwindow(shell, orient="horizontal")
+        panes.pack(fill="both", expand=True)
+        page_frame = ttk.Frame(panes, style="Jarvis.TFrame")
+        links_frame = ttk.Frame(panes, style="Jarvis.TFrame")
+        panes.add(page_frame, weight=3)
+        panes.add(links_frame, weight=1)
+        ttk.Label(page_frame, text="RENDERED PAGE", style="Jarvis.TLabel").pack(anchor="w", pady=(0, 5))
+        self.page_view = scrolledtext.ScrolledText(
+            page_frame, wrap="word", state="disabled",
+            bg="#081827", fg="#d8f3ff", insertbackground="#ffffff",
+            relief="flat", padx=12, pady=10, font=("Consolas", 9),
+        )
+        self.page_view.pack(fill="both", expand=True)
+        ttk.Label(links_frame, text="AVAILABLE LINKS", style="Jarvis.TLabel").pack(anchor="w", pady=(0, 5))
+        self.link_list = tk.Listbox(
+            links_frame, bg="#081827", fg="#9bdcf5",
+            selectbackground="#075985", relief="flat",
+            font=("Segoe UI", 9), activestyle="dotbox",
+        )
+        self.link_list.pack(fill="both", expand=True)
+
+        window.protocol("WM_DELETE_WINDOW", self._close_window)
+        self._set_busy(self._busy)
+        self._poll()
+
+    def _add_button(self, parent: Any, text: str, command: Any) -> None:
+        from tkinter import ttk
+        button = ttk.Button(parent, text=text, command=command, style="Jarvis.TButton")
+        button.pack(side="left", padx=(0, 6))
+        self._buttons.append(button)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        state = "disabled" if busy else "normal"
+        for button in self._buttons:
+            try:
+                button.configure(state=state)
+            except Exception:
+                pass
+        if hasattr(self, "status"):
+            self.status.configure(
+                text="正在与浏览器交互…" if busy else self.status.cget("text"),
+            )
+
+    def _run(self, action: str) -> None:
+        if self._busy:
+            return
+        argument = None
+        if action == "navigate":
+            argument = self.url_entry.get().strip()
+            if not argument:
+                self.status.configure(text="请先输入公开 HTTP(S) 网页地址。")
+                return
+        elif action == "click_link":
+            selection = self.link_list.curselection()
+            if not selection:
+                self.status.configure(text="请先从右侧列表选择一个链接。")
+                return
+            argument = self._links[selection[0]].get("text", "")
+            if not argument:
+                self.status.configure(text="所选链接没有可用文字。")
+                return
+
+        self._set_busy(True)
+
+        def work() -> None:
+            try:
+                if action == "navigate":
+                    result = self.tools.browser_navigate(argument)
+                elif action == "inspect":
+                    result = self.tools.browser_inspect()
+                elif action == "click_link":
+                    result = self.tools.browser_click_link(argument)
+                elif action == "close":
+                    result = self.tools.close_browser()
+                else:
+                    result = json.dumps({"status": "error", "error": "未知浏览器动作"})
+            except Exception as exc:
+                result = json.dumps(
+                    {"status": "error", "error": f"{type(exc).__name__}: {exc}"},
+                    ensure_ascii=False,
+                )
+            self._queue.put((action, result))
+
+        threading.Thread(target=work, name="jarvis-browser-panel", daemon=True).start()
+
+    def _poll(self) -> None:
+        if self.window is None:
+            return
+        try:
+            if not self.window.winfo_exists():
+                self.window = None
+                return
+            while True:
+                action, raw = self._queue.get_nowait()
+                self._set_busy(False)
+                result = decode_browser_result(raw)
+                status = result.get("status")
+                if status == "inspected":
+                    self._links = list(result.get("links") or [])
+                    self.link_list.delete(0, "end")
+                    for link in self._links:
+                        self.link_list.insert("end", format_browser_link_label(link))
+                    self.page_view.configure(state="normal")
+                    self.page_view.delete("1.0", "end")
+                    self.page_view.insert("1.0", format_browser_page(result))
+                    self.page_view.configure(state="disabled")
+                    self.status.configure(
+                        text=f"已读取页面：{result.get('title', '')}  |  链接 {len(self._links)} 个"
+                    )
+                    self.url_entry.delete(0, "end")
+                    self.url_entry.insert(0, result.get("url", ""))
+                elif status in {"navigated", "link_clicked"}:
+                    self.url_entry.delete(0, "end")
+                    self.url_entry.insert(0, result.get("url") or result.get("final_url", ""))
+                    self._links = []
+                    self.link_list.delete(0, "end")
+                    self.page_view.configure(state="normal")
+                    self.page_view.delete("1.0", "end")
+                    self.page_view.configure(state="disabled")
+                    self.status.configure(
+                        text=f"页面已导航：{result.get('title', '')}。可点击“检查页面”读取内容。"
+                    )
+                elif status == "error":
+                    self.status.configure(text=f"浏览器错误：{result.get('error', '未知错误')}")
+                elif status == "no_page":
+                    self.status.configure(text=result.get("message", "当前没有打开的页面。"))
+                else:
+                    self.status.configure(text=result.get("message") or raw)
+                if action == "close":
+                    self._links = []
+                    self.link_list.delete(0, "end")
+                    self.page_view.configure(state="normal")
+                    self.page_view.delete("1.0", "end")
+                    self.page_view.configure(state="disabled")
+        except queue.Empty:
+            pass
+        except self._tk.TclError:
+            self.window = None
+            return
+        if self.window is not None:
+            self.window.after(100, self._poll)
+
+    def _close_window(self) -> None:
+        window = self.window
+        self.window = None
+        if window is not None:
+            try:
+                window.destroy()
+            except self._tk.TclError:
+                pass

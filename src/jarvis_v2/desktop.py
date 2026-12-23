@@ -28,6 +28,7 @@ from .memory import Memory
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .tools import ToolRegistry
+from .browser_panel import BrowserPanel
 from .execution_verifier import verify_execution_evidence
 from .repair_execution import (
     list_pending_repair_approvals, reject_pending_repair_approval,
@@ -1530,6 +1531,7 @@ class JarvisDesktop:
         self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
         self._busy = False
         self._closed = False
+        self._browser_panel = BrowserPanel(root, tools)
 
         root.title("JARVIS V2")
         root.geometry("1180x820")
@@ -1561,6 +1563,10 @@ class JarvisDesktop:
             header, text="PRIVATE INTELLIGENCE", font=("Segoe UI", 9),
             style="Jarvis.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(8, 0))
+        ttk.Button(
+            header, text="BROWSER", style="Jarvis.TButton",
+            command=self._open_browser_panel,
+        ).pack(side="right")
         hud = ttk.Frame(shell, style="Jarvis.TFrame")
         hud.pack(fill="x", pady=(0, 12))
         self.hud = tk.Canvas(hud, height=190, bg="#07111f",
@@ -1688,6 +1694,10 @@ class JarvisDesktop:
         self.input.focus_set()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._poll_queue()
+
+    def _open_browser_panel(self) -> None:
+        """Open the dedicated browser panel without blocking the chat HUD."""
+        self._browser_panel.open()
 
     def _refresh_dashboard(self) -> None:
         """Refresh local read-only panels; never perform model or tool work here."""
