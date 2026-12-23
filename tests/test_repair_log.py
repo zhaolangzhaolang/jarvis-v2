@@ -76,19 +76,20 @@ class RepairLogTests(unittest.TestCase):
             root.mkdir()
             (root / "planned.py").write_bytes(b"VALUE = 1")
             digest = hashlib.sha256(b"VALUE = 1").hexdigest()
+            proposed_digest = hashlib.sha256(b"VALUE = 2").hexdigest()
             record_repair_batch_event("old-open-batch", "batch_started", test_target="all")
             for _ in range(2):
                 record_repair_batch_event(
                     "old-open-batch", "file_planned", path="planned.py",
-                    operation="replace", expected_sha256=digest, proposed_sha256=digest,
+                    operation="replace", expected_sha256=digest, proposed_sha256=proposed_digest,
                 )
                 record_repair_batch_event(
                     "old-open-batch", "file_write_started", path="planned.py",
-                    operation="replace", expected_sha256=digest, proposed_sha256=digest,
+                    operation="replace", expected_sha256=digest, proposed_sha256=proposed_digest,
                 )
                 record_repair_batch_event(
                     "old-open-batch", "file_write_completed", path="planned.py",
-                    operation="replace", expected_sha256=digest, proposed_sha256=digest,
+                    operation="replace", expected_sha256=digest, proposed_sha256=proposed_digest,
                     result_sha256=digest,
                 )
             journal = Path(temp) / "repair-records.jsonl"
