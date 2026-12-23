@@ -534,10 +534,10 @@ class ProjectAnalysisTests(unittest.TestCase):
             package = root / "samplepkg"
             package.mkdir()
             (package / "__init__.py").write_text("", encoding="utf-8")
-            (package / "api.py").write_text("class Base:\\n    pass\\n", encoding="utf-8")
+            (package / "api.py").write_text("class Base:\n    pass\n", encoding="utf-8")
             (package / "child.py").write_text(
-                "from .api import Base\\n"
-                "class Child(Base): instance = Base()\\n",
+                "from .api import Base\n"
+                "class Child(Base): instance = Base()\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
