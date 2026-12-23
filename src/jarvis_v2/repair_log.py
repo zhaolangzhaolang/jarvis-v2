@@ -943,7 +943,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
     if not isinstance(query, str) or not query.strip():
         raise ValueError("经验检索关键词不能为空")
     terms = [term.casefold() for term in re.findall(r"[\w.-]+", query) if term]
-    events = _events()
+    events = list(_iter_events())
     grouped: dict[str, list[dict[str, Any]]] = {}
     for event in events:
         fingerprint = event.get("issue_fingerprint")
@@ -1067,18 +1067,10 @@ def read_experience_feedback_stats(limit: int = 20) -> str:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("经验统计条数必须在 1 到 100 之间")
     feedback = [
-        event for event in _events()
+        event for event in _iter_events()
         if event.get("event") == "repair_experience_feedback"
         and isinstance(event.get("historical_experience_fingerprint"), str)
     ]
-    grouped: dict[str, dict[str, Any]] = {}
-    totals = {
-        "feedback_records": len(feedback),
-        "applied": 0,
-        "ignored": 0,
-        "applied_verified": 0,
-        "applied_unverified": 0,
-    }
     for event in feedback:
         decision = event.get("decision")
         verified = event.get("current_application_verified") is True
@@ -1130,7 +1122,7 @@ def record_experience_feedback(
     if decision not in {"applied", "ignored"}:
         raise ValueError("决策必须是 applied 或 ignored")
 
-    events = _events()
+    events = list(_iter_events())
     matching = [
         event for event in events
         if isinstance(event.get("issue_fingerprint"), str)
