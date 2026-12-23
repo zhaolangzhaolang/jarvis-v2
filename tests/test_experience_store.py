@@ -202,5 +202,36 @@ class ExperienceStoreTests(unittest.TestCase):
                 self.store.search(query, limit)
 
 
+    def test_corrupt_interior_journal_record_fails_closed(self):
+        self.record()
+        with self.store.path.open("ab") as handle:
+            handle.write(b'{"event": broken}\\n')
+        self.record(attempt_id="attempt-2")
+        with self.assertRaisesRegex(ValueError, "第 2 行 JSON 损坏"):
+            self.store.list_recent()
+
+    def test_incomplete_final_append_is_ignored_but_not_rewritten(self):
+        identity = self.record()
+        with self.store.path.open("ab") as handle:
+            handle.write(b'{"event":"attempt_recorded"')
+        before = self.store.path.read_bytes()
+        items = self.store.list_recent()
+        self.assertEqual([item["experience_id"] for item in items], [identity])
+        self.assertEqual(self.store.path.read_bytes(), before)
+
+    def test_history_older_than_5000_events_remains_available(self):
+        identity = self.record()
+        for index in range(5000):
+            self.store._append({
+                "event": "feedback_recorded",
+                "experience_id": identity,
+                "feedback_result": "uncertain",
+                "feedback_note": str(index),
+            })
+        item = next(x for x in self.store.list_recent() if x["experience_id"] == identity)
+        self.assertEqual(item["status"], "unverified")
+        self.assertEqual(item["feedback"][-1]["note"], "4999")
+
+
 if __name__ == "__main__":
     unittest.main()
