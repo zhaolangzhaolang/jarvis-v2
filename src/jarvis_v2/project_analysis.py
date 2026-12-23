@@ -194,7 +194,10 @@ def analyze_project() -> str:
                         f"{base_name}.{item.name}" if base_name else item.name
                     )
                     if target_path:
-                        bindings[local_name] = (target_path, None if base_path else item.name)
+                        bindings[local_name] = (
+                            target_path,
+                            "__module__" if not base_path else item.name,
+                        )
             elif isinstance(node, ast.Import):
                 for item in node.names:
                     if item.asname:

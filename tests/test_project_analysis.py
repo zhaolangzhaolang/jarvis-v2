@@ -44,7 +44,8 @@ class ProjectAnalysisTests(unittest.TestCase):
                 report = analyze_project()
 
             self.assertIn("Feature -> Base", report)
-            self.assertIn("feature.py 引用了 Base", report)
+            self.assertIn("samplepkg/feature.py:", report)
+            self.assertIn("名称引用 Base", report)
             self.assertIn("跨文件符号引用候选", report)
             self.assertIn("需读取源码确认", report)
 
