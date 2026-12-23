@@ -107,7 +107,7 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("consumer.py:13 调用候选 build", report)
             self.assertNotIn("consumer.py:5 调用候选 build", report)
             self.assertNotIn("consumer.py:8 调用候选 build", report)
-            self.assertIn("consumer.py:10 调用候选 build", report)
+            self.assertIn("consumer.py:11 调用候选 build", report)
 
     def test_symbol_resolution_handles_nested_closures_and_class_scopes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
