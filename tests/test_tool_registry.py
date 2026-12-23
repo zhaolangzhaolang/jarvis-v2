@@ -453,9 +453,6 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "必须是文本"):
             self.tools.call_from_model("browser_click_link", {"text": ["Continue"]})
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_model_can_read_browser_task_context_without_execution_capability(self):
         import json
@@ -480,3 +477,6 @@ if __name__ == "__main__":
                 if item["function"]["name"] == "get_browser_task_context"
             )
             self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index"])
+
+if __name__ == "__main__":
+    unittest.main()
