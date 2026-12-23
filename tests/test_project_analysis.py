@@ -14,8 +14,8 @@ class ProjectAnalysisTests(unittest.TestCase):
     def test_reports_python_symbols_and_syntax_errors(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "sample.py").write_text("class Example:\\n    def run(self):\\n        pass\\n", encoding="utf-8")
-            (root / "broken.py").write_text("def broken(:\\n", encoding="utf-8")
+            (root / "sample.py").write_text("class Example:\n    def run(self):\n        pass\n", encoding="utf-8")
+            (root / "broken.py").write_text("def broken(:\n", encoding="utf-8")
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project()
             self.assertIn("sample.py", report)
@@ -30,11 +30,11 @@ class ProjectAnalysisTests(unittest.TestCase):
             package.mkdir(parents=True)
             (package / "__init__.py").write_text("", encoding="utf-8")
             (package / "app.py").write_text(
-                "from . import core\\nfrom samplepkg import helpers\\n", encoding="utf-8"
+                "from . import core\nfrom samplepkg import helpers\n", encoding="utf-8"
             )
-            (package / "core.py").write_text("VALUE = 1\\n", encoding="utf-8")
-            (package / "helpers.py").write_text("VALUE = 2\\n", encoding="utf-8")
-            (root / "consumer.py").write_text("import samplepkg.app\\n", encoding="utf-8")
+            (package / "core.py").write_text("VALUE = 1\n", encoding="utf-8")
+            (package / "helpers.py").write_text("VALUE = 2\n", encoding="utf-8")
+            (root / "consumer.py").write_text("import samplepkg.app\n", encoding="utf-8")
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project()
 
