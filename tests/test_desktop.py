@@ -1,3 +1,4 @@
+import ast
 import unittest
 import tempfile
 from pathlib import Path
@@ -1205,3 +1206,27 @@ class TestDesktopCapabilityDevelopmentTask(unittest.TestCase):
                     registry, store, {"capability_id": "other", "name": "Other",
                                       "proposal_id": "missing"}, proposal_root,
                 )
+
+
+
+class TestDesktopMutationSerialization(unittest.TestCase):
+    def test_background_write_guard_precedes_desktop_task_mutations(self):
+        source = Path(desktop.__file__).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        guarded = {"restore_selected", "save_revision", "create_development_task"}
+        found = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if node.name not in guarded:
+                continue
+            first = node.body[0] if node.body else None
+            found[node.name] = (
+                isinstance(first, ast.If)
+                and isinstance(first.test, ast.Attribute)
+                and first.test.attr == "_busy"
+                and isinstance(first.test.value, ast.Name)
+                and first.test.value.id == "self"
+            )
+        self.assertEqual(set(found), guarded)
+        self.assertTrue(all(found.values()), found)
