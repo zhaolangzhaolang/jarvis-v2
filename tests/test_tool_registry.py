@@ -261,5 +261,33 @@ class ToolRegistryTests(unittest.TestCase):
         )
         self.assertFalse(specs["open_application"]["parameters"]["additionalProperties"])
 
+
+    def test_open_url_tool_is_registered_and_routes_model_request(self) -> None:
+        self.assertIn("open_url", self.tools.names())
+        with patch("jarvis_v2.tools.launch_browser_url", return_value="browser requested") as launch:
+            result = self.tools.call_from_model(
+                "open_url", {"url": "https://example.com"},
+            )
+        self.assertEqual(result, "browser requested")
+        launch.assert_called_once_with("https://example.com")
+
+    def test_open_url_direct_registry_call_requires_url_object(self) -> None:
+        with patch("jarvis_v2.tools.launch_browser_url", return_value="opened") as launch:
+            self.assertEqual(
+                self.tools.call("open_url", {"url": "https://example.com"}),
+                "opened",
+            )
+        launch.assert_called_once_with("https://example.com")
+        with self.assertRaisesRegex(ValueError, "参数对象"):
+            self.tools.call("open_url", "https://example.com")
+
+    def test_open_url_model_schema_is_restricted_to_one_url_field(self) -> None:
+        spec = next(
+            item["function"] for item in self.tools.model_tool_specs()
+            if item["function"]["name"] == "open_url"
+        )
+        self.assertEqual(spec["parameters"]["required"], ["url"])
+        self.assertFalse(spec["parameters"]["additionalProperties"])
+
 if __name__ == "__main__":
     unittest.main()
