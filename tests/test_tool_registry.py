@@ -143,6 +143,17 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIn("awaiting_owner_approval", result)
         prepare.assert_called_once_with("src/sample.py", "new", "a" * 64, "test_sample.py::Sample::test_value")
 
+    def test_model_can_stage_new_file_creation_with_explicit_sentinel(self) -> None:
+        with patch("jarvis_v2.tools.prepare_repair_change", return_value='{"status":"awaiting_owner_approval"}') as prepare:
+            result = self.tools.call_from_model(
+                "prepare_repair_change",
+                {"path": "src/new_module.py", "content": "VALUE = 1\\n", "expected_sha256": "NEW_FILE", "test_target": "all"},
+            )
+        self.assertIn("awaiting_owner_approval", result)
+        prepare.assert_called_once_with("src/new_module.py", "VALUE = 1\\n", "NEW_FILE", "all")
+        spec = next(item["function"] for item in self.tools.model_tool_specs() if item["function"]["name"] == "prepare_repair_change")
+        self.assertIn("NEW_FILE", spec["description"])
+
     def test_model_direct_write_call_is_rejected(self) -> None:
         with self.assertRaisesRegex(KeyError, "未授权"):
             self.tools.call_from_model(
