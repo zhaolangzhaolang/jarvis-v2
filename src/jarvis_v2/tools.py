@@ -552,7 +552,7 @@ class ToolRegistry:
             if not isinstance(actions, list):
                 raise ValueError("prepare_browser_action_plan 参数 actions 必须是数组")
             return self.prepare_browser_action_plan(
-                actions, argument.get("task_id"), argument.get("step_index"),
+                actions, arguments.get("task_id"), arguments.get("step_index"),
             )
         if name == "browser_click_link":
             value = arguments.get("text")
