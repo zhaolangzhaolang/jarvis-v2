@@ -850,5 +850,26 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertNotIn("load_middle(name)", report)
             self.assertEqual(report.count("无法静态确认目标"), 0)
 
+
+    def test_dynamic_import_aliases_ignore_deletion_and_conditional_reassignment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "from importlib import import_module as load\\n"
+                "def deleted(name):\\n"
+                "    del load\\n"
+                "    return load(name)\\n"
+                "def conditional(name, flag):\\n"
+                "    if flag:\\n"
+                "        load = custom_loader\\n"
+                "    return load(name)\\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertNotIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
