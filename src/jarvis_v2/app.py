@@ -540,6 +540,72 @@ def evaluate_task_repair_review_history(task: dict, recovery_snapshot: str | dic
     return history
 
 
+def evaluate_repair_batch_task_consistency(batch: dict, task: dict) -> dict:
+    """Compare an open repair batch with task evidence; this evaluator is strictly read-only."""
+    if not isinstance(batch, dict) or not isinstance(task, dict):
+        raise ValueError("批次和任务必须是对象")
+    warnings = []
+    suggested_action = "继续保留只读证据；由主人核对后决定是否推进，不自动重试或确认任务。"
+    context = batch.get("task_context")
+    if not isinstance(context, dict) or context.get("task_id") != task.get("id"):
+        status = "task_link_missing"
+        warnings.append("批次缺少与当前任务匹配的 task_context。")
+    else:
+        step = next((item for item in task.get("steps", []) if item.get("index") == context.get("step_index")), None)
+        if step is None:
+            status = "task_link_missing"
+            warnings.append("批次关联的任务步骤不存在。")
+        else:
+            verification = batch.get("verification")
+            verification_status = verification.get("status") if isinstance(verification, dict) else None
+            exit_code = verification.get("exit_code") if isinstance(verification, dict) else None
+            failed_tests = verification.get("failed_test_ids", []) if isinstance(verification, dict) else []
+            if not isinstance(verification, dict) or not verification_status:
+                status = "verification_missing"
+                warnings.append("未找到完整的 verification_completed 结果。")
+            elif "timeout" in str(verification_status).casefold() or (
+                verification.get("timeout_seconds") is not None
+                and verification.get("duration_seconds") is not None
+                and verification.get("duration_seconds") >= verification.get("timeout_seconds")
+            ):
+                status = "verification_timeout"
+                warnings.append("验证记录显示超时，不能视为通过。")
+            elif verification_status not in {"passed", "success", "verified"} or exit_code != 0 or failed_tests:
+                status = "verification_failed"
+                warnings.append("验证状态、退出码或失败测试列表显示验证未通过。")
+            else:
+                files = [item for item in batch.get("files", []) if isinstance(item, dict)]
+                reconciliations = {item.get("reconciliation") for item in files}
+                write_states = {item.get("state") for item in files}
+                if (not files or write_states & {"write_failed", "write_started_unconfirmed"}
+                        or reconciliations & {"conflict", "missing", "unreadable_or_unsafe_path"}
+                        or ("matches_proposed" in reconciliations
+                            and reconciliations & {"matches_expected", "matches_expected_absent"})):
+                    status = "partial_write"
+                    warnings.append("文件写入状态存在失败、未确认、冲突或混合结果。")
+                elif any(isinstance(item.get("owner_review"), dict)
+                         and item["owner_review"].get("snapshot_current") is False for item in files):
+                    status = "review_stale"
+                    warnings.append("至少一项主人核对记录已与当前文件快照不匹配。")
+                elif step.get("status") == "completed":
+                    valid = any(
+                        isinstance(item, dict)
+                        and item.get("status") in {"verified", "success"}
+                        and item.get("verification_status") in {"passed", "success", "verified"}
+                        and item.get("exit_code") == 0
+                        for item in step.get("owner_approved_repairs", [])
+                    )
+                    if not valid:
+                        status = "task_step_already_completed_without_valid_evidence"
+                        warnings.append("任务步骤已标记完成，但未找到有效的批准修复与测试证据。")
+                    else:
+                        status = "consistent"
+                else:
+                    status = "consistent"
+    return {"status": status, "warnings": warnings, "suggested_action": suggested_action,
+            "read_only": True, "task_mutation": False, "automatic_retry": False}
+
+
 def format_task_repair_review_gate(gate: dict) -> list[str]:
     """Render the recovery gate without granting task completion or write authorization."""
     lines = []
@@ -1587,7 +1653,16 @@ def main() -> None:
                 print(f"JARVIS: {task['goal']} [{task['status']}]")
                 for context_line in format_task_context(task):
                     print(f"  {context_line}")
-                review_history = evaluate_task_repair_review_history(task, read_repair_recovery(50))
+                consistency_snapshot = read_repair_recovery(50)
+                for batch in consistency_snapshot.get("interrupted_batches", []):
+                    context = batch.get("task_context") or {}
+                    if isinstance(context, dict) and context.get("task_id") == task["id"]:
+                        assessment = evaluate_repair_batch_task_consistency(batch, task)
+                        print(f"  恢复一致性：批次 {batch.get('batch_id')} [{assessment['status']}]（只读）")
+                        for warning in assessment["warnings"]:
+                            print(f"    警告：{warning}")
+                        print(f"    建议：{assessment['suggested_action']}")
+                review_history = evaluate_task_repair_review_history(task, consistency_snapshot)
                 reviews_by_step = {}
                 for review in review_history:
                     reviews_by_step.setdefault(review["step_index"], []).append(review)

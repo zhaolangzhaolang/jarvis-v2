@@ -7,6 +7,56 @@ from jarvis_v2 import app
 
 
 
+class TestRepairBatchTaskConsistency(unittest.TestCase):
+    def _batch(self, **overrides):
+        batch = {"batch_id": "batch-1", "task_context": {"task_id": "task-1", "step_index": 1},
+                 "verification": {"status": "passed", "exit_code": 0, "failed_test_ids": []},
+                 "files": [{"path": "src/example.py", "state": "written", "reconciliation": "matches_proposed",
+                            "owner_review": {"decision": "accept_current", "snapshot_current": True}}]}
+        batch.update(overrides)
+        return batch
+
+    def _task(self, **overrides):
+        task = {"id": "task-1", "steps": [{"index": 1, "status": "in_progress", "owner_approved_repairs": []}]}
+        task.update(overrides)
+        return task
+
+    def test_missing_verification_is_reported_without_mutation(self):
+        result = app.evaluate_repair_batch_task_consistency(self._batch(verification=None), self._task())
+        self.assertEqual(result["status"], "verification_missing")
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["task_mutation"])
+
+    def test_failed_and_timed_out_verification_are_distinguished(self):
+        failed = self._batch(verification={"status": "failed", "exit_code": 1, "failed_test_ids": ["test_x"]})
+        timeout = self._batch(verification={"status": "verification_timeout", "exit_code": -1})
+        self.assertEqual(app.evaluate_repair_batch_task_consistency(failed, self._task())["status"], "verification_failed")
+        self.assertEqual(app.evaluate_repair_batch_task_consistency(timeout, self._task())["status"], "verification_timeout")
+
+    def test_mixed_write_is_partial_write(self):
+        batch = self._batch(files=[{"path": "a.py", "state": "written", "reconciliation": "matches_proposed"},
+                                   {"path": "b.py", "state": "planned_not_started", "reconciliation": "matches_expected"}])
+        self.assertEqual(app.evaluate_repair_batch_task_consistency(batch, self._task())["status"], "partial_write")
+
+    def test_stale_review_and_missing_task_link_are_detected(self):
+        stale = self._batch(files=[{"path": "a.py", "state": "written", "reconciliation": "matches_proposed",
+                                    "owner_review": {"decision": "accept_current", "snapshot_current": False}}])
+        missing = self._batch(task_context={"task_id": "other-task", "step_index": 1})
+        self.assertEqual(app.evaluate_repair_batch_task_consistency(stale, self._task())["status"], "review_stale")
+        self.assertEqual(app.evaluate_repair_batch_task_consistency(missing, self._task())["status"], "task_link_missing")
+
+    def test_completed_step_without_valid_evidence_is_flagged(self):
+        task = self._task(steps=[{"index": 1, "status": "completed", "owner_approved_repairs": []}])
+        self.assertEqual(app.evaluate_repair_batch_task_consistency(self._batch(), task)["status"],
+                         "task_step_already_completed_without_valid_evidence")
+
+    def test_consistent_evidence_is_read_only(self):
+        result = app.evaluate_repair_batch_task_consistency(self._batch(), self._task())
+        self.assertEqual(result["status"], "consistent")
+        self.assertFalse(result["automatic_retry"])
+        self.assertFalse(result["task_mutation"])
+
+
 class TestTaskRepairRecovery(unittest.TestCase):
     def test_task_recovery_includes_only_batches_linked_to_requested_task(self):
         snapshot = {
