@@ -190,14 +190,13 @@ def analyze_project() -> str:
                     if item.name == "*":
                         continue
                     local_name = item.asname or item.name
-                    target_path = base_path or resolve_module_name(
+                    submodule_path = resolve_module_name(
                         f"{base_name}.{item.name}" if base_name else item.name
                     )
-                    if target_path:
-                        bindings[local_name] = (
-                            target_path,
-                            "__module__" if not base_path else item.name,
-                        )
+                    if submodule_path:
+                        bindings[local_name] = (submodule_path, "__module__")
+                    elif base_path:
+                        bindings[local_name] = (base_path, item.name)
             elif isinstance(node, ast.Import):
                 for item in node.names:
                     if item.asname:
