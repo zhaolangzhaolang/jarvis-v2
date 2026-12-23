@@ -1090,3 +1090,36 @@ class TestDesktopStructuredTimelineEvents(unittest.TestCase):
     def test_structured_timeline_rejects_non_text_snapshot(self):
         with self.assertRaises(ValueError):
             desktop.task_execution_timeline_events(None)
+
+
+
+class TestDesktopCapabilityCenterFiltering(unittest.TestCase):
+    def test_filter_matches_status_and_capability_metadata_case_insensitively(self):
+        items = [
+            {"capability_id": "browser", "name": "浏览器自动化", "status": "planned",
+             "description": "页面导航", "version": "0.1", "proposal_id": "proposal-a"},
+            {"capability_id": "calendar", "name": "日历", "status": "available",
+             "description": "日程管理", "version": "1.0", "development_task_id": "task-2"},
+            {"capability_id": "email", "name": "邮件", "status": "degraded"},
+        ]
+        self.assertEqual(
+            [item["capability_id"] for item in desktop.filter_capability_items(items, "planned", "浏览器")],
+            ["browser"],
+        )
+        self.assertEqual(
+            [item["capability_id"] for item in desktop.filter_capability_items(items, "all", "TASK-2")],
+            ["calendar"],
+        )
+        self.assertEqual(
+            [item["capability_id"] for item in desktop.filter_capability_items(items, "available", "")],
+            ["calendar"],
+        )
+
+    def test_filter_keeps_source_order_and_rejects_invalid_inputs(self):
+        items = [{"capability_id": "a", "status": "planned"},
+                 {"capability_id": "b", "status": "planned"}]
+        self.assertEqual(desktop.filter_capability_items(items, "planned"), items)
+        with self.assertRaises(ValueError):
+            desktop.filter_capability_items({}, "all")
+        with self.assertRaises(ValueError):
+            desktop.filter_capability_items(items, "all", None)

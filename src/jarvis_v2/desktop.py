@@ -289,6 +289,25 @@ def capability_growth_snapshot(items: list[dict], tasks: list[dict] | None = Non
     return "\n".join(lines)
 
 
+def filter_capability_items(items: list[dict], status: str = "all", query: str = "") -> list[dict]:
+    """Filter persisted capability records for the Windows growth center."""
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise ValueError("能力清单必须是字典列表")
+    if not isinstance(status, str) or not isinstance(query, str):
+        raise ValueError("能力筛选条件必须是文本")
+    normalized_status = status.strip().casefold() or "all"
+    if normalized_status != "all" and not normalized_status:
+        raise ValueError("无效能力状态")
+    needle = query.strip().casefold()
+    fields = ("capability_id", "name", "description", "status", "version",
+              "proposal_id", "development_task_id")
+    return [
+        item for item in items
+        if (normalized_status == "all" or str(item.get("status", "unknown")).casefold() == normalized_status)
+        and (not needle or any(needle in str(item.get(field) or "").casefold() for field in fields))
+    ]
+
+
 def task_detail_snapshot(task: dict) -> str:
     lines = [f"TASK  {task.get('goal', '未命名任务')}", f"ID  {task.get('id', 'unknown')}",
              f"STATUS  {task.get('status', 'unknown')}", ""]
@@ -2242,6 +2261,19 @@ class JarvisDesktop:
         ).pack(anchor="w", pady=(5, 10))
         body = ttk.Frame(shell, style="Jarvis.TFrame")
         body.pack(fill="both", expand=True)
+        controls = ttk.Frame(shell, style="Jarvis.TFrame")
+        controls.pack(fill="x", pady=(0, 8))
+        search_var = self._tk.StringVar(value="")
+        status_var = self._tk.StringVar(value="all")
+        ttk.Label(controls, text="SEARCH", style="Jarvis.TLabel").pack(side="left")
+        search_entry = ttk.Entry(controls, textvariable=search_var, width=34)
+        search_entry.pack(side="left", padx=(6, 14))
+        ttk.Label(controls, text="STATUS", style="Jarvis.TLabel").pack(side="left")
+        status_filter = ttk.Combobox(
+            controls, textvariable=status_var, state="readonly", width=16,
+            values=("all", "available", "planned", "degraded"),
+        )
+        status_filter.pack(side="left", padx=6)
         listing = self._tk.Listbox(
             body, width=38, bg="#081827", fg="#d8f3ff",
             selectbackground="#155e75", relief="flat",
@@ -2255,7 +2287,7 @@ class JarvisDesktop:
         )
         detail.pack(side="left", fill="both", expand=True)
         detail.configure(state="disabled")
-        state: dict[str, Any] = {"items": [], "tasks": []}
+        state: dict[str, Any] = {"items": [], "visible_items": [], "tasks": []}
 
         def set_detail(content: str) -> None:
             detail.configure(state="normal")
@@ -2265,9 +2297,9 @@ class JarvisDesktop:
 
         def selected_item() -> dict[str, Any] | None:
             selection = listing.curselection()
-            if not selection or selection[0] >= len(state["items"]):
+            if not selection or selection[0] >= len(state["visible_items"]):
                 return None
-            return state["items"][selection[0]]
+            return state["visible_items"][selection[0]]
 
         def show_selected(_event: Any = None) -> None:
             item = selected_item()
@@ -2295,17 +2327,26 @@ class JarvisDesktop:
             except Exception:
                 state["tasks"] = []
             listing.delete(0, "end")
-            for item in state["items"]:
+            try:
+                state["visible_items"] = filter_capability_items(
+                    state["items"], status_var.get(), search_var.get(),
+                )
+            except ValueError:
+                state["visible_items"] = []
+            for item in state["visible_items"]:
                 name = str(item.get("name") or item.get("capability_id") or "unknown")
                 listing.insert(
                     "end",
                     f"[{str(item.get('status', 'unknown')).upper()}] {name[:48]}",
                 )
-            if state["items"] and select_first:
+            if state["visible_items"] and select_first:
                 listing.selection_set(0)
                 show_selected()
-            elif not state["items"]:
-                set_detail("暂无已登记能力。\n\n能力提案和能力注册由成长流程产生；此处不会虚构能力记录。")
+            elif not state["visible_items"]:
+                set_detail(
+                    "没有匹配的能力记录。\n\n"
+                    "可清除关键词或切换状态筛选；不会虚构能力记录。"
+                )
 
         def open_development_task() -> None:
             item = selected_item()
@@ -2330,6 +2371,8 @@ class JarvisDesktop:
             )
 
         listing.bind("<<ListboxSelect>>", show_selected)
+        search_entry.bind("<KeyRelease>", lambda _event: refresh())
+        status_filter.bind("<<ComboboxSelected>>", lambda _event: refresh())
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(10, 0))
         ttk.Button(
