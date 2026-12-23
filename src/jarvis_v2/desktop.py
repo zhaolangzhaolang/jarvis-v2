@@ -1710,6 +1710,9 @@ class JarvisDesktop:
                 diff_view.configure(state="disabled")
 
             def restore_selected() -> None:
+                if self._busy:
+                    messagebox.showinfo("JARVIS", "当前后台任务正在写入持久化状态，请等待完成后再恢复计划。", parent=history_window)
+                    return
                 revision = selected_revision[0]
                 if revision is None:
                     messagebox.showinfo("JARVIS", "请先选择一个历史版本。", parent=history_window)
@@ -1744,6 +1747,9 @@ class JarvisDesktop:
             render_comparison()
 
         def save_revision() -> None:
+            if self._busy:
+                messagebox.showinfo("JARVIS", "当前后台任务正在写入持久化状态，请等待完成后再修改计划。", parent=window)
+                return
             selection = listing.curselection()
             if not selection:
                 messagebox.showinfo("JARVIS", "请先选择一个计划。", parent=window)
@@ -2458,6 +2464,9 @@ class JarvisDesktop:
             )
 
         def create_development_task() -> None:
+            if self._busy:
+                messagebox.showinfo("JARVIS", "当前后台任务正在写入持久化状态，请等待完成后再创建能力开发任务。", parent=window)
+                return
             item = selected_item()
             if item is None:
                 messagebox.showinfo("JARVIS", "请先选择一项能力。", parent=window)
