@@ -339,6 +339,7 @@ def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
     return _append(event_data)
 
 
+@_serialized_repair_mutation
 def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = None) -> list[dict[str, Any]]:
     """Reconstruct incomplete batch writes from the complete append-only journal."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
@@ -503,6 +504,7 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
     return unfinished[-limit:][::-1]
 
 
+@_serialized_repair_mutation
 def record_repair_batch_review(
     batch_id: str, decision: str, evidence: str, workspace: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -534,6 +536,7 @@ def record_repair_batch_review(
 
 
 
+@_serialized_repair_mutation
 def record_repair_batch_file_review(
     batch_id: str, path: str, decision: str, evidence: str,
     workspace: str | Path | None = None,
@@ -558,6 +561,8 @@ def record_repair_batch_file_review(
         raise ValueError("该文件不属于指定的未完成批次")
     reconciliation = file_state.get("reconciliation")
     safe_states = {"matches_proposed", "matches_expected", "matches_expected_absent"}
+    if decision == "accept_current" and file_state.get("state") == "write_started_unconfirmed":
+        raise ValueError("该文件写入已开始但尚无完成事件；必须先核对写入结果，不能接受当前快照")
     if decision == "accept_current" and reconciliation not in safe_states:
         raise ValueError("当前文件状态存在冲突、缺失或不可安全读取；不能接受，请选择 investigate 或 reproposal_required")
     snapshot_fields = {
