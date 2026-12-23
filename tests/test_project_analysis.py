@@ -103,11 +103,11 @@ class ProjectAnalysisTests(unittest.TestCase):
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project()
 
-            self.assertIn("consumer.py:2 调用候选 build", report)
-            self.assertIn("consumer.py:10 调用候选 build", report)
-            self.assertNotIn("consumer.py:4 调用候选 build", report)
-            self.assertNotIn("consumer.py:6 调用候选 build", report)
+            self.assertIn("consumer.py:3 调用候选 build", report)
+            self.assertIn("consumer.py:13 调用候选 build", report)
+            self.assertNotIn("consumer.py:5 调用候选 build", report)
             self.assertNotIn("consumer.py:8 调用候选 build", report)
+            self.assertNotIn("consumer.py:11 调用候选 build", report)
 
     def test_resolves_local_relative_absolute_and_reverse_import_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
