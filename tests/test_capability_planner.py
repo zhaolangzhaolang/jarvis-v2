@@ -46,7 +46,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         names = set(CapabilityPlanner.selected_tool_names(result))
         self.assertIn("browser", result["matched_categories"])
         self.assertTrue({
-            "browser_navigate", "browser_inspect", "browser_click_link",
+            "browser_navigate", "browser_inspect", "browser_inspect_controls", "browser_click_link",
         }.issubset(names))
         self.assertNotIn("browser", result["capability_gaps"])
 
