@@ -240,6 +240,7 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
     root.mkdir(parents=True, exist_ok=True)
     active_path = root / _ACTIVE_NAME
     active = _read_json(active_path) or None
+    clear_active_after_append = False
 
     if event["event"] == "tests_executed":
         if event["status"] in {"failed", "timeout"}:
@@ -263,15 +264,21 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
                 event["full_suite_verified"] = event["verification_scope"] == "full_suite"
                 event["baseline_status"] = "not_run"
                 event["regression_assessment"] = "not_assessed"
-                try:
-                    active_path.unlink()
-                except FileNotFoundError:
-                    pass
+                # The append-only journal is authoritative. Record resolution
+                # before clearing the cache so a crash cannot erase the only
+                # durable evidence that the issue was resolved.
+                clear_active_after_append = True
     elif active:
         event["repair_session_id"] = active.get("repair_session_id")
         event["issue_fingerprint"] = active.get("issue_fingerprint")
 
-    return _append(event)
+    result_path = _append(event)
+    if clear_active_after_append:
+        try:
+            active_path.unlink()
+        except FileNotFoundError:
+            pass
+    return result_path
 
 
 
