@@ -126,6 +126,17 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         for filename in files:
             path = Path(current) / filename
             relative = path.relative_to(root).as_posix()
+            # Never follow file symlinks during workspace inspection: a link
+            # can point outside the selected workspace even when its lexical
+            # relative path appears safe.
+            try:
+                resolved_path = path.resolve(strict=True)
+                if path.is_symlink() or not resolved_path.is_relative_to(root):
+                    issues.append(f"{relative}: 符号链接或工作区外路径，跳过")
+                    continue
+            except (OSError, RuntimeError):
+                issues.append(f"{relative}: 路径无法安全解析，跳过")
+                continue
             if filename.endswith(".py"):
                 python_files.append(path)
             elif filename.lower() in {"readme.md", "pyproject.toml", "requirements.txt", "setup.py"}:

@@ -528,6 +528,22 @@ class ProjectAnalysisTests(unittest.TestCase):
 
 
 
+    def test_workspace_scan_skips_file_symlinks_outside_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+            root = Path(directory)
+            external = Path(outside) / "secret.py"
+            external.write_text("def external_symbol():\\n    pass\\n", encoding="utf-8")
+            link = root / "linked.py"
+            try:
+                link.symlink_to(external)
+            except (OSError, NotImplementedError):
+                self.skipTest("file symlinks are unavailable on this platform")
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("linked.py: 符号链接或工作区外路径，跳过", report)
+            self.assertNotIn("external_symbol", report)
+
+
     def test_targeted_impact_report_marks_unknown_paths_without_scanning_them(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
