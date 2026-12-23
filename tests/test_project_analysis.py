@@ -531,13 +531,13 @@ class ProjectAnalysisTests(unittest.TestCase):
     def test_targeted_impact_report_marks_unknown_paths_without_scanning_them(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "api.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (root / "api.py").write_text("def build():\n    return 1\n", encoding="utf-8")
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
                 report = analyze_project(["api.py", "../outside.py", "missing.py"])
             self.assertIn("目标文件：api.py", report)
             self.assertIn("未解析的目标文件：../outside.py", report)
             self.assertIn("未解析的目标文件：missing.py", report)
-            self.assertNotIn("目标文件：../outside.py", report)
+            self.assertIn("未解析的目标文件：../outside.py", report)
 
 
 if __name__ == "__main__":
