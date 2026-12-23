@@ -813,5 +813,62 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             self.assertEqual(store.get(task["id"])["steps"][1].get("execution_attempts", []), [])
 
 
+
+    def test_approved_batch_file_summaries_are_persisted_without_file_contents(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("持久化批次文件结果", ["执行多文件修复"])
+            digest = "a" * 64
+            saved = store.record_approved_repair_result(
+                task["id"], 1,
+                {
+                    "approval_id": "approval-123",
+                    "path": "batch (2 files)",
+                    "verification_target": "all",
+                    "status": "partial_write_failure",
+                    "verification_status": "not_run",
+                },
+                files=[
+                    {
+                        "path": "src/one.py", "operation": "replace",
+                        "write_status": "written", "previous_sha256": digest,
+                        "proposed_sha256": "b" * 64, "content": "must not persist",
+                    },
+                    {
+                        "path": "src/two.py", "operation": "unknown",
+                        "write_status": "failed", "secret": "must not persist",
+                    },
+                ],
+            )
+            repair = saved["steps"][0]["owner_approved_repairs"][0]
+            self.assertEqual(len(repair["files"]), 2)
+            self.assertEqual(repair["files"][0]["path"], "src/one.py")
+            self.assertEqual(repair["files"][0]["write_status"], "written")
+            self.assertEqual(repair["files"][1]["write_status"], "failed")
+            self.assertNotIn("content", str(repair))
+            self.assertNotIn("secret", str(repair))
+            reopened = TaskStore(home).get(task["id"])
+            self.assertEqual(reopened["steps"][0]["owner_approved_repairs"][0]["files"], repair["files"])
+
+    def test_approved_batch_file_summaries_reject_invalid_data(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("拒绝无效批次摘要", ["执行修复"])
+            base = {
+                "approval_id": "approval-invalid",
+                "path": "batch (1 files)",
+                "verification_target": "all",
+                "status": "write_failed",
+                "verification_status": "not_run",
+            }
+            for files in (
+                "not-a-list",
+                [{"path": "x.py", "operation": "delete", "write_status": "written"}],
+                [{"path": "x.py", "operation": "create", "write_status": "unknown"}],
+                [{"path": "x.py", "operation": "create", "write_status": "written", "proposed_sha256": "bad"}],
+            ):
+                with self.subTest(files=files), self.assertRaises(ValueError):
+                    store.record_approved_repair_result(task["id"], 1, base, files=files)
+
 if __name__ == "__main__":
     unittest.main()

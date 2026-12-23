@@ -1599,6 +1599,18 @@ def main() -> None:
                                 "exit_code": verification.get("exit_code"),
                                 "duration_seconds": verification.get("duration_seconds"),
                             },
+                            files=[
+                                {
+                                    "path": item.get("path", ""),
+                                    "operation": item.get("operation", "unknown"),
+                                    "write_status": "written",
+                                    "previous_sha256": item.get("previous_sha256"),
+                                    "proposed_sha256": item.get("proposed_sha256"),
+                                }
+                                for item in batch_result.get("written_files", [])
+                            ] + ([
+                                {"path": batch_result["failed_path"], "operation": "unknown", "write_status": "failed"}
+                            ] if isinstance(batch_result.get("failed_path"), str) else []),
                         )
                         print("JARVIS: 已将多文件批次结果关联回原任务步骤；步骤仍需主人使用 /task-confirm 核验完成。")
                 except (ValueError, OSError, TypeError, json.JSONDecodeError) as link_error:

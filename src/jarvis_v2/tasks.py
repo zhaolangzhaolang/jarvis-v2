@@ -494,10 +494,37 @@ class TaskStore:
 
     def record_approved_repair_result(
         self, task_id: str, step_index: int, result: dict,
+        files: list[dict] | None = None,
     ) -> dict:
         """Link a separately owner-approved repair outcome to its originating task step."""
         if not isinstance(result, dict):
             raise ValueError("修复结果必须是对象")
+        safe_files = None
+        if files is not None:
+            if not isinstance(files, list) or len(files) > 20:
+                raise ValueError("批次文件结果必须是最多 20 项的列表")
+            safe_files = []
+            allowed_operations = {"replace", "create", "unknown"}
+            allowed_write_statuses = {"written", "failed"}
+            for item in files:
+                if not isinstance(item, dict):
+                    raise ValueError("批次文件结果必须是对象")
+                path = item.get("path")
+                operation = item.get("operation", "unknown")
+                write_status = item.get("write_status")
+                if not isinstance(path, str) or not path.strip() or len(path) > 500:
+                    raise ValueError("批次文件路径无效")
+                if operation not in allowed_operations or write_status not in allowed_write_statuses:
+                    raise ValueError("批次文件操作或写入状态无效")
+                entry = {"path": path.strip(), "operation": operation, "write_status": write_status}
+                for digest_key in ("previous_sha256", "proposed_sha256"):
+                    digest_value = item.get(digest_key)
+                    if digest_value is not None:
+                        if (not isinstance(digest_value, str) or len(digest_value) != 64
+                                or any(c not in "0123456789abcdef" for c in digest_value.lower())):
+                            raise ValueError(f"批次文件 {digest_key} 必须是 SHA-256")
+                        entry[digest_key] = digest_value.lower()
+                safe_files.append(entry)
         required_text = ("approval_id", "path", "verification_target", "status", "verification_status")
         safe = {}
         for key in required_text:
@@ -532,6 +559,8 @@ class TaskStore:
                 raise ValueError("该审批修复结果已关联，拒绝重复记录")
             recorded_at = self._now()
             safe["recorded_at"] = recorded_at
+            if safe_files is not None:
+                safe["files"] = safe_files
             records.append(safe)
             step["owner_approved_repairs"] = records[-20:]
             history = step.setdefault("status_history", [])
