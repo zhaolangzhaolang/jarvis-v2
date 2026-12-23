@@ -975,6 +975,10 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             versions = second["steps"][0]["repair_batch_reviews"]
             self.assertEqual([item["record_version"] for item in versions], [1, 2])
             self.assertEqual([item["snapshot_sha256"] for item in versions], ["c" * 64, "d" * 64])
+            self.assertEqual([item["change_reason"] for item in versions], [
+                "initial_review", "snapshot_changed",
+            ])
+            self.assertEqual(versions[1]["supersedes_version"], 1)
             self.assertEqual(
                 [item["record_version"] for item in TaskStore(home).get(task["id"])["steps"][0]["repair_batch_reviews"]],
                 [1, 2],

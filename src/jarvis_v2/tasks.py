@@ -601,16 +601,41 @@ class TaskStore:
                 raise ValueError("步骤编号不存在")
             recorded_at = self._now()
             records = step.setdefault("repair_batch_reviews", [])
-            prior_versions = [
-                item.get("record_version", 0) for item in records
+            prior_records = [
+                item for item in records
                 if isinstance(item, dict) and item.get("batch_id") == batch_id
-                and isinstance(item.get("record_version", 0), int)
             ]
+            prior_versions = [
+                item.get("record_version", 0) for item in prior_records
+                if isinstance(item.get("record_version", 0), int)
+                and not isinstance(item.get("record_version", 0), bool)
+            ]
+            previous = max(
+                prior_records,
+                key=lambda item: (
+                    item.get("record_version", 0)
+                    if isinstance(item.get("record_version", 0), int)
+                    and not isinstance(item.get("record_version", 0), bool) else 0
+                ),
+                default=None,
+            )
+            version = max(prior_versions, default=0) + 1
+            snapshot_digest = summary.get("snapshot_sha256")
+            previous_digest = previous.get("snapshot_sha256") if previous else None
+            if previous is None:
+                change_reason = "initial_review"
+            elif previous_digest != snapshot_digest:
+                change_reason = "snapshot_changed"
+            else:
+                change_reason = "owner_reconfirmed_same_snapshot"
             record = {
                 "batch_id": batch_id, "status": "all_files_accepted_current",
-                "record_version": max(prior_versions, default=0) + 1,
+                "record_version": version, "supersedes_version": (
+                    previous.get("record_version") if previous else None
+                ),
+                "change_reason": change_reason,
                 "file_count": len(safe_files), "files": safe_files,
-                "snapshot_sha256": summary.get("snapshot_sha256"), "recorded_at": recorded_at,
+                "snapshot_sha256": snapshot_digest, "recorded_at": recorded_at,
             }
             records.append(record)
             step["repair_batch_reviews"] = records[-100:]

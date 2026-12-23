@@ -534,6 +534,8 @@ def evaluate_task_repair_review_history(task: dict, recovery_snapshot: str | dic
                     "latest_version": latest_version, "state": state,
                     "recorded_at": review.get("recorded_at"),
                     "snapshot_sha256": review.get("snapshot_sha256"),
+                    "supersedes_version": review.get("supersedes_version"),
+                    "change_reason": review.get("change_reason", "legacy_record"),
                 })
     return history
 

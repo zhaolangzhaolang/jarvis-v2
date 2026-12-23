@@ -132,6 +132,9 @@ class TestTaskRepairReviewGate(unittest.TestCase):
         self.assertEqual([item["state"] for item in history], ["current", "stale"])
         self.assertEqual([item["record_version"] for item in history], [1, 2])
         self.assertEqual([item["latest_version"] for item in history], [2, 2])
+        self.assertEqual([item["change_reason"] for item in history], [
+            "legacy_record", "legacy_record",
+        ])
 
     def test_task_repair_gate_never_falls_back_to_an_older_matching_version(self):
         batch = self._batch()
