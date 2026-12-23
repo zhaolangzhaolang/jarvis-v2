@@ -775,14 +775,14 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "def outer():\\n"
-                "    from importlib import import_module as load\\n"
-                "    class Outer:\\n"
-                "        class Inner:\\n"
-                "            def method(self, name):\\n"
-                "                nonlocal load\\n"
-                "                return load(name)\\n"
-                "    return Outer\\n",
+                "def outer():\n"
+                "    from importlib import import_module as load\n"
+                "    class Outer:\n"
+                "        class Inner:\n"
+                "            def method(self, name):\n"
+                "                nonlocal load\n"
+                "                return load(name)\n"
+                "    return Outer\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
