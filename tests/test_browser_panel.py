@@ -3,7 +3,7 @@ import unittest
 
 from jarvis_v2.browser_panel import (
     decode_browser_result,
-    format_browser_controls,
+    format_browser_action_evidence,\n    format_browser_controls,
     format_browser_link_label,
     format_browser_page,
 )
@@ -69,6 +69,23 @@ class BrowserPanelFormattingTests(unittest.TestCase):
         self.assertIn("Password", rendered)
         self.assertIn("必填", rendered)
         self.assertNotIn("secret", rendered)
+
+    def test_formats_post_action_evidence_without_echoing_input_values(self):
+        rendered = format_browser_action_evidence({
+            "fill": {"status": "text_filled", "url": "https://example.com/form", "control_index": 2},
+            "page": {"status": "inspected", "title": "Example", "url": "https://example.com/form",
+                     "content": "Form updated"},
+            "controls": {"status": "controls_inspected", "controls": [
+                {"index": 2, "tag": "input", "type": "text", "label": "Name"}
+            ]},
+        })
+        self.assertIn("单步填写结果：已执行", rendered)
+        self.assertIn("页面复查：成功", rendered)
+        self.assertIn("控件复查：成功", rendered)
+        self.assertIn("Form updated", rendered)
+        self.assertIn("Name", rendered)
+        self.assertNotIn("secret-value", rendered)
+        self.assertIn("不会读取或回显输入框当前值", rendered)
 
     def test_formats_link_label_without_unbounded_fields(self):
         label = format_browser_link_label({
