@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
+from jarvis_v2.workspace import read_workspace_file, search_workspace, describe_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change, preview_workspace_file_creation
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self) -> None:

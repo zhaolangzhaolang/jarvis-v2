@@ -9,7 +9,13 @@ import secrets
 from .repair_log import record_repair_tool_event, record_repair_execution, find_repair_patterns, record_repair_approval_decision
 from .repair_planner import build_repair_plan
 from .test_runner import run_workspace_tests
-from .workspace import (preview_workspace_file_change, preview_workspace_file_creation,\n                        write_workspace_file, create_workspace_file, workspace_root)
+from .workspace import (
+    preview_workspace_file_change,
+    preview_workspace_file_creation,
+    write_workspace_file,
+    create_workspace_file,
+    workspace_root,
+)
 
 _PENDING: dict[str, dict[str, object]] = {}
 _MAX_PENDING = 20
@@ -90,10 +96,16 @@ def list_pending_repair_approvals() -> list[dict[str, object]]:
             "approval_command": f"/approve-repair {approval_id}",
         }
         try:
-            preview = json.loads(preview_workspace_file_change(
-                str(pending["path"]), str(pending["content"]), str(pending["expected_sha256"])
-            ))
+            if pending.get("operation") == "create":
+                preview = json.loads(preview_workspace_file_creation(
+                    str(pending["path"]), str(pending["content"])
+                ))
+            else:
+                preview = json.loads(preview_workspace_file_change(
+                    str(pending["path"]), str(pending["content"]), str(pending["expected_sha256"])
+                ))
             item.update({
+                "operation": pending.get("operation", "replace"),
                 "status": "awaiting_owner_approval" if preview.get("changed") else "no_change",
                 "current_sha256": preview.get("current_sha256"),
                 "proposed_sha256": preview.get("proposed_sha256"),

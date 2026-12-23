@@ -158,8 +158,10 @@ def create_workspace_file(relative_path: str, content: str) -> str:
         raise ValueError(f"新文件内容超过 {MAX_FILE_BYTES} 字节上限")
     root, target = _resolve_new_file_target(relative_path)
     descriptor = None
+    created = False
     try:
         descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        created = True
         with os.fdopen(descriptor, "wb") as handle:
             descriptor = None
             handle.write(encoded)
@@ -168,10 +170,11 @@ def create_workspace_file(relative_path: str, content: str) -> str:
     except Exception:
         if descriptor is not None:
             os.close(descriptor)
-        try:
-            target.unlink()
-        except FileNotFoundError:
-            pass
+        if created:
+            try:
+                target.unlink()
+            except FileNotFoundError:
+                pass
         raise
     digest = hashlib.sha256(encoded).hexdigest()
     return (

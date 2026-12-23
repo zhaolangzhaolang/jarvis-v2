@@ -186,6 +186,11 @@ class RepairExecutionTests(unittest.TestCase):
         self.assertEqual(executed["operation"], "create")
         self.assertEqual((self.root / "new_module.py").read_text(encoding="utf-8"), "VALUE = 42\\n")
         self.assertIn("备份：无", executed["write_result"])
+        self.assertEqual(executed["repair_record"]["status"], "saved")
+        journal = self.root / ".jarvis-home" / "repair-records.jsonl"
+        events = [json.loads(line) for line in journal.read_text(encoding="utf-8").splitlines()]
+        self.assertIsNone(events[-1]["previous_sha256"])
+        self.assertEqual(events[-1]["operation"], "create")
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair(approval_id)
 

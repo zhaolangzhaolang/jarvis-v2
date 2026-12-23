@@ -79,7 +79,10 @@ def build_repair_event(name: str, arguments: dict[str, Any], result: str) -> dic
         new_digest = re.search(r"新文件 SHA-256：([0-9a-f]{64})", result)
         backup = re.search(r"备份：(.+)", result)
         if isinstance(path, str) and isinstance(old_digest, str) and new_digest:
-            return {"event": "file_written", "path": _bounded(path), "previous_sha256": _bounded(old_digest, 64),
+            creating = old_digest == "NEW_FILE"
+            return {"event": "file_written", "path": _bounded(path),
+                    "operation": "create" if creating else "replace",
+                    "previous_sha256": None if creating else _bounded(old_digest, 64),
                     "new_sha256": new_digest.group(1), "backup": _bounded(backup.group(1)) if backup else None}
     elif name == "run_tests":
         report = _extract_test_report(result)
@@ -138,7 +141,8 @@ def record_repair_execution(
         "event": "repair_execution_completed",
         "repair_id": uuid.uuid4().hex,
         "path": _bounded(path),
-        "previous_sha256": _bounded(previous_sha256, 64),
+        "operation": "create" if previous_sha256 == "NEW_FILE" else "replace",
+        "previous_sha256": None if previous_sha256 == "NEW_FILE" else _bounded(previous_sha256, 64),
         "new_sha256": new_digest.group(1),
         "backup": _bounded(backup.group(1)) if backup else None,
         "test_target": _bounded(test_target),
