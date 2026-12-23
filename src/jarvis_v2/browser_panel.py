@@ -52,7 +52,7 @@ def format_browser_action_evidence(result: dict) -> str:
     if controls.get("status") != "controls_inspected":
         lines.append(f"控件复查状态：{str(controls.get('status') or 'unknown')[:80]}")
     lines.append("以上复查不会读取或回显输入框当前值；请主人核对网页真实状态，再决定是否规划下一步。")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def format_browser_controls(result: dict) -> str:
