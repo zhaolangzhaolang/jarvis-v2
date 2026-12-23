@@ -556,7 +556,7 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
             root = Path(directory)
             external = Path(outside) / "secret.py"
-            external.write_text("def external_symbol():\\n    pass\\n", encoding="utf-8")
+            external.write_text("def external_symbol():\n    pass\n", encoding="utf-8")
             link = root / "linked.py"
             try:
                 link.symlink_to(external)
@@ -584,11 +584,11 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "import importlib\\n"
-                "def load(name):\\n"
-                "    return importlib.import_module(name)\\n"
-                "def legacy(name):\\n"
-                "    return __import__(name)\\n",
+                "import importlib\n"
+                "def load(name):\n"
+                "    return importlib.import_module(name)\n"
+                "def legacy(name):\n"
+                "    return __import__(name)\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
