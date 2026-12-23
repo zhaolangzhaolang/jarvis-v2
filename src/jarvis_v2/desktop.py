@@ -157,43 +157,77 @@ def task_detail_snapshot(task: dict) -> str:
 
 
 def task_execution_timeline_snapshot(task: dict) -> str:
-    """Render a chronological, read-only view of persisted task and execution events."""
+    """Render persisted task events using the actual TaskStore timestamp schema."""
     events: list[tuple[str, int, str]] = []
     goal = str(task.get("goal", "未命名任务"))
+
+    def add(timestamp: Any, order: int, description: str) -> None:
+        if timestamp:
+            events.append((str(timestamp), order, description))
+
+    for change in task.get("priority_history", [])[-50:]:
+        if isinstance(change, dict):
+            add(change.get("at"), 0,
+                f"TASK PRIORITY  {change.get('from', '?')} -> {change.get('to', '?')}")
+
+    for revision in task.get("plan_revision_history", [])[-20:]:
+        if isinstance(revision, dict):
+            add(revision.get("at"), 0,
+                f"PLAN REVISION ARCHIVED  {revision.get('revision_id', 'unknown')}")
+
     for step in task.get("steps", [])[:50]:
         index = step.get("index", "?")
         description = str(step.get("description", ""))[:100]
-        for change in step.get("status_history", [])[-30:]:
+        for change in step.get("status_history", [])[-100:]:
             if not isinstance(change, dict):
                 continue
-            timestamp = str(change.get("timestamp") or change.get("created_at") or "")
-            status = str(change.get("status") or change.get("to_status") or "unknown")
-            reason = str(change.get("reason") or change.get("block_reason") or "")
-            events.append((timestamp, 1, f"STEP {index}  {status.upper()}  {description}" +
-                           (f"\n  REASON: {reason[:240]}" if reason else "")))
+            event_type = change.get("type", "status")
+            timestamp = change.get("at")
+            if event_type == "status":
+                transition = f"{change.get('from') or 'INITIAL'} -> {change.get('to', 'unknown')}"
+                detail = f"STEP {index}  STATUS  {transition}  {description}"
+                if change.get("reason"):
+                    detail += f"\n  REASON: {str(change['reason'])[:240]}"
+                if change.get("evidence"):
+                    detail += f"\n  OWNER CONFIRMATION: {str(change['evidence'])[:500]}"
+                add(timestamp, 1, detail)
+            elif event_type == "execution_report":
+                add(step.get("result_updated_at") or timestamp, 3,
+                    f"STEP {index}  EXECUTION REPORT\n  {str(step.get('last_result') or '报告事件已记录')[:700]}")
+            elif event_type == "owner_approved_repair_linked":
+                add(timestamp, 3,
+                    f"STEP {index}  OWNER-APPROVED REPAIR LINKED  {change.get('approval_id', 'unknown')}")
+        for repair in step.get("owner_approved_repairs", [])[-20:]:
+            if isinstance(repair, dict):
+                add(repair.get("recorded_at"), 3,
+                    f"STEP {index}  REPAIR RESULT  {repair.get('status', 'unknown')} / "
+                    f"{repair.get('verification_status', 'unknown')} / {repair.get('path', '')}")
+
         for attempt in step.get("execution_attempts", [])[-20:]:
             if not isinstance(attempt, dict):
                 continue
             attempt_id = str(attempt.get("id", "unknown"))
-            for key, label in (("started_at", "ATTEMPT STARTED"),
-                               ("finished_at", f"ATTEMPT {str(attempt.get('status', 'unknown')).upper()}")):
-                timestamp = str(attempt.get(key) or "")
-                if timestamp:
-                    events.append((timestamp, 2, f"{label}  STEP {index}  {attempt_id}"))
-            summary = str(attempt.get("summary") or "")
-            if summary:
-                timestamp = str(attempt.get("finished_at") or attempt.get("started_at") or "")
-                events.append((timestamp, 3, f"ATTEMPT REPORT  STEP {index}\n  {summary[:700]}"))
-            for tool_event in attempt.get("tool_events", [])[:30]:
+            started = attempt.get("started_at")
+            ended = attempt.get("ended_at")
+            add(started, 2, f"STEP {index}  ATTEMPT STARTED  {attempt_id}")
+            if ended:
+                add(ended, 4,
+                    f"STEP {index}  ATTEMPT {str(attempt.get('status', 'unknown')).upper()}  {attempt_id}")
+                if attempt.get("summary"):
+                    add(ended, 5,
+                        f"STEP {index}  ATTEMPT REPORT\n  {str(attempt['summary'])[:700]}")
+            for tool_event in attempt.get("tool_events", [])[:20]:
                 if not isinstance(tool_event, dict):
                     continue
-                timestamp = str(tool_event.get("timestamp") or tool_event.get("created_at") or "")
-                label = (f"TOOL {tool_event.get('tool_name', 'unknown')} / "
+                label = (f"STEP {index}  TOOL {tool_event.get('tool_name', 'unknown')} / "
                          f"{tool_event.get('status', 'unknown')}")
                 if tool_event.get("error_type"):
                     label += f" / ERROR {tool_event['error_type']}"
-                events.append((timestamp, 4, f"{label}  STEP {index}  {attempt_id}"))
-    events.sort(key=lambda item: (item[0] or "9999", item[1]))
+                # TaskStore deliberately stores no per-tool timestamp. Anchor this
+                # record to attempt closure without pretending it has an exact time.
+                add(ended, 6, label + "  (工具级时间未单独记录)")
+
+    events.sort(key=lambda item: (item[0], item[1]))
     lines = [
         "JARVIS / EXECUTION TIMELINE",
         f"TASK  {goal}",
@@ -205,10 +239,13 @@ def task_execution_timeline_snapshot(task: dict) -> str:
         lines.append("暂无可用的状态历史或执行事件。")
     else:
         for timestamp, _, description in events:
-            lines.append(f"{timestamp or 'TIME NOT RECORDED'}  |  {description}")
-    lines.extend(["", "该时间线只展示已持久化事件；不执行工具、不重试任务，也不代表目标已完成。"])
+            lines.append(f"{timestamp}  |  {description}")
+    lines.extend([
+        "",
+        "说明：工具调用仅保存摘要，不含独立调用时间；时间线不会伪造时间戳。",
+        "该视图只展示已持久化事件；不执行工具、不重试任务，也不代表目标已完成。",
+    ])
     return "\n".join(lines)[:18000]
-
 
 def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
     """Summarize persisted task, step, attempt, and evidence states without mutations."""

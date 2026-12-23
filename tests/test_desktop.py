@@ -479,40 +479,55 @@ class TestDesktopStructuredTaskRecommendations(unittest.TestCase):
 
 
 class TestDesktopExecutionTimeline(unittest.TestCase):
-    def test_timeline_orders_status_attempt_and_tool_events(self):
+    def test_timeline_uses_task_store_schema_and_does_not_invent_tool_times(self):
         task = {
             "id": "timeline-1", "goal": "检查执行过程", "status": "in_progress",
+            "priority_history": [{"from": "normal", "to": "high", "at": "2026-12-22T09:59:00Z"}],
             "steps": [{
                 "index": 1, "description": "读取并核验",
                 "status_history": [
-                    {"timestamp": "2026-12-22T10:00:00Z", "status": "in_progress"},
-                    {"timestamp": "2026-12-22T10:05:00Z", "status": "blocked",
-                     "reason": "等待主人提供输入"},
+                    {"type": "status", "from": "pending", "to": "in_progress",
+                     "at": "2026-12-22T10:00:00Z"},
+                    {"type": "attempt_started", "attempt_id": "attempt-1",
+                     "at": "2026-12-22T10:01:00Z"},
+                    {"type": "execution_report", "at": "2026-12-22T10:04:00Z"},
+                    {"type": "status", "from": "in_progress", "to": "blocked",
+                     "at": "2026-12-22T10:05:00Z", "reason": "等待主人提供输入"},
                 ],
+                "last_result": "读取完成，等待主人核验",
+                "result_updated_at": "2026-12-22T10:04:00Z",
                 "execution_attempts": [{
                     "id": "attempt-1", "status": "reported",
                     "started_at": "2026-12-22T10:01:00Z",
-                    "finished_at": "2026-12-22T10:04:00Z",
-                    "summary": "读取完成，等待主人核验",
+                    "ended_at": "2026-12-22T10:03:00Z",
+                    "summary": "执行已报告，等待主人核验",
                     "tool_events": [{
-                        "timestamp": "2026-12-22T10:02:00Z",
                         "tool_name": "inspect_file", "status": "success",
+                        "result_length": 42,
                     }],
                 }],
             }],
         }
         rendered = desktop.task_execution_timeline_snapshot(task)
-        self.assertLess(rendered.index("10:00:00"), rendered.index("10:01:00"))
-        self.assertLess(rendered.index("10:01:00"), rendered.index("10:02:00"))
-        self.assertLess(rendered.index("10:02:00"), rendered.index("10:04:00"))
+        self.assertIn("normal -> high", rendered)
+        self.assertIn("pending -> in_progress", rendered)
+        self.assertIn("in_progress -> blocked", rendered)
         self.assertIn("等待主人提供输入", rendered)
+        self.assertIn("读取完成，等待主人核验", rendered)
         self.assertIn("inspect_file", rendered)
+        self.assertIn("工具级时间未单独记录", rendered)
+        self.assertNotIn("10:02:00", rendered)
         self.assertIn("READ-ONLY", rendered)
         self.assertIn("不执行工具", rendered)
+        self.assertLess(rendered.index("10:00:00"), rendered.index("10:01:00"))
+        self.assertLess(rendered.index("10:01:00"), rendered.index("10:03:00"))
+        self.assertLess(rendered.index("10:03:00"), rendered.index("10:05:00"))
 
     def test_timeline_handles_tasks_without_recorded_events(self):
         rendered = desktop.task_execution_timeline_snapshot({"id": "empty", "steps": []})
         self.assertIn("暂无可用的状态历史或执行事件", rendered)
+
+
 
 
 class TestDesktopTaskCommandCenterMetrics(unittest.TestCase):
