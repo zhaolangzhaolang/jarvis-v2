@@ -68,7 +68,17 @@ def evaluate_development_cycle(step: dict[str, Any], repair_batches: list[dict[s
         if state in {"interrupted", "unknown", "failed"}:
             return result("needs_recovery", "最近一次执行尝试中断、失败或状态未知，需要核对副作用和执行结果。")
         if state == "reported":
-            return result("verifying", "执行尝试已返回报告，但仍需核验报告和实际结果。")
+            verification = latest.get("verification")
+            if not isinstance(verification, dict):
+                return result("verifying", "执行尝试已返回报告，但验证结果尚未持久化；需要重新核验。")
+            verification_state = verification.get("status")
+            if verification_state in {"verification_failed", "failed"}:
+                return result("verification_failed", "持久化的执行证据核验结果为失败。")
+            if verification_state in {"verification_timeout", "timeout"}:
+                return result("verification_timeout", "持久化的执行证据核验结果为超时。")
+            if verification_state in {"needs_review", "blocked", "error"}:
+                return result("needs_recovery", "执行证据核验未通过或需要人工调查。")
+            return result("verifying", "执行证据核验结果已持久化；仍需主人复核并确认步骤完成。")
     if approval_status == "awaiting_owner_approval":
         return result("awaiting_owner_approval", "提案等待主人审阅；尚未执行。")
     if approval_status == "approved":
