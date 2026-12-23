@@ -43,7 +43,7 @@ class ExperienceStoreMultiprocessTests(unittest.TestCase):
                     process.join()
             self.assertEqual([process.exitcode for process in processes], [0] * count)
             items = ExperienceStore(path).list_recent(limit=20)
-            self.assertEqual({item["attempt_id"] for item in items},
+            self.assertEqual({item["source_attempt_id"] for item in items},
                              {f"attempt-{i}" for i in range(count)})
 
 
