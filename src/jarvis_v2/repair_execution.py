@@ -263,6 +263,7 @@ def execute_approved_repair(approval_id: str) -> str:
         "status": status,
         "task_context": pending.get("task_context"),
         "path": pending["path"],
+        "operation": pending.get("operation", "replace"),
         "proposed_sha256": pending["proposed_sha256"],
         "write_performed": True,
         "write_result": write_result,
@@ -278,6 +279,8 @@ def execute_approved_repair(approval_id: str) -> str:
         "next_step": (
             ("完整测试套件通过。" if pending["test_target"] == "all" else "指定测试通过；这不代表完整回归测试通过。")
             if status == "verified"
-            else "文件已修改并备份，但验证未通过或结果异常；保留现场，检查报告后再决定下一步，不要自动重试。"
+            else ("新文件已创建（无原文件可备份），但验证未通过或结果异常；保留现场，检查报告后再决定下一步，不要自动重试。"
+                  if pending.get("operation") == "create"
+                  else "文件已修改并备份，但验证未通过或结果异常；保留现场，检查报告后再决定下一步，不要自动重试。")
         ),
     }, ensure_ascii=False, indent=2)
