@@ -19,6 +19,7 @@ from .workspace import (
 _PENDING_BATCHES: dict[str, dict[str, Any]] = {}
 _MAX_BATCHES = 10
 _MAX_FILES = 20
+_MAX_BATCH_BYTES = 1_000_000
 
 
 def _preview(change: dict[str, str]) -> dict[str, Any]:
@@ -44,6 +45,7 @@ def prepare_repair_batch(changes: list[dict[str, str]], test_target: str = "all"
     normalized: list[dict[str, str]] = []
     seen: set[str] = set()
     previews: list[dict[str, Any]] = []
+    total_bytes = 0
     for item in changes:
         if not isinstance(item, dict) or set(item) != {"path", "content", "expected_sha256"}:
             raise ValueError("每个文件提案必须且只能包含 path、content、expected_sha256")
@@ -53,6 +55,9 @@ def prepare_repair_batch(changes: list[dict[str, str]], test_target: str = "all"
         if path in seen:
             raise ValueError(f"批次中存在重复路径：{path}")
         seen.add(path)
+        total_bytes += len(content.encode("utf-8"))
+        if total_bytes > _MAX_BATCH_BYTES:
+            raise ValueError(f"批次文件内容总量超过 {_MAX_BATCH_BYTES} 字节上限")
         change = {"path": path, "content": content, "expected_sha256": digest}
         preview = _preview(change)
         if not preview.get("changed"):
