@@ -806,6 +806,25 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertEqual(report.count("无法静态确认目标"), 0)
 
 
+    def test_class_import_does_not_hide_outer_function_import_in_method(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "loader.py").write_text(
+                "def outer():\n"
+                "    from importlib import import_module as load\n"
+                "    class Container:\n"
+                "        from custom_module import load\n"
+                "        def method(self, name):\n"
+                "            return load(name)\n"
+                "    return Container\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+            self.assertIn("load(name)", report)
+            self.assertEqual(report.count("无法静态确认目标"), 1)
+
+
     def test_class_attribute_does_not_shadow_builtin_in_method(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
