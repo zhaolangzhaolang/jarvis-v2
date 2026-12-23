@@ -1,6 +1,7 @@
 """Small cross-platform advisory file lock for local JSON stores."""
 from __future__ import annotations
 
+import math
 import os
 import threading
 import time
@@ -17,8 +18,15 @@ class InterProcessFileLock:
     """Serialize cooperating threads and processes using one stable lock file."""
 
     def __init__(self, path: str | Path, timeout: float = 10.0) -> None:
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout < 0
+        ):
+            raise ValueError("存储锁超时时间必须是有限的非负数")
         self.path = Path(path)
-        self.timeout = timeout
+        self.timeout = float(timeout)
         self.key = str(self.path.resolve())
         with _REGISTRY_GUARD:
             self._thread_lock = _LOCKS.setdefault(self.key, threading.RLock())
@@ -56,7 +64,8 @@ class InterProcessFileLock:
 
     @contextmanager
     def acquire(self) -> Iterator[None]:
-        self._thread_lock.acquire()
+        if not self._thread_lock.acquire(timeout=self.timeout):
+            raise TimeoutError(f"等待存储线程锁超时：{self.path}")
         depths = getattr(_DEPTHS, "values", None)
         if depths is None:
             depths = {}
