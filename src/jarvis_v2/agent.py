@@ -116,7 +116,9 @@ class AgentOrchestrator:
         )
         try:
             verification = verify_evidence(updated_step)
-        except (ValueError, TypeError, KeyError) as exc:
+        except Exception as exc:
+            # The execution report is already durable. Keep the attempt reported,
+            # persist a conservative review-needed result, and never re-run the step.
             verification = {
                 "status": "needs_review",
                 "verified_checks": [],
