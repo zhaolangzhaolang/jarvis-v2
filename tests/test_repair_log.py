@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import hashlib
 import os
 import tempfile
@@ -14,6 +15,29 @@ from jarvis_v2.app import format_repair_recovery
 
 
 class RepairLogTests(unittest.TestCase):
+    def test_concurrent_repair_events_preserve_all_occurrences(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            context = multiprocessing.get_context("spawn")
+            worker_count = 5
+            barrier = context.Barrier(worker_count)
+            processes = [
+                context.Process(target=_record_concurrent_repair_failure, args=(temp, barrier, index))
+                for index in range(worker_count)
+            ]
+            for process in processes:
+                process.start()
+            for process in processes:
+                process.join(20)
+            for process in processes:
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+            self.assertEqual([process.exitcode for process in processes], [0] * worker_count)
+            with patch.dict(os.environ, {"JARVIS_HOME": temp}):
+                events = [item for item in _events() if item.get("event") == "issue_observed"]
+            self.assertEqual(len(events), worker_count)
+            self.assertEqual(sorted(item["occurrence"] for item in events), list(range(1, worker_count + 1)))
+
     def test_batch_recovery_exposes_bounded_lifecycle_timeline_and_verification_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
             root = Path(temp) / "workspace"
