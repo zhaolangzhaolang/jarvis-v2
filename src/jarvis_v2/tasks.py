@@ -804,6 +804,6 @@ class TaskStore:
                 ],
             }
             for step in incomplete
-            if task["next_step"] is None and step.get("depends_on")
+            if step.get("depends_on")
         ]
         return task
