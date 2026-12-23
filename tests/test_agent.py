@@ -158,5 +158,23 @@ class AgentOrchestratorTests(unittest.TestCase):
         execute.assert_called_once()
 
 
+    def test_unexpected_verifier_error_is_persisted_as_needs_review(self):
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+        verifier = Mock(side_effect=RuntimeError("verifier backend unavailable"))
+        result = self.agent.run_one_step(
+            "task123", prepare_step=Mock(return_value=prepared),
+            build_prompt=Mock(return_value="prompt"),
+            execute=Mock(return_value="done"),
+            verify_evidence=verifier,
+        )
+        self.assertEqual(result["verification"]["status"], "needs_review")
+        self.assertFalse(result["verification"]["ready_for_owner_review"])
+        self.store.record_step_verification.assert_called_once_with(
+            "task123", 1, "attempt123", result["verification"]
+        )
+        self.store.finish_step_attempt.assert_called_once()
+        self.assertEqual(self.store.finish_step_attempt.call_args.args[3], "reported")
+
+
 if __name__ == "__main__":
     unittest.main()
