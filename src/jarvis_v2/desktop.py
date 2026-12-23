@@ -624,6 +624,16 @@ def task_evidence_review_snapshot(task: dict) -> str:
         required = step.get('required_evidence', [])
         lines.append(f"REQUIRED EVIDENCE  {', '.join(str(item) for item in required) or 'NONE RECORDED'}")
         if step.get('last_result'): lines.append(f"LATEST STEP REPORT  {str(step['last_result'])[:1000]}")
+        browser_records = step.get("browser_evidence", [])
+        for record in browser_records[-3:]:
+            if not isinstance(record, dict):
+                continue
+            lines.append(
+                f"BROWSER REVIEW  {record.get('id', 'unknown')} / {record.get('recorded_at', '时间未记录')}"
+            )
+            lines.append(f"  {str(record.get('evidence', ''))[:1200]}")
+            if record.get("truncated"):
+                lines.append("  [浏览器证据已截断]")
         attempts = step.get('execution_attempts', [])
         latest = attempts[-1] if attempts else None
         lines.append(f"LATEST ATTEMPT  {latest.get('id', 'unknown')} / {latest.get('status', 'unknown')}" if latest else 'LATEST ATTEMPT  NONE')
@@ -980,6 +990,12 @@ def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
             lines.append(f"  STEP {step.get('index', '?')}  {status.upper()}  {str(step.get('description', ''))[:100]}")
             if step.get("block_reason"):
                 lines.append(f"    BLOCKED: {str(step['block_reason'])[:240]}")
+            browser_records = step.get("browser_evidence", [])
+            if browser_records:
+                latest_browser = browser_records[-1]
+                lines.append(
+                    f"    BROWSER REVIEWS {len(browser_records)}  /  LATEST {latest_browser.get('recorded_at', '时间未记录')}"
+                )
             attempts = step.get("execution_attempts", [])
             for attempt in attempts[-5:]:
                 outcome = str(attempt.get("status", "unknown"))
