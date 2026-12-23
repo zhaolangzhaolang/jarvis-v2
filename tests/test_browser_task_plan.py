@@ -87,10 +87,13 @@ class BrowserActionPlanTests(unittest.TestCase):
             registry = ToolRegistry(task_store=store)
 
             class FakeBrowser:
+                def __init__(self, controls):
+                    self.controls = controls
+
                 def inspect_controls(self):
                     return snapshot(self.controls)
 
-            registry.browser = FakeBrowser()
+            registry.browser = FakeBrowser(self.controls)
             result = json.loads(registry.call_from_model("prepare_browser_action_plan", {
                 "actions": [{"action": "fill_text", "control_index": 1, "value": "owner@example.com"}],
                 "task_id": task["id"], "step_index": 1,
