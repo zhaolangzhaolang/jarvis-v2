@@ -68,8 +68,16 @@ class RepairBatchTests(unittest.TestCase):
             self._changes(), "test_sample.py"
         ))
         (self.root / "existing.py").write_text("VALUE = external\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "没有执行任何写入"):
-            repair_batch.execute_approved_repair_batch(proposal["approval_id"])
+        repair_batch.attach_repair_batch_task_context(
+            proposal["approval_id"], "task-preflight", 1
+        )
+        result = json.loads(repair_batch.execute_approved_repair_batch(proposal["approval_id"]))
+        self.assertEqual(result["status"], "preflight_failed")
+        self.assertEqual(result["written_files"], [])
+        self.assertEqual(result["failed_path"], "existing.py")
+        self.assertEqual(result["verification"]["status"], "not_run")
+        self.assertEqual(result["task_context"], {"task_id": "task-preflight", "step_index": 1})
+        self.assertIn("没有写入", result["next_step"])
         self.assertFalse((self.root / "new_module.py").exists())
         self.assertEqual((self.root / "existing.py").read_text(encoding="utf-8"), "VALUE = external\n")
 

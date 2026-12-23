@@ -135,9 +135,19 @@ def execute_approved_repair_batch(approval_id: str) -> str:
         try:
             preview = _preview(change)
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-            raise ValueError(
-                f"批次授权失效：{change['path']} 无法通过预检；没有执行任何写入：{exc}"
-            ) from exc
+            return json.dumps({
+                "status": "preflight_failed",
+                "operation": "batch",
+                "approval_consumed": True,
+                "written_files": [],
+                "file_count": 0,
+                "failed_path": change["path"],
+                "error": f"{type(exc).__name__}: {exc}",
+                "verification_target": pending["test_target"],
+                "verification": {"status": "not_run"},
+                "task_context": pending.get("task_context"),
+                "next_step": "批次预检未通过，任何文件均未写入；本次授权已消费。检查文件状态后重新生成并审阅提案。",
+            }, ensure_ascii=False, indent=2)
         digest = hashlib.sha256(preview["diff"].encode("utf-8")).hexdigest()
         if (not preview.get("changed")
                 or preview.get("proposed_sha256") != original["proposed_sha256"]
