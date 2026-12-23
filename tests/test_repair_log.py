@@ -964,6 +964,57 @@ class RepairLogTests(unittest.TestCase):
             self.assertEqual(recovery["open_issue_count"], 0)
             self.assertEqual(json.loads(read_repair_recovery())["open_issue_count"], 1)
 
+    def test_inflight_write_cannot_be_accepted_even_when_old_hash_still_matches(self) -> None:
+        from jarvis_v2.repair_log import record_repair_batch_file_review
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            original = b"ORIGINAL"
+            (root / "sample.py").write_bytes(original)
+            record_repair_batch_event(
+                "inflight-review", "file_planned", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(original).hexdigest(),
+                proposed_sha256=hashlib.sha256(b"PROPOSED").hexdigest(),
+            )
+            record_repair_batch_event("inflight-review", "batch_started", test_target="all")
+            record_repair_batch_event(
+                "inflight-review", "file_write_started", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(original).hexdigest(),
+                proposed_sha256=hashlib.sha256(b"PROPOSED").hexdigest(),
+            )
+            with self.assertRaisesRegex(ValueError, "写入已开始"):
+                record_repair_batch_file_review(
+                    "inflight-review", "sample.py", "accept_current", "写入期间不应接受",
+                    workspace=root,
+                )
+            self.assertEqual((root / "sample.py").read_bytes(), original)
+
+    def test_batch_completed_event_without_verification_does_not_hide_incomplete_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {"JARVIS_HOME": str(Path(temp) / "home")}):
+            root = Path(temp) / "workspace"
+            root.mkdir()
+            original = b"ORIGINAL"
+            (root / "sample.py").write_bytes(original)
+            record_repair_batch_event(
+                "false-completion", "file_planned", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(original).hexdigest(),
+                proposed_sha256=hashlib.sha256(b"PROPOSED").hexdigest(),
+            )
+            record_repair_batch_event("false-completion", "batch_started", test_target="all")
+            record_repair_batch_event(
+                "false-completion", "file_write_started", path="sample.py", operation="replace",
+                expected_sha256=hashlib.sha256(original).hexdigest(),
+                proposed_sha256=hashlib.sha256(b"PROPOSED").hexdigest(),
+            )
+            record_repair_batch_event(
+                "false-completion", "batch_completed", test_target="all", status="verified",
+            )
+            recovered = read_repair_batch_recovery(workspace=root)
+            self.assertEqual(len(recovered), 1)
+            self.assertEqual(recovered[0]["batch_id"], "false-completion")
+            self.assertEqual(recovered[0]["files"][0]["state"], "write_started_unconfirmed")
+            self.assertEqual(recovered[0]["status"], "interrupted_or_incomplete")
+
 
 if __name__ == "__main__":
     unittest.main()
