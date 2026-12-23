@@ -143,6 +143,37 @@ class RepairBatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_batch.execute_approved_repair_batch(proposal["approval_id"])
 
+    def test_process_interruption_leaves_durable_batch_file_level_recovery(self):
+        proposal = json.loads(repair_batch.prepare_repair_batch(
+            self._changes(), "test_sample.py"
+        ))
+        repair_batch.attach_repair_batch_task_context(
+            proposal["approval_id"], "task-interrupted", 1
+        )
+        with patch(
+            "jarvis_v2.repair_batch.create_workspace_file",
+            side_effect=KeyboardInterrupt("simulated process interruption"),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                repair_batch.execute_approved_repair_batch(proposal["approval_id"])
+
+        from jarvis_v2.repair_log import read_repair_batch_recovery
+        recovered = read_repair_batch_recovery()
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(recovered[0]["task_context"], {
+            "task_id": "task-interrupted", "step_index": 1,
+        })
+        self.assertEqual(
+            [(item["path"], item["state"]) for item in recovered[0]["files"]],
+            [("existing.py", "written"), ("new_module.py", "write_started_unconfirmed")],
+        )
+        self.assertEqual(
+            (self.root / "existing.py").read_text(encoding="utf-8"),
+            "VALUE = 2" + chr(10),
+        )
+        self.assertFalse((self.root / "new_module.py").exists())
+        self.assertFalse(recovered[0]["automatic_retry"])
+
     def test_batch_reports_partial_write_without_automatic_rollback(self):
         proposal = json.loads(repair_batch.prepare_repair_batch(
             self._changes(), "test_sample.py"

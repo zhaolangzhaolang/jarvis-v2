@@ -7,7 +7,7 @@ import secrets
 from typing import Any
 
 from .repair_execution import _validate_test_target
-from .repair_log import record_repair_execution, record_repair_tool_event
+from .repair_log import record_repair_batch_event, record_repair_execution, record_repair_tool_event
 from .test_runner import run_workspace_tests
 from .workspace import (
     create_workspace_file,
@@ -168,8 +168,40 @@ def execute_approved_repair_batch(approval_id: str) -> str:
             }, ensure_ascii=False, indent=2)
         fresh.append(preview)
 
+    batch_id = secrets.token_urlsafe(18)
+    task_context = pending.get("task_context")
+    try:
+        record_repair_batch_event(
+            batch_id, "batch_started", task_context=task_context,
+            test_target=pending["test_target"], status="approved",
+        )
+    except (OSError, ValueError) as exc:
+        return json.dumps({
+            "status": "audit_log_failed", "operation": "batch",
+            "approval_consumed": True, "written_files": [], "file_count": 0,
+            "error": f"{type(exc).__name__}: {exc}",
+            "verification": {"status": "not_run"}, "task_context": task_context,
+            "next_step": "批次执行日志未能持久化，未写入任何文件；授权已消费，请检查日志存储后重新生成提案。",
+        }, ensure_ascii=False, indent=2)
+
     written: list[dict[str, Any]] = []
     for change, preview in zip(changes, fresh):
+        try:
+            record_repair_batch_event(
+                batch_id, "file_write_started", task_context=task_context,
+                path=change["path"], operation=preview["operation"],
+                expected_sha256=change["expected_sha256"],
+                proposed_sha256=preview["proposed_sha256"],
+            )
+        except (OSError, ValueError) as exc:
+            return json.dumps({
+                "status": "partial_write_failure" if written else "write_failed",
+                "approval_consumed": True, "written_files": written,
+                "failed_path": change["path"],
+                "error": f"写入前无法持久化审计事件：{type(exc).__name__}: {exc}",
+                "verification": "not_run", "task_context": task_context,
+                "next_step": "当前文件尚未开始写入；保留现场，先检查已有文件和审计日志，不自动重试。",
+            }, ensure_ascii=False, indent=2)
         try:
             if preview["operation"] == "create":
                 result = create_workspace_file(change["path"], change["content"])
@@ -177,13 +209,30 @@ def execute_approved_repair_batch(approval_id: str) -> str:
                 result = write_workspace_file(
                     change["path"], change["content"], change["expected_sha256"]
                 )
-            written.append({
-                "path": change["path"],
-                "operation": preview["operation"],
+            item = {
+                "path": change["path"], "operation": preview["operation"],
                 "previous_sha256": change["expected_sha256"],
-                "proposed_sha256": preview["proposed_sha256"],
-                "write_result": result,
-            })
+                "proposed_sha256": preview["proposed_sha256"], "write_result": result,
+            }
+            written.append(item)
+            import re
+            match = re.search(r"新文件 SHA-256：([0-9a-f]{64})", result)
+            try:
+                record_repair_batch_event(
+                    batch_id, "file_write_completed", task_context=task_context,
+                    path=change["path"], operation=preview["operation"],
+                    expected_sha256=change["expected_sha256"],
+                    proposed_sha256=preview["proposed_sha256"],
+                    result_sha256=match.group(1) if match else None,
+                )
+            except (OSError, ValueError) as audit_exc:
+                return json.dumps({
+                    "status": "partial_write_failure", "approval_consumed": True,
+                    "written_files": written, "failed_path": change["path"],
+                    "error": f"文件已写入但完成日志保存失败：{type(audit_exc).__name__}: {audit_exc}",
+                    "verification": "not_run", "task_context": task_context,
+                    "next_step": "文件可能已写入但审计记录不完整；按批次日志核对哈希，不自动重试或回滚。",
+                }, ensure_ascii=False, indent=2)
             try:
                 record_repair_tool_event("write_file", {
                     "path": change["path"], "expected_sha256": change["expected_sha256"]
@@ -191,16 +240,37 @@ def execute_approved_repair_batch(approval_id: str) -> str:
             except (OSError, ValueError):
                 pass
         except Exception as exc:
+            try:
+                record_repair_batch_event(
+                    batch_id, "file_write_failed", task_context=task_context,
+                    path=change["path"], operation=preview["operation"],
+                    expected_sha256=change["expected_sha256"],
+                    proposed_sha256=preview["proposed_sha256"],
+                    error=f"{type(exc).__name__}: {exc}",
+                )
+            except (OSError, ValueError):
+                pass
             return json.dumps({
                 "status": "partial_write_failure" if written else "write_failed",
-                "approval_consumed": True,
-                "written_files": written,
-                "failed_path": change["path"],
-                "error": f"{type(exc).__name__}: {exc}",
-                "verification": "not_run",
-                "task_context": pending.get("task_context"),
+                "approval_consumed": True, "written_files": written,
+                "failed_path": change["path"], "error": f"{type(exc).__name__}: {exc}",
+                "verification": "not_run", "task_context": task_context,
                 "next_step": "保留当前现场；批次未自动回滚或重试。先检查已写入文件和失败原因，再决定后续操作。",
             }, ensure_ascii=False, indent=2)
+
+    try:
+        record_repair_batch_event(
+            batch_id, "verification_started", task_context=task_context,
+            test_target=pending["test_target"], status="running",
+        )
+    except (OSError, ValueError) as exc:
+        return json.dumps({
+            "status": "verification_error", "approval_consumed": True,
+            "written_files": written, "file_count": len(written),
+            "verification": {"status": "not_run", "error": f"验证开始日志保存失败：{exc}"},
+            "task_context": task_context,
+            "next_step": "所有文件已写入，但验证未启动；检查审计日志后再决定下一步，不自动重试。",
+        }, ensure_ascii=False, indent=2)
 
     try:
         raw = run_workspace_tests(pending["test_target"])
@@ -216,6 +286,14 @@ def execute_approved_repair_batch(approval_id: str) -> str:
             "target": pending["test_target"],
             "error_summary": f"{type(exc).__name__}: {exc}",
         }
+    try:
+        record_repair_batch_event(
+            batch_id, "verification_completed", task_context=task_context,
+            test_target=pending["test_target"], status=verification.get("status", "unknown"),
+            error=verification.get("error_summary", ""),
+        )
+    except (OSError, ValueError):
+        pass
     try:
         record_repair_tool_event("run_tests", {"target": pending["test_target"]}, json.dumps(verification, ensure_ascii=False))
     except (OSError, ValueError):
@@ -243,8 +321,18 @@ def execute_approved_repair_batch(approval_id: str) -> str:
         except (OSError, ValueError) as exc:
             records.append({"path": item["path"], "status": "save_failed", "error": str(exc)})
 
+    try:
+        record_repair_batch_event(
+            batch_id, "batch_completed", task_context=task_context,
+            test_target=pending["test_target"], status=status,
+        )
+    except (OSError, ValueError):
+        status = "verification_error"
+        records.append({"path": "<batch>", "status": "save_failed", "error": "批次完成事件未能持久化"})
+
     return json.dumps({
         "status": status,
+        "batch_id": batch_id,
         "operation": "batch",
         "approval_consumed": True,
         "written_files": written,

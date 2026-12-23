@@ -222,6 +222,102 @@ def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) 
     return _append(event)
 
 
+
+def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
+    """Persist one privacy-bounded repair-batch lifecycle event."""
+    allowed = {
+        "batch_started", "file_write_started", "file_write_completed",
+        "file_write_failed", "verification_started", "verification_completed",
+        "batch_completed",
+    }
+    if not isinstance(batch_id, str) or not batch_id.strip() or len(batch_id) > 80:
+        raise ValueError("批次恢复 ID 无效")
+    if event not in allowed:
+        raise ValueError("未知批次生命周期事件")
+    task_context = fields.pop("task_context", None)
+    context = None
+    if task_context is not None:
+        if not isinstance(task_context, dict):
+            raise ValueError("批次任务上下文无效")
+        task_id, step_index = task_context.get("task_id"), task_context.get("step_index")
+        if (not isinstance(task_id, str) or not task_id.strip()
+                or isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1):
+            raise ValueError("批次任务上下文无效")
+        context = {"task_id": _bounded(task_id, 100), "step_index": step_index}
+    limits = {
+        "path": 300, "operation": 20, "expected_sha256": 64,
+        "proposed_sha256": 64, "result_sha256": 64, "test_target": 300,
+        "status": 40, "error": 500,
+    }
+    event_data = {
+        "event": "repair_batch_lifecycle", "batch_id": batch_id,
+        "batch_event": event, "task_context": context,
+    }
+    for key, value in fields.items():
+        if key not in limits:
+            raise ValueError("未知批次审计字段")
+        if value is not None:
+            event_data[key] = _bounded(value, limits[key])
+    return _append(event_data)
+
+
+def read_repair_batch_recovery(limit: int = 20) -> list[dict[str, Any]]:
+    """Reconstruct incomplete batch writes from the append-only journal."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("批次恢复条数必须在 1 到 100 之间")
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for event in _events():
+        if event.get("event") == "repair_batch_lifecycle":
+            batch_id = event.get("batch_id")
+            if isinstance(batch_id, str) and batch_id:
+                grouped.setdefault(batch_id, []).append(event)
+    unfinished = []
+    for batch_id, events in grouped.items():
+        if not any(item.get("batch_event") == "batch_started" for item in events):
+            continue
+        if any(item.get("batch_event") == "batch_completed" for item in events):
+            continue
+        file_states: dict[str, dict[str, Any]] = {}
+        state_names = {
+            "file_write_started": "write_started_unconfirmed",
+            "file_write_completed": "written",
+            "file_write_failed": "write_failed",
+        }
+        for item in events:
+            name = item.get("batch_event")
+            path = item.get("path")
+            if name not in state_names or not isinstance(path, str):
+                continue
+            state = file_states.setdefault(path, {"path": path})
+            state.update({
+                "state": state_names[name], "operation": item.get("operation"),
+                "expected_sha256": item.get("expected_sha256"),
+                "proposed_sha256": item.get("proposed_sha256"),
+                "result_sha256": item.get("result_sha256"),
+                "error": item.get("error"), "timestamp": item.get("timestamp"),
+            })
+        latest = events[-1]
+        context = next(
+            (item.get("task_context") for item in reversed(events) if item.get("task_context")),
+            None,
+        )
+        target = next(
+            (item.get("test_target") for item in reversed(events) if item.get("test_target")),
+            None,
+        )
+        unfinished.append({
+            "batch_id": batch_id, "task_context": context, "test_target": target,
+            "last_event": latest.get("batch_event"), "last_event_at": latest.get("timestamp"),
+            "files": list(file_states.values()), "status": "interrupted_or_incomplete",
+            "automatic_retry": False,
+            "recommended_action": (
+                "先按每个文件的 proposed_sha256 检查当前工作区；"
+                "write_started_unconfirmed 表示写入结果不确定。不得自动重试、回滚或标记任务完成。"
+            ),
+        })
+    return unfinished[-limit:][::-1]
+
+
 def _count_fingerprint(path: Path, fingerprint: str) -> int:
     if not path.is_file():
         return 0
@@ -327,6 +423,7 @@ def read_repair_recovery(limit: int = 10) -> str:
         for event in reversed(events)
         if event.get("event") == "repair_execution_completed"
     ][:limit]
+    interrupted_batches = read_repair_batch_recovery(limit)
     active = _read_json(_home() / _ACTIVE_NAME)
     active_matches_open = bool(
         active and any(
@@ -335,12 +432,14 @@ def read_repair_recovery(limit: int = 10) -> str:
         )
     )
     result = {
-        "recovery_status": "open_work_found" if open_issues else "no_open_repair",
+        "recovery_status": "open_work_found" if open_issues or interrupted_batches else "no_open_repair",
         "open_issue_count": len(open_issues),
         "open_issues": open_issues[:limit],
+        "interrupted_batch_count": len(interrupted_batches),
+        "interrupted_batches": interrupted_batches,
         "active_session_file_consistent": active_matches_open if active else not open_issues,
         "recent_repair_executions": recent_repairs,
-        "source": "repair-records.jsonl plus active-repair.json; reconstructed on demand after process restart",
+        "source": "repair-records.jsonl plus active-repair.json; repair batches reconstructed from the append-only journal after restart",
         "write_authorized": False,
         "execution_performed": False,
     }
