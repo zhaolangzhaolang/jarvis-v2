@@ -46,6 +46,7 @@ def prepare_repair_batch(changes: list[dict[str, str]], test_target: str = "all"
     seen: set[str] = set()
     previews: list[dict[str, Any]] = []
     total_bytes = 0
+    # Validate the complete request shape and duplicate paths before touching the workspace.
     for item in changes:
         if not isinstance(item, dict) or set(item) != {"path", "content", "expected_sha256"}:
             raise ValueError("每个文件提案必须且只能包含 path、content、expected_sha256")
@@ -58,11 +59,13 @@ def prepare_repair_batch(changes: list[dict[str, str]], test_target: str = "all"
         total_bytes += len(content.encode("utf-8"))
         if total_bytes > _MAX_BATCH_BYTES:
             raise ValueError(f"批次文件内容总量超过 {_MAX_BATCH_BYTES} 字节上限")
-        change = {"path": path, "content": content, "expected_sha256": digest}
+        normalized.append({"path": path, "content": content, "expected_sha256": digest})
+
+    # Only after structural validation, generate read-only previews for every target.
+    for change in normalized:
         preview = _preview(change)
         if not preview.get("changed"):
-            raise ValueError(f"文件没有实际变化，不能加入批次：{path}")
-        normalized.append(change)
+            raise ValueError(f"文件没有实际变化，不能加入批次：{change['path']}")
         previews.append(preview)
 
     approval_id = secrets.token_urlsafe(18)
