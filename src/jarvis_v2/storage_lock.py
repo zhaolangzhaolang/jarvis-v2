@@ -30,7 +30,7 @@ class InterProcessFileLock:
             stream.seek(0)
             if not stream.read(1):
                 stream.seek(0)
-                stream.write(b"\\0")
+                stream.write(bytes([0]))
                 stream.flush()
             while True:
                 try:
