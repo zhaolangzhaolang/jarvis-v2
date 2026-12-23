@@ -779,8 +779,31 @@ class TaskStore:
         )
 
     def resume(self, task_id: str) -> dict:
+        """Select the first dependency-ready step, even when its index is later."""
         task = self.get(task_id)
+        steps = task.get("steps", [])
+        by_index = {step.get("index"): step for step in steps}
+        incomplete = [step for step in steps if step.get("status") != "completed"]
         task["next_step"] = next(
-            (step for step in task["steps"] if step["status"] != "completed"), None
+            (
+                step for step in incomplete
+                if all(
+                    by_index.get(dependency, {}).get("status") == "completed"
+                    for dependency in step.get("depends_on", [])
+                )
+            ),
+            None,
         )
+        task["waiting_on_dependencies"] = [
+            {
+                "index": step.get("index"),
+                "description": step.get("description", ""),
+                "unfinished_dependencies": [
+                    dependency for dependency in step.get("depends_on", [])
+                    if by_index.get(dependency, {}).get("status") != "completed"
+                ],
+            }
+            for step in incomplete
+            if task["next_step"] is None and step.get("depends_on")
+        ]
         return task

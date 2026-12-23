@@ -458,6 +458,8 @@ def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
     task = task_store.resume(task_id)
     step = task["next_step"]
     if step is None:
+        if any(item.get("unfinished_dependencies") for item in task.get("waiting_on_dependencies", [])):
+            return {"status": "waiting_dependencies", "task": task, "step": None}
         return {"status": "completed", "task": task, "step": None}
     if step["status"] == "blocked":
         return {"status": "blocked", "task": task, "step": step}
@@ -1342,7 +1344,11 @@ def main() -> None:
             try:
                 task = task_store.resume(user_text[len("/task-resume "):].strip())
                 step = task["next_step"]
-                if step is None:
+                if step is None and task.get("waiting_on_dependencies"):
+                    print(f"JARVIS: 任务 {task['id']} 暂无可执行步骤；以下步骤仍在等待前置依赖：")
+                    for item in task["waiting_on_dependencies"]:
+                        print(f"JARVIS: 第 {item['index']} 步 {item['description']}，等待步骤 {item['unfinished_dependencies']}。")
+                elif step is None:
                     print(f"JARVIS: 任务 {task['id']} 已全部完成。")
                 else:
                     print(f"JARVIS: 任务 {task['id']} 可从第 {step['index']} 步继续：{step['description']}（当前状态：{step['status']}）。")
@@ -1358,6 +1364,10 @@ def main() -> None:
                 task, step = prepared["task"], prepared["step"]
                 if prepared["status"] == "completed":
                     print(f"JARVIS: 任务 {task_id} 已全部完成。")
+                elif prepared["status"] == "waiting_dependencies":
+                    print("JARVIS: 当前没有可执行步骤；未完成步骤都在等待前置依赖，不能跳过依赖。")
+                    for item in task.get("waiting_on_dependencies", []):
+                        print(f"JARVIS: 第 {item['index']} 步 {item['description']}，等待步骤 {item['unfinished_dependencies']}。")
                 elif prepared["status"] == "blocked":
                     print(f"JARVIS: 任务当前被阻塞，不能自动越过第 {step['index']} 步：{step['description']}")
                     for detail in format_task_step_context(step):
