@@ -1,5 +1,6 @@
 """Interactive first-run experience for JARVIS V2."""
 from __future__ import annotations
+import hashlib
 import json
 import math
 import re
@@ -395,6 +396,93 @@ def format_task_repair_recovery(task_id: str, recovery_snapshot: str | dict) -> 
     scoped["interrupted_batches"] = batches
     scoped["interrupted_batch_count"] = len(batches)
     return format_repair_recovery(scoped)
+
+
+def evaluate_task_repair_review_gate(task: dict, recovery_snapshot: str | dict) -> dict:
+    """Require fresh per-file review evidence to be linked before resuming an interrupted repair step."""
+    data = json.loads(recovery_snapshot) if isinstance(recovery_snapshot, str) else recovery_snapshot
+    if not isinstance(data, dict):
+        raise ValueError("恢复记录必须是 JSON 对象")
+    step = task.get("next_step")
+    if not isinstance(step, dict):
+        return {"status": "no_next_step", "batches": []}
+    task_id, step_index = task.get("id"), step.get("index")
+    linked_reviews = step.get("repair_batch_reviews", [])
+    if not isinstance(linked_reviews, list):
+        linked_reviews = []
+    results = []
+    for batch in data.get("interrupted_batches", []):
+        if not isinstance(batch, dict):
+            continue
+        context = batch.get("task_context") or {}
+        if not isinstance(context, dict) or context.get("task_id") != task_id:
+            continue
+        if context.get("step_index") != step_index:
+            continue
+        summary = batch.get("review_summary") or {}
+        if summary.get("status") != "all_files_accepted_current":
+            results.append({
+                "batch_id": batch.get("batch_id"),
+                "status": "review_required",
+                "accepted_current_count": summary.get("accepted_current_count", 0),
+                "file_count": summary.get("file_count", 0),
+            })
+            continue
+        files = [
+            {
+                "path": item.get("path"),
+                "decision": (item.get("owner_review") or {}).get("decision"),
+                "snapshot_sha256": (item.get("owner_review") or {}).get("snapshot_sha256"),
+                "snapshot_current": (item.get("owner_review") or {}).get("snapshot_current"),
+            }
+            for item in batch.get("files", [])
+        ]
+        encoded = json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        current_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        linked = next((
+            item for item in linked_reviews
+            if isinstance(item, dict)
+            and item.get("batch_id") == batch.get("batch_id")
+            and item.get("status") == "all_files_accepted_current"
+            and item.get("snapshot_sha256") == current_digest
+            and item.get("file_count") == len(files)
+        ), None)
+        results.append({
+            "batch_id": batch.get("batch_id"),
+            "status": "ready" if linked else "link_required",
+            "file_count": len(files),
+        })
+    if any(item["status"] == "review_required" for item in results):
+        status = "review_required"
+    elif any(item["status"] == "link_required" for item in results):
+        status = "link_required"
+    elif results:
+        status = "ready"
+    else:
+        status = "no_gate"
+    return {"status": status, "batches": results}
+
+
+def format_task_repair_review_gate(gate: dict) -> list[str]:
+    """Render the recovery gate without granting task completion or write authorization."""
+    lines = []
+    labels = {
+        "review_required": "必须先重新审阅：存在未核对、冲突或快照过期的文件。",
+        "link_required": "逐文件核对已完成，但证据尚未关联到当前任务步骤；先运行 /recovery-link-review <批次ID>。",
+        "ready": "关联批次的逐文件核对证据均为当前有效；主人可显式决定是否运行 /task-work。",
+        "no_gate": "当前步骤没有关联的未完成修复批次门禁。",
+        "no_next_step": "当前任务没有可继续的步骤。",
+    }
+    lines.append(labels.get(gate.get("status"), "恢复门禁状态未知；请先检查 /recovery。"))
+    for item in gate.get("batches", []):
+        lines.append(
+            f"批次 {item.get('batch_id')}：{item.get('status')}；"
+            f"已核对 {item.get('accepted_current_count', item.get('file_count', 0))}/"
+            f"{item.get('file_count', 0)} 项。"
+        )
+    if gate.get("status") == "ready":
+        lines.append("注意：核对证据不证明写入成功或任务完成；最终仍需主人使用 /task-confirm。")
+    return lines
 
 
 def format_task_context(task: dict) -> list[str]:
@@ -1518,6 +1606,11 @@ def main() -> None:
             try:
                 task = task_store.resume(user_text[len("/task-resume "):].strip())
                 step = task["next_step"]
+                recovery_gate = evaluate_task_repair_review_gate(
+                    task, read_repair_recovery(50)
+                )
+                for gate_line in format_task_repair_review_gate(recovery_gate):
+                    print(f"JARVIS: {gate_line}")
                 if step is None and task.get("waiting_on_dependencies"):
                     print(f"JARVIS: 任务 {task['id']} 暂无可执行步骤；以下步骤仍在等待前置依赖：")
                     for item in task["waiting_on_dependencies"]:
@@ -1540,6 +1633,19 @@ def main() -> None:
         if user_text.startswith("/task-work "):
             try:
                 task_id = user_text[len("/task-work "):].strip()
+                resume_snapshot = task_store.resume(task_id)
+                recovery_gate = evaluate_task_repair_review_gate(
+                    resume_snapshot, read_repair_recovery(50)
+                )
+                if recovery_gate.get("status") in {"review_required", "link_required"}:
+                    print("JARVIS: 恢复核对门禁尚未通过，已阻止本步骤执行，避免重复产生副作用。")
+                    for gate_line in format_task_repair_review_gate(recovery_gate):
+                        print(f"JARVIS: {gate_line}")
+                    print("JARVIS: 先处理冲突/过期文件，或将全部当前有效的逐文件核对证据关联到任务，再重新运行 /task-work。")
+                    continue
+                if recovery_gate.get("status") == "ready":
+                    print("JARVIS: 当前步骤关联的恢复批次已完成逐文件核对并关联；继续执行是主人显式发起的操作。")
+                    print("JARVIS: 核对不代表写入成功或任务完成，最终仍需 /task-confirm。")
                 prepared = prepare_task_step(task_store, task_id)
                 task, step = prepared["task"], prepared["step"]
                 if prepared["status"] == "completed":

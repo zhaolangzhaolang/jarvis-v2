@@ -53,6 +53,81 @@ class TestTaskRepairRecovery(unittest.TestCase):
         self.assertIsNone(app.format_task_repair_recovery("task-a", snapshot))
 
 
+class TestTaskRepairReviewGate(unittest.TestCase):
+    def _task(self, linked_reviews=None):
+        return {
+            "id": "task-a",
+            "next_step": {
+                "index": 2,
+                "description": "修复步骤",
+                "repair_batch_reviews": linked_reviews or [],
+            },
+        }
+
+    def _batch(self, status="all_files_accepted_current", task_id="task-a", step_index=2):
+        return {
+            "batch_id": "batch-a",
+            "task_context": {"task_id": task_id, "step_index": step_index},
+            "review_summary": {
+                "status": status, "accepted_current_count": 1, "file_count": 1,
+            },
+            "files": [{
+                "path": "src/a.py",
+                "owner_review": {
+                    "decision": "accept_current",
+                    "snapshot_sha256": "a" * 64,
+                    "snapshot_current": True,
+                },
+            }],
+        }
+
+    def _linked_record(self, batch):
+        import hashlib
+        import json
+        files = [{
+            "path": item["path"],
+            "decision": item["owner_review"]["decision"],
+            "snapshot_sha256": item["owner_review"]["snapshot_sha256"],
+            "snapshot_current": item["owner_review"]["snapshot_current"],
+        } for item in batch["files"]]
+        digest = hashlib.sha256(
+            json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return {
+            "batch_id": batch["batch_id"], "status": "all_files_accepted_current",
+            "file_count": len(files), "snapshot_sha256": digest,
+        }
+
+    def test_task_repair_gate_requires_review_then_link_then_fresh_evidence(self):
+        batch = self._batch("review_required")
+        gate = app.evaluate_task_repair_review_gate(self._task(), {"interrupted_batches": [batch]})
+        self.assertEqual(gate["status"], "review_required")
+
+        batch = self._batch()
+        gate = app.evaluate_task_repair_review_gate(self._task(), {"interrupted_batches": [batch]})
+        self.assertEqual(gate["status"], "link_required")
+
+        linked = self._linked_record(batch)
+        gate = app.evaluate_task_repair_review_gate(
+            self._task([linked]), {"interrupted_batches": [batch]}
+        )
+        self.assertEqual(gate["status"], "ready")
+
+        stale_link = dict(linked, snapshot_sha256="f" * 64)
+        gate = app.evaluate_task_repair_review_gate(
+            self._task([stale_link]), {"interrupted_batches": [batch]}
+        )
+        self.assertEqual(gate["status"], "link_required")
+
+    def test_task_repair_gate_only_blocks_the_matching_task_step(self):
+        batch = self._batch("review_required", task_id="task-b", step_index=2)
+        other_step = self._batch("review_required", task_id="task-a", step_index=1)
+        gate = app.evaluate_task_repair_review_gate(
+            self._task(), {"interrupted_batches": [batch, other_step]}
+        )
+        self.assertEqual(gate["status"], "no_gate")
+
+
 class TestStartupGuidance(unittest.TestCase):
     def test_unconfigured_startup_explains_demo_mode_and_model_setup(self):
         output = io.StringIO()
