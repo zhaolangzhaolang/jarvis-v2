@@ -781,5 +781,17 @@ class RepairLogTests(unittest.TestCase):
                 record_repair_tool_event("run_tests", {}, json.dumps(report))
 
 
+    def test_atomic_active_state_write_preserves_previous_file_on_replace_failure(self) -> None:
+        from jarvis_v2.repair_log import _write_json_atomic
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "active-repair.json"
+            path.write_text('{"session":"old"}', encoding="utf-8")
+            with patch("jarvis_v2.repair_log.os.replace", side_effect=OSError("simulated replace failure")):
+                with self.assertRaisesRegex(OSError, "simulated replace failure"):
+                    _write_json_atomic(path, {"session": "new"})
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"session": "old"})
+            self.assertEqual(list(Path(temp).glob(".active-repair.json.*.tmp")), [])
+
+
 if __name__ == "__main__":
     unittest.main()
