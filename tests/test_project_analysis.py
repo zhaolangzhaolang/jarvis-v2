@@ -855,7 +855,7 @@ class ProjectAnalysisTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "loader.py").write_text(
-                "from importlib import import_module as load\\n"
+                "from importlib import import_module as load\n"
                 "def deleted(name):\\n"
                 "    del load\\n"
                 "    return load(name)\\n"
