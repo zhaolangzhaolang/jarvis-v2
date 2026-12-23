@@ -303,6 +303,18 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
         def is_unshadowed_builtin(name: str, scope_id: int) -> bool:
             current: int | None = scope_id
             while current is not None:
+                if name in global_names_by_scope.get(current, set()) and current != id(tree):
+                    current = id(tree)
+                    continue
+                if name in nonlocal_names_by_scope.get(current, set()):
+                    parent_id = scope_parent_by_id.get(current)
+                    while parent_id is not None and not isinstance(
+                        scopes_by_id.get(parent_id),
+                        (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda),
+                    ):
+                        parent_id = scope_parent_by_id.get(parent_id)
+                    current = parent_id
+                    continue
                 if name in shadowed_by_scope.get(current, set()) or name in imports_by_scope.get(current, set()):
                     return False
                 current = scope_parent_by_id.get(current)
