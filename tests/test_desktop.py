@@ -865,6 +865,42 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("OWNER DECISION REQUIRED", rendered)
 
 
+
+class TestDesktopGlobalActivityFeed(unittest.TestCase):
+    def test_feed_combines_tasks_and_sorts_events_newest_first(self):
+        tasks = [
+            {"id": "task-a", "goal": "第一项工作", "status": "in_progress",
+             "steps": [{"index": 1, "description": "检查", "status": "in_progress",
+                        "status_history": [{"type": "status", "from": "pending",
+                                            "to": "in_progress", "at": "2026-12-23T08:00:00Z"}]}]},
+            {"id": "task-b", "goal": "第二项工作", "status": "completed",
+             "steps": [{"index": 1, "description": "完成", "status": "completed",
+                        "status_history": [{"type": "status", "from": "in_progress",
+                                            "to": "completed", "at": "2026-12-23T09:00:00Z"}]}]},
+        ]
+        feed = desktop.task_activity_feed(tasks)
+        self.assertEqual(len(feed), 2)
+        self.assertEqual(feed[0]["task_id"], "task-b")
+        self.assertEqual(feed[0]["task_goal"], "第二项工作")
+        self.assertEqual(feed[1]["task_id"], "task-a")
+        self.assertTrue(all("_sequence" not in item for item in feed))
+
+    def test_feed_limit_and_input_validation(self):
+        task = {"id": "feed", "goal": "活动", "steps": [
+            {"index": 1, "description": "步骤", "status": "pending",
+             "status_history": [
+                 {"type": "status", "from": None, "to": "pending", "at": "2026-12-23T08:00:00Z"},
+                 {"type": "status", "from": "pending", "to": "in_progress", "at": "2026-12-23T08:01:00Z"},
+             ]}
+        ]}
+        self.assertEqual(len(desktop.task_activity_feed([task], limit=1)), 1)
+        with self.assertRaises(ValueError):
+            desktop.task_activity_feed({}, limit=1)
+        with self.assertRaises(ValueError):
+            desktop.task_activity_feed([task], limit=True)
+
+
+
 class TestDesktopStructuredTimelineEvents(unittest.TestCase):
     def test_events_expose_types_steps_timestamps_and_evidence_refs(self):
         snapshot = (

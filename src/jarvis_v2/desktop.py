@@ -418,6 +418,36 @@ def task_execution_timeline_events(snapshot: str) -> list[dict[str, Any]]:
     return events
 
 
+
+def task_activity_feed(tasks: list[dict], limit: int = 100) -> list[dict[str, Any]]:
+    """Combine recent persisted timeline events across tasks into one read-only feed."""
+    if not isinstance(tasks, list):
+        raise ValueError("任务集合必须是列表")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+        raise ValueError("活动数量必须在 1 到 500 之间")
+    feed: list[dict[str, Any]] = []
+    sequence = 0
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        snapshot = task_execution_timeline_snapshot(task)
+        for event in task_execution_timeline_events(snapshot):
+            item = dict(event)
+            item["task_id"] = str(task.get("id", "unknown"))
+            item["task_goal"] = str(task.get("goal", "未命名任务"))[:160]
+            item["_sequence"] = sequence
+            sequence += 1
+            feed.append(item)
+    feed.sort(
+        key=lambda item: (item.get("timestamp", ""), item["_sequence"]),
+        reverse=True,
+    )
+    result = feed[:limit]
+    for item in result:
+        item.pop("_sequence", None)
+    return result
+
+
 def filter_task_timeline_snapshot(
     snapshot: str, event_filter: str = "all", query: str = "",
 ) -> str:
