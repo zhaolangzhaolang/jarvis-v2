@@ -261,10 +261,11 @@ def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
     return _append(event_data)
 
 
-def read_repair_batch_recovery(limit: int = 20) -> list[dict[str, Any]]:
+def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = None) -> list[dict[str, Any]]:
     """Reconstruct incomplete batch writes from the append-only journal."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("批次恢复条数必须在 1 到 100 之间")
+    root = Path(workspace if workspace is not None else os.getenv('JARVIS_WORKSPACE', Path.cwd())).expanduser().resolve()
     grouped: dict[str, list[dict[str, Any]]] = {}
     for event in _events():
         if event.get("event") == "repair_batch_lifecycle":
@@ -297,6 +298,36 @@ def read_repair_batch_recovery(limit: int = 20) -> list[dict[str, Any]]:
                 "result_sha256": item.get("result_sha256"),
                 "error": item.get("error"), "timestamp": item.get("timestamp"),
             })
+        for state in file_states.values():
+            relative = Path(state["path"])
+            try:
+                if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+                    raise ValueError("invalid relative path")
+                candidate = root
+                for part in relative.parts:
+                    candidate = candidate / part
+                    if candidate.is_symlink():
+                        raise ValueError("symlink path")
+                resolved = candidate.resolve(strict=False)
+                resolved.relative_to(root)
+                if resolved.is_file():
+                    current_digest = hashlib.sha256(resolved.read_bytes()).hexdigest()
+                    state["current_sha256"] = current_digest
+                    if current_digest == state.get("proposed_sha256"):
+                        state["reconciliation"] = "matches_proposed"
+                    elif state.get("expected_sha256") != "NEW_FILE" and current_digest == state.get("expected_sha256"):
+                        state["reconciliation"] = "matches_expected"
+                    else:
+                        state["reconciliation"] = "conflict"
+                elif state.get("expected_sha256") == "NEW_FILE":
+                    state["current_sha256"] = None
+                    state["reconciliation"] = "matches_expected_absent"
+                else:
+                    state["current_sha256"] = None
+                    state["reconciliation"] = "missing"
+            except (OSError, ValueError):
+                state["current_sha256"] = None
+                state["reconciliation"] = "unreadable_or_unsafe_path"
         latest = events[-1]
         context = next(
             (item.get("task_context") for item in reversed(events) if item.get("task_context")),
@@ -312,7 +343,7 @@ def read_repair_batch_recovery(limit: int = 20) -> list[dict[str, Any]]:
             "files": list(file_states.values()), "status": "interrupted_or_incomplete",
             "automatic_retry": False,
             "recommended_action": (
-                "先按每个文件的 proposed_sha256 检查当前工作区；"
+                "核对 current_sha256 与 expected_sha256/proposed_sha256：matches_proposed 表示提案内容已在工作区；matches_expected 表示仍为原内容；conflict、missing 或 unreadable_or_unsafe_path 需人工调查。此核对只读；"
                 "write_started_unconfirmed 表示写入结果不确定。不得自动重试、回滚或标记任务完成。"
             ),
         })

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import tempfile
 import unittest
@@ -12,6 +13,31 @@ from jarvis_v2.repair_log import build_repair_event, record_repair_tool_event, r
 
 
 class RepairLogTests(unittest.TestCase):
+    def test_batch_recovery_reconciles_current_hash_without_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            old_bytes = b"VALUE = 1\\n"
+            proposed = b"VALUE = 2\\n"
+            expected = hashlib.sha256(old_bytes).hexdigest()
+            proposed_hash = hashlib.sha256(proposed).hexdigest()
+            (root / "written.py").write_bytes(proposed)
+            (root / "unchanged.py").write_bytes(old_bytes)
+            (root / "conflict.py").write_bytes(b"VALUE = 3\\n")
+            with patch.dict(os.environ, {"JARVIS_HOME": str(root / "home")}):
+                for name in ("written.py", "unchanged.py", "conflict.py", "missing.py"):
+                    record_repair_batch_event("hash-check", "file_planned", path=name,
+                        operation="replace", expected_sha256=expected, proposed_sha256=proposed_hash)
+                record_repair_batch_event("hash-check", "batch_started", test_target="all")
+                result = read_repair_batch_recovery(workspace=root)[0]
+                states = {item["path"]: item["reconciliation"] for item in result["files"]}
+                self.assertEqual(states, {
+                    "written.py": "matches_proposed",
+                    "unchanged.py": "matches_expected",
+                    "conflict.py": "conflict",
+                    "missing.py": "missing",
+                })
+                self.assertEqual((root / "unchanged.py").read_bytes(), old_bytes)
+
     def test_inspection_event_records_digest_not_file_contents(self) -> None:
         secret_source = "SECRET_SOURCE_CONTENT"
         digest = "a" * 64
