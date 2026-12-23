@@ -147,10 +147,10 @@ class ToolRegistryTests(unittest.TestCase):
         with patch("jarvis_v2.tools.prepare_repair_change", return_value='{"status":"awaiting_owner_approval"}') as prepare:
             result = self.tools.call_from_model(
                 "prepare_repair_change",
-                {"path": "src/new_module.py", "content": "VALUE = 1\\n", "expected_sha256": "NEW_FILE", "test_target": "all"},
+                {"path": "src/new_module.py", "content": "VALUE = 1\n", "expected_sha256": "NEW_FILE", "test_target": "all"},
             )
         self.assertIn("awaiting_owner_approval", result)
-        prepare.assert_called_once_with("src/new_module.py", "VALUE = 1\\n", "NEW_FILE", "all")
+        prepare.assert_called_once_with("src/new_module.py", "VALUE = 1\n", "NEW_FILE", "all")
         spec = next(item["function"] for item in self.tools.model_tool_specs() if item["function"]["name"] == "prepare_repair_change")
         self.assertIn("NEW_FILE", spec["description"])
 
