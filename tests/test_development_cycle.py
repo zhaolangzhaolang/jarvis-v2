@@ -57,6 +57,16 @@ class DevelopmentCycleTests(unittest.TestCase):
         ], "verification": {"status": "passed", "exit_code": 0}}
         self.assertEqual(evaluate_development_cycle({"status": "in_progress"}, [batch])["status"], "partial_write")
 
+    def test_reported_attempt_requires_persisted_verification(self):
+        attempt = {"status": "reported"}
+        self.assertEqual(evaluate_development_cycle({"execution_attempts": [attempt]})["status"], "verifying")
+        attempt["verification"] = {"status": "evidence_verified", "ready_for_owner_review": True}
+        result = evaluate_development_cycle({"execution_attempts": [attempt]})
+        self.assertEqual(result["status"], "verifying")
+        self.assertIn("持久化", result["reason"])
+        attempt["verification"] = {"status": "needs_review", "ready_for_owner_review": False}
+        self.assertEqual(evaluate_development_cycle({"execution_attempts": [attempt]})["status"], "needs_recovery")
+
     def test_blocked_step_takes_precedence(self):
         self.assertEqual(evaluate_development_cycle({"status": "blocked", "block_reason": "等待输入"})["status"], "blocked")
 
