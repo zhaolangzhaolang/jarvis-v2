@@ -71,7 +71,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 class _ReadableHTMLParser(HTMLParser):
-    _IGNORED = {"script", "style", "noscript", "svg", "canvas", "iframe", "template"}
+    _IGNORED = {"script", "style", "noscript", "svg", "canvas", "iframe", "template", "nav", "footer", "aside"}
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
