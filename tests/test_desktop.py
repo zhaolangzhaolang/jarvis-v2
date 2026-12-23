@@ -707,3 +707,23 @@ class TestDesktopTaskPlanSummary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestDesktopTaskEvidenceReview(unittest.TestCase):
+    def test_evidence_review_shows_attempt_and_owner_confirmation(self):
+        task = {"id": "evidence-1", "goal": "检查证据", "status": "in_progress", "steps": [{
+            "index": 1, "description": "执行并复核", "status": "in_progress",
+            "required_evidence_types": ["test_report", "file_write"],
+            "completion_evidence": "主人已核对输出", "completion_confirmed_at": "2026-12-23T08:00:00Z",
+            "execution_attempts": [{"id": "attempt-1", "status": "failed", "summary": "测试未通过", "tool_events": []}],
+        }]}
+        rendered = desktop.task_evidence_review_snapshot(task)
+        self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
+        self.assertIn("LATEST ATTEMPT  attempt-1 / failed", rendered)
+        self.assertIn("主人已核对输出", rendered)
+        self.assertIn("EVIDENCE STATUS  needs_review", rendered)
+        self.assertIn("不会执行工具", rendered)
+
+    def test_evidence_review_handles_empty_task(self):
+        rendered = desktop.task_evidence_review_snapshot({"id": "empty", "steps": []})
+        self.assertIn("暂无任务步骤", rendered)
+        self.assertIn("OWNER DECISION REQUIRED", rendered)
