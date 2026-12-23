@@ -193,6 +193,27 @@ class ProjectAnalysisTests(unittest.TestCase):
             self.assertIn("反向依赖", report)
             self.assertIn("静态 import 语句", report)
 
+    def test_scope_analysis_covers_every_parsed_module(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "samplepkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("", encoding="utf-8")
+            (package / "base.py").write_text("def build():\\n    return 1\\n", encoding="utf-8")
+            (package / "a_consumer.py").write_text(
+                "from .base import build\\n"
+                "def shadowed(build):\\n    return build()\\n"
+                "def imported():\\n    return build()\\n",
+                encoding="utf-8",
+            )
+            (package / "z_other.py").write_text("VALUE = 1\\n", encoding="utf-8")
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(root)}):
+                report = analyze_project()
+
+            self.assertIn("a_consumer.py:5 调用候选 build", report)
+            self.assertNotIn("a_consumer.py:2 调用候选 build", report)
+
+
 
 if __name__ == "__main__":
     unittest.main()

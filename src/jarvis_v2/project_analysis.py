@@ -213,13 +213,18 @@ def analyze_project() -> str:
                         bindings[local_name] = (target_path, "__module__")
         import_bindings[relative] = bindings
 
+    # Scope analysis must cover every parsed module, not only the last tree.
+    analysis_tree = ast.Module(
+        body=[node for parsed_tree in parsed.values() for node in parsed_tree.body],
+        type_ignores=[],
+    )
     parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
+    for parent in ast.walk(analysis_tree):
         for child in ast.iter_child_nodes(parent):
             parents[child] = parent
 
     scope_bindings: dict[ast.AST, set[str]] = {}
-    for scope in ast.walk(tree):
+    for scope in ast.walk(analysis_tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             continue
         bound: set[str] = set()
