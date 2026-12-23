@@ -267,7 +267,20 @@ def analyze_project(target_paths: list[str] | None = None) -> str:
             if scope is tree:
                 scope_parent_by_id[scope_id] = None
                 continue
-            parent = lexical_scope(parent_by_id[id(scope)])
+            defining_parent = parent_by_id[id(scope)]
+            parent = (
+                defining_parent
+                if isinstance(
+                    defining_parent,
+                    (
+                        ast.FunctionDef,
+                        ast.AsyncFunctionDef,
+                        ast.ClassDef,
+                        ast.Lambda,
+                    ),
+                )
+                else lexical_scope(defining_parent)
+            )
             if isinstance(parent, ast.ClassDef) and isinstance(
                 scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
             ):
