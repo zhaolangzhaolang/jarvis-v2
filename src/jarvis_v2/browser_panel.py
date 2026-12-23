@@ -1,7 +1,6 @@
 """Small owner-facing desktop panel for the JARVIS browser session."""
 from __future__ import annotations
 
-import base64
 import json
 import queue
 import threading
