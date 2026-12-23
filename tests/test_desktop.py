@@ -709,18 +709,26 @@ if __name__ == "__main__":
     unittest.main()
 
 class TestDesktopTaskEvidenceReview(unittest.TestCase):
-    def test_evidence_review_shows_attempt_and_owner_confirmation(self):
+    def test_evidence_review_uses_persisted_required_evidence_and_owner_history(self):
         task = {"id": "evidence-1", "goal": "检查证据", "status": "in_progress", "steps": [{
             "index": 1, "description": "执行并复核", "status": "in_progress",
-            "required_evidence_types": ["test_report", "file_write"],
+            "required_evidence": ["test_report", "file_write"],
+            "last_result": "执行报告已保存",
             "completion_evidence": "主人已核对输出", "completion_confirmed_at": "2026-12-23T08:00:00Z",
-            "execution_attempts": [{"id": "attempt-1", "status": "failed", "summary": "测试未通过", "tool_events": []}],
+            "execution_attempts": [{"id": "attempt-1", "status": "failed", "summary": "测试未通过",
+                                    "started_at": "2026-12-23T07:50:00Z", "ended_at": "2026-12-23T07:51:00Z",
+                                    "tool_events": [{"tool_name": "run_tests", "status": "failed"}]}],
+            "owner_approved_repairs": [{"approval_id": "repair-1", "status": "applied",
+                                        "verification_status": "verified", "path": "src/example.py"}],
         }]}
         rendered = desktop.task_evidence_review_snapshot(task)
         self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
         self.assertIn("LATEST ATTEMPT  attempt-1 / failed", rendered)
+        self.assertIn("执行报告已保存", rendered)
         self.assertIn("主人已核对输出", rendered)
+        self.assertIn("OWNER-APPROVED REPAIR  repair-1", rendered)
         self.assertIn("EVIDENCE STATUS  needs_review", rendered)
+        self.assertIn("缺少必需证据：test_report", rendered)
         self.assertIn("不会执行工具", rendered)
 
     def test_evidence_review_handles_empty_task(self):
