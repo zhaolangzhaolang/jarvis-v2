@@ -14,6 +14,22 @@ class ToolRegistryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tools = ToolRegistry()
 
+    def test_browser_control_inspection_is_registered_and_read_only(self):
+        self.assertIn("browser_inspect_controls", self.tools.names())
+        with patch.object(
+            self.tools.browser, "inspect_controls",
+            return_value='{"status":"controls_inspected","controls":[]}',
+        ) as inspect:
+            result = self.tools.call_from_model("browser_inspect_controls", {})
+        self.assertIn("controls_inspected", result)
+        inspect.assert_called_once_with()
+        spec = next(
+            item["function"] for item in self.tools.model_tool_specs()
+            if item["function"]["name"] == "browser_inspect_controls"
+        )
+        self.assertFalse(spec["parameters"]["additionalProperties"])
+        self.assertEqual(spec["parameters"]["properties"], {})
+
     def test_model_can_search_persistent_conversation_memory(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             memory = Memory(str(Path(directory) / "memory.sqlite3"))

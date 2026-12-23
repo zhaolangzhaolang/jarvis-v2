@@ -14,6 +14,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
             {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
+            {"type": "function", "function": {"name": "browser_inspect_controls", "description": "检查网页可见控件"}},
             {"type": "function", "function": {"name": "browser_click_link", "description": "点击指定链接"}},
             {"type": "function", "function": {"name": "read_webpage", "description": "读取公开网页"}},
             {"type": "function", "function": {"name": "open_url", "description": "打开网页"}},
@@ -46,7 +47,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         names = set(CapabilityPlanner.selected_tool_names(result))
         self.assertIn("browser", result["matched_categories"])
         self.assertTrue({
-            "browser_navigate", "browser_inspect", "browser_click_link",
+            "browser_navigate", "browser_inspect", "browser_inspect_controls", "browser_click_link",
         }.issubset(names))
         self.assertNotIn("browser", result["capability_gaps"])
 

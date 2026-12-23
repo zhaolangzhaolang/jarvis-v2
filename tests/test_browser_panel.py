@@ -3,6 +3,7 @@ import unittest
 
 from jarvis_v2.browser_panel import (
     decode_browser_result,
+    format_browser_controls,
     format_browser_link_label,
     format_browser_page,
 )
@@ -55,6 +56,19 @@ class BrowserPanelFormattingTests(unittest.TestCase):
         self.assertIn("https://example.com", rendered)
         self.assertIn("Readable text", rendered)
         self.assertIn("[正文已截断]", rendered)
+
+    def test_formats_control_metadata_without_values(self):
+        rendered = format_browser_controls({
+            "controls": [{
+                "index": 1, "tag": "input", "type": "password",
+                "label": "Password", "placeholder": "Enter password",
+                "name": "password", "disabled": False, "required": True,
+            }],
+            "controls_truncated": False,
+        })
+        self.assertIn("Password", rendered)
+        self.assertIn("必填", rendered)
+        self.assertNotIn("secret", rendered)
 
     def test_formats_link_label_without_unbounded_fields(self):
         label = format_browser_link_label({
