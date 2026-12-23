@@ -942,7 +942,7 @@ def find_repair_experience(query: str, limit: int = 10) -> str:
     """Search complete repair history with bounded per-fingerprint aggregation."""
     if not isinstance(query, str) or not query.strip():
         raise ValueError("经验检索关键词不能为空")
-    terms = [term.casefold() for term in re.findall(r"[\\w.-]+", query) if term]
+    terms = [term.casefold() for term in re.findall(r"[\w.-]+", query) if term]
     states: dict[str, dict[str, Any]] = {}
     step_events = {"file_inspected", "file_written", "repair_execution_completed"}
     for event in _iter_events():
@@ -1159,6 +1159,7 @@ def record_experience_feedback(
             latest_test = event
     if len(fingerprints) != 1:
         raise ValueError("历史经验指纹不存在或不唯一；请先用 /experience 查询完整指纹前缀")
+    fingerprint = next(iter(fingerprints))
     if latest_test is None:
         raise ValueError("当前测试目标没有已记录的测试结果；先运行对应测试，再记录经验反馈")
     test_status = latest_test.get("status", "unknown")
