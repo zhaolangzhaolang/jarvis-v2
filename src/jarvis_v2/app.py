@@ -412,7 +412,7 @@ def build_task_step_prompt(
     )
     if any(keyword in development_text for keyword in development_keywords):
         prompt += (
-            "\\n\\n代码开发/修复步骤执行规范："
+            "\n\n代码开发/修复步骤执行规范："
             "先根据项目分析识别候选文件及依赖，再读取相关源码；对每个现有目标文件调用 inspect_file，"
             "以返回的实际 SHA-256 作为 expected_sha256。新增文件使用 NEW_FILE，并确认父目录存在。"
             "跨文件关联变更应整合为一次 prepare_repair_batch，附上精确测试目标；"
