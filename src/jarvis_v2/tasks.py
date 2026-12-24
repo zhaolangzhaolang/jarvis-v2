@@ -431,6 +431,19 @@ class TaskStore:
                 "depends_on": list(step.get("depends_on", [])),
                 "execution_attempts": attempts,
                 "browser_evidence": evidence,
+                "browser_verifications": [
+                    {
+                        "id": item.get("id"), "status": item.get("status"),
+                        "expected_text": item.get("expected_text", "")[:300],
+                        "evidence_id": item.get("evidence_id"),
+                        "evidence_truncated": bool(item.get("evidence_truncated")),
+                        "reason": item.get("reason", "")[:300],
+                        "recorded_at": item.get("recorded_at"),
+                        "read_only": True, "owner_confirmation_required": True,
+                    }
+                    for item in step.get("browser_verifications", [])[-5:]
+                    if isinstance(item, dict)
+                ],
             },
             "owner_approval_required": True,
             "execution_enabled": False,
@@ -635,6 +648,67 @@ class TaskStore:
             task["updated_at"] = recorded_at
             self._write(tasks)
             return task
+        raise ValueError("没有找到该任务")
+
+    def verify_browser_evidence(
+        self, task_id: str, step_index: int, expected_text: str,
+    ) -> dict:
+        """Compare an owner-specified text expectation with latest browser evidence."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(expected_text, str) or not expected_text.strip() or len(expected_text.strip()) > 300:
+            raise ValueError("预期文本必须为 1 到 300 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            records = step.get("browser_evidence", [])
+            latest = records[-1] if records and isinstance(records[-1], dict) else None
+            recorded_at = self._now()
+            expected = " ".join(expected_text.split())
+            if latest is None or not isinstance(latest.get("evidence"), str):
+                status, evidence_id, truncated = "inconclusive", None, False
+                reason = "没有可供核验的浏览器复查证据"
+            else:
+                observed = latest["evidence"]
+                truncated = bool(latest.get("truncated"))
+                evidence_id = latest.get("id")
+                matched = expected.casefold() in " ".join(observed.split()).casefold()
+                if matched:
+                    status = "matched"
+                    reason = "最新复查证据包含预期文本；这只证明文本匹配，不证明业务动作已完成"
+                elif truncated:
+                    status = "inconclusive"
+                    reason = "最新复查证据已截断，未找到预期文本不能据此判定失败"
+                else:
+                    status = "not_matched"
+                    reason = "最新复查证据未包含预期文本"
+            result = {
+                "id": uuid.uuid4().hex[:12], "status": status,
+                "method": "case_insensitive_whitespace_normalized_substring",
+                "expected_text": expected, "evidence_id": evidence_id,
+                "evidence_truncated": truncated, "reason": reason,
+                "recorded_at": recorded_at, "read_only": True,
+                "external_evidence_untrusted": True, "owner_confirmation_required": True,
+            }
+            verifications = step.setdefault("browser_verifications", [])
+            verifications.append(result)
+            step["browser_verifications"] = verifications[-10:]
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "browser_evidence_verification_recorded",
+                "verification_id": result["id"], "verification_status": status,
+                "at": recorded_at,
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return result
         raise ValueError("没有找到该任务")
 
     def start_step_attempt(
