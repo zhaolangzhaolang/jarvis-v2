@@ -1593,6 +1593,24 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
             "context": {"capability_verification_step_index": 6},
             "steps": [{"index": 6, "status": "in_progress"}],
         }
+        task_store.start_step_attempt.return_value = {"id": "attempt-123"}
+        task_store.finish_step_attempt.return_value = {
+            "id": "task-123",
+            "steps": [{
+                "index": 6, "status": "in_progress",
+                "execution_attempts": [{
+                    "id": "attempt-123", "status": "reported",
+                    "tool_events": [{
+                        "tool_name": "run_tests", "status": "success",
+                        "result_evidence": {
+                            "kind": "test_report", "result_status": "passed",
+                            "target": "tests/test_core.py", "exit_code": 0,
+                            "duration_seconds": 2.5,
+                        },
+                    }],
+                }],
+            }],
+        }
         registry = Mock()
         registry.get.side_effect = [
             {
@@ -1642,14 +1660,24 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
             brain.is_configured = False
             app.main()
 
+        task_store.start_step_attempt.assert_called_once_with(
+            "task-123", 6, input_summary="能力 windows_core v1.0 验收",
+        )
+        task_store.finish_step_attempt.assert_called_once()
+        self.assertEqual(
+            registry.record_verification.call_args.kwargs["execution_attempt_id"],
+            "attempt-123",
+        )
         task_store.record_step_result.assert_called_once()
         args = task_store.record_step_result.call_args.args
         self.assertEqual(args[:2], ("task-123", 6))
         self.assertIn("tests/test_core.py: passed", args[2])
         self.assertIn("all tests passed", args[2])
+        self.assertIn("执行尝试：attempt-123", args[2])
+        self.assertIn("真实任务执行尝试", args[2])
         self.assertIn("不是步骤完成证明", args[2])
         self.assertIn("/task-confirm", args[2])
-        self.assertIn("未更改步骤状态", output.getvalue())
+        self.assertIn("步骤状态未更改", output.getvalue())
 
     def test_capability_verification_without_linked_task_does_not_write_task_report(self):
         import json

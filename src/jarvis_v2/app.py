@@ -1386,47 +1386,132 @@ def main() -> None:
                 print(f"JARVIS: 开始验证 {item['capability_id']} v{item['version']}；每个测试目标硬限制 300 秒。")
                 if linked_task_id:
                     print(f"JARVIS: 验收结果将关联开发任务 {linked_task_id} 的第 {verification_step_index} 步。")
-                verification_records = []
+                attempt_id = None
+                if linked_task_id:
+                    verification_step = next(
+                        step for step in linked_task["steps"]
+                        if step.get("index") == verification_step_index
+                    )
+                    if verification_step.get("status") != "in_progress":
+                        raise ValueError(
+                            "能力验收步骤必须先由主人启动为 in_progress；拒绝在未启动的步骤上记录测试"
+                        )
+                    started_attempt = task_store.start_step_attempt(
+                        linked_task_id, verification_step_index,
+                        input_summary=f"能力 {capability_id} v{item['version']} 验收",
+                    )
+                    attempt_id = started_attempt["id"]
+                parsed_reports = []
+                tool_events = []
+                attempt_outcome = "reported"
                 for target in item.get("acceptance_checks", []):
-                    raw_report = tools.call("run_tests", target)
+                    try:
+                        raw_report = tools.call("run_tests", target)
+                    except Exception as tool_error:
+                        attempt_outcome = "failed"
+                        tool_events.append({
+                            "tool_name": "run_tests",
+                            "status": "failed",
+                            "result_length": 0,
+                            "error_type": type(tool_error).__name__,
+                        })
+                        parsed_reports.append({
+                            "target": target, "status": "failed",
+                            "exit_code": None, "duration_seconds": 0,
+                            "summary": f"测试工具调用失败：{type(tool_error).__name__}",
+                        })
+                        break
+                    tool_events.append({
+                        "tool_name": "run_tests",
+                        "status": "success",
+                        "result_length": len(str(raw_report)),
+                        "result_evidence": summarize_tool_result("run_tests", raw_report),
+                    })
                     report = None
                     decoder = json.JSONDecoder()
-                    for index, char in enumerate(raw_report):
+                    raw_text = str(raw_report)
+                    for index, char in enumerate(raw_text):
                         if char != "{":
                             continue
                         try:
-                            candidate, _end = decoder.raw_decode(raw_report[index:])
+                            candidate, _end = decoder.raw_decode(raw_text[index:])
                         except json.JSONDecodeError:
                             continue
                         if isinstance(candidate, dict) and candidate.get("status") in {"passed", "failed", "timeout", "verification_error", "invalid_report"}:
                             report = candidate
                             break
                     if report is None:
-                        report = {"status": "failed", "exit_code": None, "duration_seconds": 0, "summary": "测试工具未返回可解析的结构化报告"}
+                        report = {
+                            "status": "failed", "exit_code": None,
+                            "duration_seconds": 0,
+                            "summary": "测试工具未返回可解析的结构化报告",
+                        }
+                    parsed_reports.append({
+                        "target": target,
+                        "status": report["status"] if report["status"] in {"passed", "failed", "timeout"} else "failed",
+                        "exit_code": report.get("exit_code"),
+                        "duration_seconds": report.get("duration_seconds", 301),
+                        "summary": report.get("summary", report.get("error", "")),
+                    })
+                    if parsed_reports[-1]["status"] != "passed":
+                        print(f"JARVIS: {target} -> {parsed_reports[-1]['status']}；停止后续测试。")
+                        break
+                verified_targets = set()
+                if linked_task_id:
+                    finished_task = task_store.finish_step_attempt(
+                        linked_task_id, verification_step_index, attempt_id,
+                        attempt_outcome,
+                        "能力验收测试执行结束；详细结构化结果见能力验收记录。",
+                        tool_events=tool_events,
+                    )
+                    finished_step = next(
+                        step for step in finished_task["steps"]
+                        if step.get("index") == verification_step_index
+                    )
+                    evidence_check = verify_execution_evidence({
+                        **finished_step,
+                        "required_evidence": ["test_report"],
+                        "execution_attempts": [
+                            attempt for attempt in finished_step.get("execution_attempts", [])
+                            if attempt.get("id") == attempt_id
+                        ],
+                    })
+                    verified_targets = {
+                        check["target"] for check in evidence_check["verified_checks"]
+                        if check.get("type") == "test_report"
+                    }
+                    if not evidence_check["ready_for_owner_review"]:
+                        print("JARVIS: 执行尝试未形成完整、可核验的测试报告证据；通过状态将被降级。")
+                verification_records = []
+                for result in parsed_reports:
+                    effective_status = result["status"]
+                    if effective_status == "passed" and linked_task_id and result["target"] not in verified_targets:
+                        effective_status = "failed"
                     recorded = capability_registry.record_verification(
-                        capability_id, item["version"], target=target,
-                        status=report["status"] if report["status"] in {"passed", "failed", "timeout"} else "failed",
-                        exit_code=report.get("exit_code"),
-                        duration_seconds=report.get("duration_seconds", 301),
-                        summary=report.get("summary", report.get("error", "")),
+                        capability_id, item["version"], target=result["target"],
+                        status=effective_status,
+                        exit_code=result.get("exit_code"),
+                        duration_seconds=result.get("duration_seconds", 301),
+                        summary=result.get("summary", ""),
                         task_id=linked_task_id,
                         step_index=verification_step_index if linked_task_id else None,
+                        execution_attempt_id=attempt_id if linked_task_id else None,
                     )
                     verification_records.append({
-                        "target": target,
+                        "target": result["target"],
                         "status": recorded["verification_status"],
                         "duration_seconds": recorded["verification"]["duration_seconds"],
                         "exit_code": recorded["verification"].get("exit_code"),
                         "summary": str(recorded["verification"].get("summary", ""))[:500],
                     })
-                    print(f"JARVIS: {target} -> {recorded['verification_status']}（耗时 {recorded['verification']['duration_seconds']} 秒）")
+                    print(f"JARVIS: {result['target']} -> {recorded['verification_status']}（耗时 {recorded['verification']['duration_seconds']} 秒；尝试 {attempt_id or '未关联'}）")
                     if recorded["verification_status"] != "passed":
-                        print("JARVIS: 验证未全部通过，停止后续测试；能力不会被自动启用。")
+                        print("JARVIS: 验证未全部通过，能力不会被自动启用。")
                         break
                 if linked_task_id and verification_records:
                     report_lines = [
                         f"能力验收：{item['capability_id']} v{item['version']}",
-                        f"验收时间：{verification_records[-1]['target']} 完成后记录",
+                        f"执行尝试：{attempt_id}",
                     ]
                     for result in verification_records:
                         report_lines.append(
@@ -1436,18 +1521,13 @@ def main() -> None:
                         if result["summary"]:
                             report_lines.append(f"  摘要：{result['summary']}")
                     report_lines.append(
-                        "能力验收结果已写入能力登记；此记录不是步骤完成证明，"
-                        "仍需主人审阅并使用 /task-confirm 确认。"
+                        "验收结果关联真实任务执行尝试及 run_tests 工具事件；"
+                        "此记录不是步骤完成证明，仍需主人审阅并使用 /task-confirm 确认。"
                     )
-                    try:
-                        task_store.record_step_result(
-                            linked_task_id, verification_step_index, "\n".join(report_lines),
-                        )
-                        print(f"JARVIS: 验收摘要已保存到开发任务 {linked_task_id} 第 {verification_step_index} 步；未更改步骤状态。")
-                    except (ValueError, OSError, RuntimeError) as task_error:
-                        print(
-                            f"JARVIS: 能力验收已写入能力登记，但任务步骤摘要保存失败：{task_error}"
-                        )
+                    task_store.record_step_result(
+                        linked_task_id, verification_step_index, "\n".join(report_lines),
+                    )
+                    print(f"JARVIS: 验收摘要已保存到开发任务 {linked_task_id} 第 {verification_step_index} 步；步骤状态未更改。")
                 latest = capability_registry.get(capability_id)
                 print(f"JARVIS: 当前状态 {latest['status']}；验证状态 {latest['verification_status']}。通过测试仍需主人使用 /capability-approve 明确批准。")
             except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:

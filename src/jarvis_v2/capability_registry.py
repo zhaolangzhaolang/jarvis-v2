@@ -181,6 +181,7 @@ class CapabilityRegistry:
         self, capability_id: str, version: str, *, target: str, status: str,
         exit_code: int | None, duration_seconds: float, summary: str = "",
         task_id: str | None = None, step_index: int | None = None,
+        execution_attempt_id: str | None = None,
     ) -> dict:
         if (task_id is None) != (step_index is None):
             raise ValueError("开发任务关联必须同时提供 task_id 和 step_index")
@@ -188,6 +189,14 @@ class CapabilityRegistry:
             not isinstance(task_id, str) or not task_id.strip() or len(task_id.strip()) > 80
         ):
             raise ValueError("验收关联的开发任务 ID 无效")
+        if task_id is not None and (
+            not isinstance(execution_attempt_id, str)
+            or not execution_attempt_id.strip()
+            or len(execution_attempt_id.strip()) > 80
+        ):
+            raise ValueError("关联开发任务的验收必须提供真实执行尝试 ID")
+        if task_id is None and execution_attempt_id is not None:
+            raise ValueError("未关联开发任务时不能单独提供执行尝试 ID")
         if step_index is not None and (
             isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1
         ):
@@ -220,6 +229,7 @@ class CapabilityRegistry:
         if task_id is not None and step_index is not None:
             report["task_id"] = task_id.strip()
             report["step_index"] = step_index
+            report["execution_attempt_id"] = execution_attempt_id.strip()
         if status in {"failed", "timeout"}:
             report["follow_up"] = {
                 "status": "investigation_required",

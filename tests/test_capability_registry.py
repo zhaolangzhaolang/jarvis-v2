@@ -26,7 +26,7 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
             "windows_core", "1.0", target="tests/test_core.py",
             status="timeout", exit_code=None, duration_seconds=301,
             summary="test stalled near integration setup",
-            task_id="task-123", step_index=4,
+            task_id="task-123", step_index=4, execution_attempt_id="attempt-123",
         )
         follow_up = result["verification"]["follow_up"]
         self.assertEqual(follow_up["status"], "investigation_required")
@@ -77,13 +77,15 @@ class TestCapabilityRegistry(unittest.TestCase):
         verified = self.registry.record_verification(
             "windows_core", "1.0", target="tests/test_core.py",
             status="passed", exit_code=0, duration_seconds=2.5,
-            task_id="task-123", step_index=4,
+            task_id="task-123", step_index=4, execution_attempt_id="attempt-123",
         )
         self.assertEqual(verified["verification"]["task_id"], "task-123")
+        self.assertEqual(verified["verification"]["execution_attempt_id"], "attempt-123")
         self.assertEqual(verified["verification"]["step_index"], 4)
         restored = CapabilityRegistry(self.temp.name).get("windows_core")
         self.assertEqual(restored["verification"]["task_id"], "task-123")
         self.assertEqual(restored["verification"]["step_index"], 4)
+        self.assertEqual(restored["verification"]["execution_attempt_id"], "attempt-123")
         self.assertEqual(restored["status"], "planned")
 
     def test_verification_rejects_task_not_linked_to_capability(self):
@@ -93,7 +95,17 @@ class TestCapabilityRegistry(unittest.TestCase):
             self.registry.record_verification(
                 "windows_core", "1.0", target="tests/test_core.py",
                 status="passed", exit_code=0, duration_seconds=1,
-                task_id="task-stale", step_index=4,
+                task_id="task-stale", step_index=4, execution_attempt_id="attempt-stale",
+            )
+
+    def test_task_linked_verification_requires_execution_attempt_id(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-123")
+        with self.assertRaisesRegex(ValueError, "真实执行尝试 ID"):
+            self.registry.record_verification(
+                "windows_core", "1.0", target="tests/test_core.py",
+                status="passed", exit_code=0, duration_seconds=1,
+                task_id="task-123", step_index=4,
             )
 
     def test_verification_rejects_incomplete_or_invalid_task_association(self):
@@ -102,6 +114,7 @@ class TestCapabilityRegistry(unittest.TestCase):
             self.registry.record_verification(
                 "windows_core", "1.0", target="tests/test_core.py",
                 status="passed", exit_code=0, duration_seconds=1, task_id="task-123",
+                execution_attempt_id="attempt-123",
             )
         with self.assertRaises(ValueError):
             self.registry.record_verification(
