@@ -124,7 +124,6 @@ def _verified_file_batch_check(step: dict) -> dict | None:
     return {
         "type": "file_batch",
         "batch_id": batch_id[:80],
-        "approval_id": approval_id[:80],
         "file_count": len(planned_by_path),
         "verified_at": verification["verified_at"][:40],
         "message": (
