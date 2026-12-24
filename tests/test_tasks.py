@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tasks import TaskStore
+from jarvis_v2.desktop import approve_desktop_task_plan_proposal
 from jarvis_v2.app import format_task_queue, format_task_step_context, prepare_task_step, resolve_task_work_target, prepare_task_work_target
 from jarvis_v2.tools import ToolRegistry
 
@@ -425,6 +426,62 @@ class TaskStoreTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_owner_approved_brain_replan_persists_into_global_ready_queue(self):
+        task = self.store.create(
+            "完成分阶段项目检查",
+            ["读取项目现状", "核验关键配置", "整理核验结论"],
+            step_dependencies={2: [1], 3: [2]},
+        )
+        self.store.approve_plan(task["id"], "已审阅初始目标、步骤依赖和执行边界。")
+
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.confirm_step(task["id"], 1, "已读取项目现状并保存检查结果。")
+        self.assertEqual(
+            [item["step_index"] for item in self.store.global_ready_steps()
+             if item["task_id"] == task["id"]],
+            [2],
+        )
+
+        self.store.update_step(task["id"], 2, "in_progress")
+        self.store.confirm_step(task["id"], 2, "已完成关键配置核验。")
+        proposal = self.store.save_plan_proposal(task["id"], {
+            "decision": "revise_plan",
+            "rationale": "现有核验结果表明还需要检查配置间的一致性。",
+            "proposed_steps": [{
+                "description": "检查配置间的一致性",
+                "depends_on": [2],
+                "required_evidence": ["file_inspection"],
+            }],
+        })
+        before_approval = [
+            item for item in self.store.global_ready_steps()
+            if item["task_id"] == task["id"]
+        ]
+        self.assertEqual([item["step_index"] for item in before_approval], [3])
+
+        approved = approve_desktop_task_plan_proposal(
+            self.store, task["id"], proposal["proposal_id"],
+            "已审阅新增检查步骤、前置依赖和所需证据类型。",
+        )
+        self.assertEqual(
+            [step["index"] for step in approved["steps"]],
+            [1, 2, 3, 4],
+        )
+        self.assertEqual(approved["steps"][3]["depends_on"], [2])
+        self.assertEqual(approved["steps"][3]["status"], "pending")
+
+        reopened = TaskStore(Path(self.temp.name))
+        queued = [
+            item for item in reopened.global_ready_steps()
+            if item["task_id"] == task["id"]
+        ]
+        self.assertEqual([(item["step_index"], item["depends_on"]) for item in queued],
+                         [(3, [2]), (4, [2])])
+        self.assertEqual(
+            reopened.get(task["id"])["plan_proposals"][0]["status"],
+            "approved_applied",
+        )
 
     def test_global_ready_queue_prioritizes_priority_then_least_recently_started(self):
         older = self.store.create("较早调度任务", ["继续工作"], priority="normal")
