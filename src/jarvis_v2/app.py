@@ -769,6 +769,37 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                 "不能证明文件现在仍相同，也不代表语义或事实准确性）。继续使用前请检查当前文件。\n"
                 + json.dumps(bounded_deliveries, ensure_ascii=False)
             )
+    structure_expectation = step.get("document_structure_expectation")
+    if isinstance(structure_expectation, dict) and structure_expectation.get("owner_confirmed") is True:
+        prompt += (
+            "\\n\\n主人确认的文档结构验收标准（不可修改）："
+            + json.dumps({
+                "path": structure_expectation.get("path", ""),
+                "required_sections": structure_expectation.get("required_sections", [])[:20],
+            }, ensure_ascii=False)
+            + "。交付后可调用 verify_document_structure 进行只读核验。"
+        )
+    elif "document_structure" in step.get("required_evidence", []):
+        prompt += (
+            "\\n\\n本步骤要求 document_structure 证据，但主人尚未在任务中心设置必需章节/字段标准。"
+            "先请主人设置验收标准，不得由模型自行编造或确认标准。"
+        )
+    structure_verifications = step.get("document_structure_verifications", [])
+    if isinstance(structure_verifications, list) and structure_verifications:
+        prompt += (
+            "\\n\\n历史文档结构核验（只供追溯；继续前仍须检查最新文件和标准）："
+            + json.dumps([
+                {
+                    "status": item.get("status"),
+                    "path": item.get("path"),
+                    "expectation_id": item.get("expectation_id"),
+                    "delivery_id": item.get("delivery_id"),
+                    "current_sha256": item.get("current_sha256"),
+                    "missing_sections": item.get("missing_sections", [])[:20],
+                }
+                for item in structure_verifications[-3:] if isinstance(item, dict)
+            ], ensure_ascii=False)
+        )
     current_file_batches = _bounded_file_batch_records(
         step.get("owner_approved_repair_batches", [])
     )
