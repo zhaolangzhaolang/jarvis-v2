@@ -371,7 +371,7 @@ class TaskStore:
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
-        allowed = {"test_report", "file_write", "webpage_read", "file_batch", "file_content"}
+        allowed = {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
         if (
             not isinstance(required_evidence, list)
             or not required_evidence
@@ -381,7 +381,7 @@ class TaskStore:
             )
             or len(set(required_evidence)) != len(required_evidence)
         ):
-            raise ValueError("证据要求只能是去重后的 test_report、file_write、webpage_read、file_batch 非空列表")
+            raise ValueError("证据要求只能是去重后的 test_report、file_write、webpage_read、file_batch、file_content、document_delivery 非空列表")
         tasks = self._read()
         task = next((item for item in tasks if item["id"] == task_id), None)
         if task is None:
@@ -1034,6 +1034,8 @@ class TaskStore:
             or result.get("approval_consumed") is not True
             or result.get("write_performed") is not True
             or result.get("tests_scheduled") is not False
+            or result.get("verification_status") != "matched"
+            or result.get("verified_sha256") != digest
             or not isinstance(approval_id, str) or not approval_id.strip()
             or not isinstance(path, str) or not path.strip() or len(path) > 300
             or isinstance(digest, str) is False
@@ -1094,9 +1096,6 @@ class TaskStore:
             }
             events.append(event)
             attempt["tool_events"] = events[-20:]
-            assessment = attempt.get("tool_call_assessment", {})
-            if not isinstance(assessment, dict):
-                assessment = {}
             prior_failed = any(item.get("status") == "failed" for item in attempt["tool_events"] if isinstance(item, dict))
             successful = sum(item.get("status") == "success" for item in attempt["tool_events"] if isinstance(item, dict))
             failed = sum(item.get("status") == "failed" for item in attempt["tool_events"] if isinstance(item, dict))
