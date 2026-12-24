@@ -308,12 +308,12 @@ def respond_desktop_task_plan_question(
     )
     if proposal is None:
         raise ValueError("没有找到该计划提案")
+    if isinstance(proposal.get("owner_response"), dict):
+        raise ValueError("该问题已经回答；请等待 Brain 根据答案重新判断")
     if proposal.get("decision") != "ask_owner" or proposal.get("status") != "advisory":
         raise ValueError("该提案当前不接受主人问题回答")
     if not isinstance(proposal.get("questions"), list) or len(proposal["questions"]) != 1:
         raise ValueError("该提案没有一个可回答的明确问题")
-    if isinstance(proposal.get("owner_response"), dict):
-        raise ValueError("该问题已经回答；请等待 Brain 根据答案重新判断")
     return task_store.respond_to_plan_proposal_question(task_id, proposal_id, response)
 
 
