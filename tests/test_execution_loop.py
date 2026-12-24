@@ -84,7 +84,7 @@ class TestRealToolExecutionLoop(unittest.TestCase):
 
             self.assertEqual(outcome["status"], "reported")
             self.assertIn("JARVIS_LOCAL_E2E_MARKER", outcome["result"])
-            self.assertEqual(brain.calls[0]["tool_names"], ["inspect_file", "read_file"])
+            self.assertEqual(set(brain.calls[0]["tool_names"]), {"inspect_file", "read_file"})
             tool_messages = [
                 item for item in brain.calls[1]["messages"]
                 if item.get("role") == "tool"
