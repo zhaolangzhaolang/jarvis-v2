@@ -2352,13 +2352,13 @@ class JarvisDesktop:
                 return
             item = visible[selection[0]]
             content = (
-                f"TASK  {item['task_goal']}\n"
-                f"TASK ID  {item['task_id']}\n"
-                f"EVENT TYPE  {item['event_type']}\n"
-                f"TIMESTAMP  {item['timestamp']}\n"
-                f"STEP  {item['step_index'] if item['step_index'] is not None else 'task-level'}\n"
-                f"EVIDENCE HINTS  {', '.join(item['evidence_refs']) or 'none'}\n\n"
-                f"{item['detail']}\n\n"
+                f"TASK  {item['task_goal']}\\n"
+                f"TASK ID  {item['task_id']}\\n"
+                f"EVENT TYPE  {item['event_type']}\\n"
+                f"TIMESTAMP  {item['timestamp']}\\n"
+                f"STEP  {item['step_index'] if item['step_index'] is not None else 'task-level'}\\n"
+                f"EVIDENCE HINTS  {', '.join(item['evidence_refs']) or 'none'}\\n\\n"
+                f"{item['detail']}\\n\\n"
                 "READ-ONLY FEED / event timestamps are shown only when persisted."
             )
             detail.configure(state="normal")
@@ -2586,7 +2586,7 @@ class JarvisDesktop:
                     render_task_workspace(current)
             set_workspace_text(timeline_detail, selected_event["detail"])
             if selected_event["event_type"] == "evidence":
-                evidence_content = "SELECTED TIMELINE EVENT\n" + selected_event["timestamp"] + "  |  " + selected_event["detail"] + "\n\n" + state.get("evidence_snapshot", "")
+                evidence_content = "SELECTED TIMELINE EVENT\\n" + selected_event["timestamp"] + "  |  " + selected_event["detail"] + "\\n\\n" + state.get("evidence_snapshot", "")
                 set_workspace_text(evidence_detail, evidence_content)
                 workspace.select(evidence_tab)
 
