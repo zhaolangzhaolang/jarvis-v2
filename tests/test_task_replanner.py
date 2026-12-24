@@ -1,0 +1,162 @@
+import json
+import tempfile
+import unittest
+
+from jarvis_v2.task_replanner import BrainTaskReplanner
+from jarvis_v2.tasks import TaskStore
+
+
+class FakeBrain:
+    is_configured = True
+
+    def __init__(self, response):
+        self.response = response
+        self.messages = None
+
+    def reply(self, messages):
+        self.messages = messages
+        return self.response
+
+
+class BrainTaskReplannerTests(unittest.TestCase):
+    def test_brain_proposal_is_persisted_but_does_not_change_active_plan(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("整理项目资料", ["检查现有资料", "汇总结论"], step_dependencies={2: [1]})
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            before = store.get(task["id"])["steps"]
+            brain = FakeBrain(json.dumps({
+                "decision": "revise_plan",
+                "rationale": "本次检查发现还缺少一项独立来源核验，需要追加步骤。",
+                "proposed_steps": [{
+                    "description": "核对第二个独立来源",
+                    "depends_on": [1],
+                    "required_evidence": ["webpage_read"],
+                }],
+                "questions": ["是否需要把第三方来源也纳入比较？"],
+            }, ensure_ascii=False))
+            replanner = BrainTaskReplanner(brain, store)
+            proposal = replanner.propose(
+                store.get(task["id"]), before[0],
+                {"status": "reported", "summary": "发现来源不足", "tool_events": []},
+                {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []},
+                {"decision": "owner_review", "recommended_action": "复核", "reason": "证据已核验"},
+            )
+            self.assertEqual(proposal["status"], "pending_review")
+            self.assertEqual(proposal["proposed_steps"][0]["index"], 3)
+            self.assertEqual(store.get(task["id"])["steps"], before)
+            self.assertIn("仅作为数据", brain.messages[1]["content"])
+
+    def test_owner_approval_appends_steps_without_modifying_existing_records(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("完成研究", ["只读调查", "整理结果"], step_dependencies={2: [1]})
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(task["id"], 1, attempt["id"], "reported", "调查完成")
+            store.confirm_step(task["id"], 1, "已核对调查结果")
+            before = store.get(task["id"])["steps"]
+            proposal = store.save_plan_proposal(task["id"], {
+                "decision": "revise_plan",
+                "rationale": "需要补充一项对比分析，才能让最终结论有足够依据。",
+                "proposed_steps": [{
+                    "description": "比较两项调查结果",
+                    "depends_on": [1, 2],
+                    "required_evidence": [],
+                }],
+                "questions": [],
+            })
+            with self.assertRaisesRegex(ValueError, "10 到 1000"):
+                store.approve_plan_proposal(task["id"], proposal["proposal_id"], "批准")
+            updated = store.approve_plan_proposal(
+                task["id"], proposal["proposal_id"], "已审阅新增步骤及其依赖，批准追加到原计划。"
+            )
+            self.assertEqual(updated["steps"][:2], before)
+            self.assertEqual(updated["steps"][2]["index"], 3)
+            self.assertEqual(updated["steps"][2]["depends_on"], [1, 2])
+            self.assertEqual(updated["steps"][2]["status"], "pending")
+            self.assertEqual(
+                updated["plan_proposals"][-1]["status"], "approved_applied"
+            )
+            with self.assertRaisesRegex(ValueError, "已处理"):
+                store.approve_plan_proposal(
+                    task["id"], proposal["proposal_id"], "再次批准这个提案是不允许的。"
+                )
+
+    def test_proposal_rejects_forward_or_invalid_dependencies_before_persistence(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            with self.assertRaisesRegex(ValueError, "依赖必须引用"):
+                store.save_plan_proposal(task["id"], {
+                    "decision": "revise_plan",
+                    "rationale": "需要追加一个步骤，但其依赖引用了尚不存在的步骤。",
+                    "proposed_steps": [{
+                        "description": "新增步骤",
+                        "depends_on": [2],
+                        "required_evidence": [],
+                    }],
+                })
+            self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
+
+    def test_non_structural_decisions_are_saved_as_advisories(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            advisory = store.save_plan_proposal(task["id"], {
+                "decision": "gather_evidence",
+                "rationale": "当前证据不足，应该先补充一项只读核验。",
+                "proposed_steps": [],
+                "questions": ["请主人确认是否继续调查。"],
+            })
+            self.assertEqual(advisory["status"], "advisory")
+            with self.assertRaisesRegex(ValueError, "仅供参考"):
+                store.approve_plan_proposal(
+                    task["id"], advisory["proposal_id"], "这条建议不应作为结构调整批准。"
+                )
+
+    def test_structural_revision_is_rejected_before_evidence_is_ready(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            brain = FakeBrain(json.dumps({
+                "decision": "revise_plan",
+                "rationale": "模型试图在当前证据不足时直接改动任务计划。",
+                "proposed_steps": [{
+                    "description": "未经证据门槛的新增步骤",
+                    "depends_on": [1],
+                    "required_evidence": [],
+                }],
+                "questions": [],
+            }, ensure_ascii=False))
+            replanner = BrainTaskReplanner(brain, store)
+            with self.assertRaisesRegex(ValueError, "尚未达到主人审阅门槛"):
+                replanner.propose(
+                    store.get(task["id"]), store.get(task["id"])["steps"][0],
+                    {"status": "reported", "summary": "工具失败", "tool_events": [
+                        {"tool_name": "inspect_file", "status": "failed"}
+                    ]},
+                    {"status": "needs_review", "ready_for_owner_review": False, "issues": ["证据不足"]},
+                    {"decision": "investigate_tool_failure", "recommended_action": "调查失败", "reason": "工具失败"},
+                )
+            self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
+
+    def test_non_revise_decision_cannot_smuggle_steps(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            with self.assertRaisesRegex(ValueError, "只有 revise_plan"):
+                store.save_plan_proposal(task["id"], {
+                    "decision": "complete",
+                    "rationale": "模型认为当前目标可能已经达到，但仍需主人确认。",
+                    "proposed_steps": [{"description": "不应被接受", "depends_on": [], "required_evidence": []}],
+                })
+
+
+if __name__ == "__main__":
+    unittest.main()
