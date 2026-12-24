@@ -219,9 +219,31 @@ def _verified_file_content_check(step: dict, events: list) -> dict | None:
     }
 
 
-def _verified_document_delivery_check(attempt: dict) -> dict | None:
-    """Accept the latest owner-approved document write only with a matching post-write hash."""
-    events = attempt.get("tool_events", [])
+def _verified_document_delivery_check(step: dict, _attempt: dict) -> dict | None:
+    """Accept the latest owner-approved document delivery from its exact originating attempt."""
+    deliveries = step.get("document_deliveries", [])
+    delivery = deliveries[-1] if isinstance(deliveries, list) and deliveries else None
+    if (
+        not isinstance(delivery, dict)
+        or delivery.get("owner_approved") is not True
+        or delivery.get("write_performed") is not True
+        or delivery.get("post_write_verified") is not True
+        or not isinstance(delivery.get("attempt_id"), str)
+    ):
+        return None
+    attempts = step.get("execution_attempts", [])
+    origin_attempt = next(
+        (
+            item for item in attempts
+            if isinstance(item, dict)
+            and item.get("id") == delivery.get("attempt_id")
+            and item.get("status") == "reported"
+        ),
+        None,
+    ) if isinstance(attempts, list) else None
+    if origin_attempt is None:
+        return None
+    events = origin_attempt.get("tool_events", [])
     if not isinstance(events, list):
         return None
     candidates = [
@@ -239,23 +261,19 @@ def _verified_document_delivery_check(attempt: dict) -> dict | None:
         or evidence.get("result_status") != "delivered"
         or evidence.get("write_performed") is not True
         or evidence.get("post_write_verified") is not True
-        or evidence.get("operation") not in {"create", "replace"}
-        or not isinstance(evidence.get("approval_id"), str)
-        or not evidence.get("approval_id")
-        or not isinstance(evidence.get("path"), str)
-        or not evidence.get("path")
-        or not isinstance(evidence.get("artifact_format"), str)
-        or evidence.get("artifact_format") not in {"md", "markdown", "txt", "csv", "json"}
+        or evidence.get("operation") != delivery.get("operation")
+        or evidence.get("approval_id") != delivery.get("approval_id")
+        or evidence.get("path") != delivery.get("path")
+        or evidence.get("sha256") != delivery.get("sha256")
         or not isinstance(evidence.get("sha256"), str)
         or not _HASH.fullmatch(evidence["sha256"].lower())
     ):
         return None
     return {
         "type": "document_delivery",
-        "path": evidence["path"][:300],
-        "sha256": evidence["sha256"].lower(),
-        "artifact_format": evidence["artifact_format"],
-        "approval_id": evidence["approval_id"][:100],
+        "path": delivery["path"][:300],
+        "sha256": delivery["sha256"].lower(),
+        "artifact_format": delivery.get("artifact_format", ""),
         "message": "文档经主人一次性批准写入，并在写入后通过 SHA-256 复查；这不代表语义或事实准确性验收。",
     }
 
@@ -489,7 +507,7 @@ def verify_execution_evidence(step: dict) -> dict:
         checks.append(file_content_check)
     elif "file_content" in required:
         issues.append("缺少与当前主人确认标准、最新批准批次和本次工具调用绑定的文件字面内容核验。")
-    document_delivery_check = _verified_document_delivery_check(attempt)
+    document_delivery_check = _verified_document_delivery_check(step, attempt)
     if document_delivery_check is not None:
         checks.append(document_delivery_check)
     elif "document_delivery" in required:
