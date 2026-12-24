@@ -60,6 +60,88 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
             "investigation-123",
         )
 
+    def test_owner_confirmed_root_cause_is_bound_to_original_failure_and_reproduction(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-123")
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="failed", exit_code=1, duration_seconds=12,
+            summary="assertion failed",
+            task_id="task-123", step_index=4, execution_attempt_id="original-attempt",
+        )
+        self.registry.link_investigation_task(
+            "windows_core", "1.0", target="tests/test_core.py",
+            execution_attempt_id="original-attempt", investigation_task_id="investigation-123",
+        )
+        diagnosis = {
+            "status": "owner_confirmed_pending_registry_sync",
+            "root_cause": "初始化顺序错误",
+            "reproduction_summary": "复现报告通过",
+            "impact": "启动阶段受影响",
+            "evidence": ["最新测试报告与目标匹配"],
+            "uncertainties": ["低权限环境尚未验证"],
+            "evidence_binding": {
+                "original_execution_attempt_id": "original-attempt",
+                "reproduction_execution_attempt_id": "reproduction-attempt",
+                "target": "tests/test_core.py",
+                "test_report": {
+                    "type": "test_report", "target": "tests/test_core.py",
+                    "exit_code": 0, "duration_seconds": 2.0,
+                },
+            },
+            "owner_review": {
+                "status": "approved", "note": "已审阅", "reviewed_at": "2026-12-24T00:00:00Z",
+            },
+        }
+
+        result = self.registry.confirm_investigation_root_cause(
+            "windows_core", "1.0",
+            investigation_task_id="investigation-123", diagnosis=diagnosis,
+        )
+
+        follow_up = result["verification"]["follow_up"]
+        self.assertTrue(follow_up["root_cause_verified"])
+        self.assertEqual(follow_up["root_cause_diagnosis"]["status"], "owner_confirmed")
+        self.assertEqual(
+            follow_up["root_cause_diagnosis"]["registry_sync"]["status"], "succeeded"
+        )
+        restored = CapabilityRegistry(self.temp.name).get("windows_core")
+        self.assertTrue(restored["verification_history"][-1]["follow_up"]["root_cause_verified"])
+
+    def test_registry_rejects_root_cause_for_unrelated_failed_attempt(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-123")
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="failed", exit_code=1, duration_seconds=12,
+            summary="assertion failed",
+            task_id="task-123", step_index=4, execution_attempt_id="original-attempt",
+        )
+        self.registry.link_investigation_task(
+            "windows_core", "1.0", target="tests/test_core.py",
+            execution_attempt_id="original-attempt", investigation_task_id="investigation-123",
+        )
+        diagnosis = {
+            "status": "owner_confirmed",
+            "evidence_binding": {
+                "original_execution_attempt_id": "stale-attempt",
+                "reproduction_execution_attempt_id": "reproduction-attempt",
+                "target": "tests/test_core.py",
+                "test_report": {
+                    "type": "test_report", "target": "tests/test_core.py",
+                    "exit_code": 0, "duration_seconds": 2.0,
+                },
+            },
+            "owner_review": {
+                "status": "approved", "note": "已审阅", "reviewed_at": "2026-12-24T00:00:00Z",
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "未绑定当前能力"):
+            self.registry.confirm_investigation_root_cause(
+                "windows_core", "1.0",
+                investigation_task_id="investigation-123", diagnosis=diagnosis,
+            )
+
     def test_investigation_task_must_match_latest_failed_attempt(self):
         self.register()
         self.registry.link_development_task("windows_core", "task-123")

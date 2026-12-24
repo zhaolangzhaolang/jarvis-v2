@@ -2257,6 +2257,43 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"重试授权失败：{exc}")
             continue
+        if user_text.startswith("/investigation-diagnose "):
+            payload = user_text[len("/investigation-diagnose "):]
+            parts = payload.split("|", 1)
+            if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+                print("用法：/investigation-diagnose <调查任务ID> | <JSON诊断对象>")
+                continue
+            try:
+                diagnosis = json.loads(parts[1].strip())
+                task = task_store.record_investigation_diagnosis(parts[0].strip(), diagnosis)
+                print("JARVIS: 结构化根因诊断已保存，并绑定最新一次通过核验的复现报告。")
+                print("JARVIS: 根因仍未确认；请审阅诊断内容后使用 /investigation-confirm。")
+            except (ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
+                print(f"根因诊断保存失败：{exc}")
+            continue
+        if user_text.startswith("/investigation-confirm "):
+            payload = user_text[len("/investigation-confirm "):]
+            parts = payload.split("|", 1)
+            if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+                print("用法：/investigation-confirm <调查任务ID> | <主人审阅说明>")
+                continue
+            try:
+                task_id = parts[0].strip()
+                task = task_store.confirm_investigation_root_cause(task_id, parts[1].strip())
+                context = task.get("context") or {}
+                registry_result = capability_registry.confirm_investigation_root_cause(
+                    context["capability_id"], context["capability_version"],
+                    investigation_task_id=task["id"],
+                    diagnosis=context["root_cause_diagnosis"],
+                )
+                task = task_store.finalize_investigation_root_cause_sync(
+                    task_id, registry_result,
+                )
+                print("JARVIS: 主人已确认结构化根因诊断；能力记录同步成功，任务状态已最终确认。")
+            except (ValueError, OSError, RuntimeError, KeyError) as exc:
+                print(f"根因确认/同步未完成：{exc}")
+                print("JARVIS: 任务会保留待同步状态，根因不会提前标记为已验证；请核对能力记录后重试同一命令。")
+            continue
         if user_text.startswith("/task-confirm "):
             payload = user_text[len("/task-confirm "):]
             parts = payload.split("|", 1)

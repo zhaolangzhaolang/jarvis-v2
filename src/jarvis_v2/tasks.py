@@ -697,6 +697,178 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_investigation_diagnosis(self, task_id: str, diagnosis: dict) -> dict:
+        """Persist a structured diagnosis bound to the latest verified reproduction attempt."""
+        if not isinstance(diagnosis, dict):
+            raise ValueError("根因诊断必须是 JSON 对象")
+        required_text = ("root_cause", "reproduction_summary", "impact")
+        safe = {}
+        for key in required_text:
+            value = diagnosis.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value.strip()) > 2000:
+                raise ValueError(f"根因诊断字段 {key} 必须是 1 到 2000 个字符")
+            safe[key] = value.strip()
+        for key in ("evidence", "uncertainties"):
+            value = diagnosis.get(key)
+            if (not isinstance(value, list) or len(value) > 20
+                    or any(not isinstance(item, str) or not item.strip() or len(item.strip()) > 1000
+                           for item in value)):
+                raise ValueError(f"根因诊断字段 {key} 必须是最多 20 条非空文本")
+            safe[key] = [item.strip() for item in value]
+        if not safe["evidence"]:
+            raise ValueError("根因诊断至少需要一条具体证据")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            context = task.get("context") or {}
+            if context.get("type") != "capability_investigation":
+                raise ValueError("该任务不是能力验收调查任务")
+            step = next((item for item in task.get("steps", []) if item.get("index") == 2), None)
+            if step is None or step.get("status") != "completed":
+                raise ValueError("必须先完成并由主人确认第 2 步复现诊断")
+            report = verify_execution_evidence(step)
+            if not report.get("ready_for_owner_review"):
+                raise ValueError("第 2 步执行证据未通过核验：" + "；".join(report.get("issues", [])))
+            attempts = step.get("execution_attempts", [])
+            attempt = attempts[-1] if attempts else {}
+            matching_reports = [
+                item for item in report.get("verified_checks", [])
+                if item.get("type") == "test_report"
+                and item.get("target") == context.get("target")
+            ]
+            if len(matching_reports) != 1:
+                raise ValueError("最近一次复现报告必须与原始失败验收目标一致")
+            if attempt.get("id") == context.get("execution_attempt_id"):
+                raise ValueError("复现尝试必须是调查任务中新产生的尝试，不能复用原始失败尝试")
+            safe["evidence_binding"] = {
+                "original_execution_attempt_id": context.get("execution_attempt_id"),
+                "reproduction_execution_attempt_id": attempt.get("id"),
+                "target": context.get("target"),
+                "test_report": matching_reports[0],
+                "verified_at": self._now(),
+            }
+            safe["status"] = "awaiting_owner_review"
+            safe["owner_review"] = None
+            context["root_cause_diagnosis"] = safe
+            context["root_cause_verified"] = False
+            task["context"] = context
+            task["updated_at"] = self._now()
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该调查任务")
+
+    def confirm_investigation_root_cause(self, task_id: str, review_note: str) -> dict:
+        """Record owner approval as pending until the capability registry is synchronized."""
+        if not isinstance(review_note, str) or not review_note.strip() or len(review_note.strip()) > 2000:
+            raise ValueError("主人审阅说明必须是 1 到 2000 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            context = task.get("context") or {}
+            if context.get("type") != "capability_investigation":
+                raise ValueError("该任务不是能力验收调查任务")
+            diagnosis = context.get("root_cause_diagnosis")
+            if not isinstance(diagnosis, dict):
+                raise ValueError("没有可供主人确认的结构化根因诊断")
+            if diagnosis.get("status") not in {
+                "awaiting_owner_review", "owner_confirmed_pending_registry_sync",
+            }:
+                raise ValueError("没有可供主人确认的结构化根因诊断，或该诊断已完成同步")
+            # Re-check freshness on every retry; a later reproduction attempt invalidates approval.
+            step = next((item for item in task.get("steps", []) if item.get("index") == 2), None)
+            if step is None or step.get("status") != "completed":
+                raise ValueError("复现诊断步骤尚未由主人确认完成")
+            attempts = step.get("execution_attempts", [])
+            latest_id = attempts[-1].get("id") if attempts else None
+            binding = diagnosis.get("evidence_binding") or {}
+            if (not latest_id or binding.get("reproduction_execution_attempt_id") != latest_id
+                    or binding.get("original_execution_attempt_id") != context.get("execution_attempt_id")
+                    or binding.get("target") != context.get("target")):
+                raise ValueError("根因诊断证据已过期或与原始失败记录不匹配")
+            if diagnosis.get("status") == "awaiting_owner_review":
+                diagnosis["status"] = "owner_confirmed_pending_registry_sync"
+                diagnosis["owner_review"] = {
+                    "status": "approved",
+                    "note": review_note.strip(),
+                    "reviewed_at": self._now(),
+                }
+                diagnosis["registry_sync"] = {"status": "pending"}
+                context["root_cause_diagnosis"] = diagnosis
+                context["root_cause_verified"] = False
+                task["context"] = context
+                task["updated_at"] = self._now()
+                self._write(tasks)
+            else:
+                # Preserve the original owner decision while allowing idempotent registry retries.
+                pass
+            return task
+        raise ValueError("没有找到该调查任务")
+
+    def finalize_investigation_root_cause_sync(
+        self, task_id: str, registry_result: dict,
+    ) -> dict:
+        """Finalize only when the returned registry record proves the matching diagnosis was stored."""
+        if not isinstance(registry_result, dict):
+            raise ValueError("缺少能力记录同步结果，不能最终确认根因")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            context = task.get("context") or {}
+            diagnosis = context.get("root_cause_diagnosis")
+            if (
+                context.get("type") != "capability_investigation"
+                or not isinstance(diagnosis, dict)
+            ):
+                raise ValueError("该任务没有可同步的能力根因诊断")
+            if (
+                diagnosis.get("status") == "owner_confirmed"
+                and (diagnosis.get("registry_sync") or {}).get("status") == "succeeded"
+                and context.get("root_cause_verified") is True
+            ):
+                return task
+            if diagnosis.get("status") != "owner_confirmed_pending_registry_sync":
+                raise ValueError("根因诊断不处于待能力记录同步状态")
+            review = diagnosis.get("owner_review") or {}
+            if review.get("status") != "approved" or not review.get("reviewed_at"):
+                raise ValueError("待同步诊断缺少有效的主人审阅记录")
+            verification = registry_result.get("verification") or {}
+            follow_up = verification.get("follow_up") or {}
+            stored = follow_up.get("root_cause_diagnosis") or {}
+            expected_binding = diagnosis.get("evidence_binding") or {}
+            stored_binding = stored.get("evidence_binding") or {}
+            if (
+                registry_result.get("capability_id") != context.get("capability_id")
+                or registry_result.get("version") != context.get("capability_version")
+                or follow_up.get("status") != "investigation_required"
+                or follow_up.get("investigation_task_id") != task_id
+                or follow_up.get("root_cause_verified") is not True
+                or stored.get("status") != "owner_confirmed"
+                or (stored.get("registry_sync") or {}).get("status") != "succeeded"
+                or stored_binding.get("original_execution_attempt_id")
+                    != expected_binding.get("original_execution_attempt_id")
+                or stored_binding.get("reproduction_execution_attempt_id")
+                    != expected_binding.get("reproduction_execution_attempt_id")
+                or stored_binding.get("target") != expected_binding.get("target")
+                or (stored.get("owner_review") or {}).get("reviewed_at")
+                    != review.get("reviewed_at")
+            ):
+                raise ValueError("能力记录未证明已同步当前调查任务的根因诊断")
+            diagnosis["status"] = "owner_confirmed"
+            diagnosis["registry_sync"] = {
+                "status": "succeeded",
+                "completed_at": self._now(),
+            }
+            context["root_cause_diagnosis"] = diagnosis
+            context["root_cause_verified"] = True
+            task["context"] = context
+            task["updated_at"] = self._now()
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该调查任务")
+
     def record_approved_repair_result(
         self, task_id: str, step_index: int, result: dict,
     ) -> dict:
