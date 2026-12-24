@@ -113,7 +113,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
                 "questions": ["请主人确认是否继续调查。"],
             })
             self.assertEqual(advisory["status"], "advisory")
-            with self.assertRaisesRegex(ValueError, "不包含可追加"):
+            with self.assertRaisesRegex(ValueError, "仅供参考")
                 store.approve_plan_proposal(
                     task["id"], advisory["proposal_id"], "这条建议不应作为结构调整批准。"
                 )
