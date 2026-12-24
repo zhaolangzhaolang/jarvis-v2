@@ -27,7 +27,7 @@ def open_url(url: str) -> str:
     try:
         opened = webbrowser.open(url, new=2, autoraise=True)
     except webbrowser.Error as exc:
-        return f"默认浏览器无法打开该页面：{type(exc).__name__}: {exc}"
+        raise RuntimeError(f"默认浏览器无法打开该页面：{type(exc).__name__}: {exc}") from exc
     if not opened:
-        return "已尝试调用默认浏览器，但浏览器未确认打开请求。"
+        raise RuntimeError("已尝试调用默认浏览器，但浏览器未确认打开请求。")
     return f"已向默认浏览器提交打开请求：{url}。这不代表页面内容已读取或任何表单已提交。"
