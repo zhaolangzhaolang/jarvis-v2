@@ -254,6 +254,14 @@ def task_plan_proposal_snapshot(task: dict, proposal: dict) -> str:
     if isinstance(questions, list) and questions:
         lines.extend(["", "OPEN QUESTIONS"])
         lines.extend(f"- {str(question)[:300]}" for question in questions[:5])
+    owner_response = proposal.get("owner_response")
+    if isinstance(owner_response, dict):
+        lines.extend([
+            "", "OWNER RESPONSE / SAVED",
+            f"Q: {str(owner_response.get('question', ''))[:300]}",
+            f"A: {str(owner_response.get('response', ''))[:1000]}",
+            "该回答已保存，将提供给 Brain 后续动态判断；不会自动修改计划或执行步骤。",
+        ])
     if proposal.get("status") == "advisory":
         lines.extend([
             "",
@@ -283,9 +291,30 @@ def brain_plan_proposal_owner_items(tasks: list[dict]) -> list[dict]:
             status = proposal.get("status")
             if (status == "pending_review" and decision in {"revise_plan", "gather_evidence"}) or (
                 status == "advisory" and decision in {"continue", "gather_evidence", "ask_owner", "complete"}
-            ):
+            ) or (status == "owner_responded" and decision == "ask_owner"):
                 items.append({"task": task, "proposal": proposal})
     return items
+
+
+def respond_desktop_task_plan_question(
+    task_store: Any, task_id: str, proposal_id: str, response: str,
+) -> dict:
+    """Save an explicit owner answer to a Brain ask_owner proposal."""
+    task = task_store.get(task_id)
+    proposal = next(
+        (item for item in task.get("plan_proposals", [])
+         if item.get("proposal_id") == proposal_id),
+        None,
+    )
+    if proposal is None:
+        raise ValueError("没有找到该计划提案")
+    if proposal.get("decision") != "ask_owner" or proposal.get("status") != "advisory":
+        raise ValueError("该提案当前不接受主人问题回答")
+    if not isinstance(proposal.get("questions"), list) or len(proposal["questions"]) != 1:
+        raise ValueError("该提案没有一个可回答的明确问题")
+    if isinstance(proposal.get("owner_response"), dict):
+        raise ValueError("该问题已经回答；请等待 Brain 根据答案重新判断")
+    return task_store.respond_to_plan_proposal_question(task_id, proposal_id, response)
 
 
 def approve_desktop_task_plan_proposal(
@@ -2726,7 +2755,7 @@ class JarvisDesktop:
         )
         detail.pack(fill="both", expand=True)
         detail.configure(state="disabled")
-        ttk.Label(right, text="主人审阅说明（至少 10 个字符）", style="Jarvis.TLabel").pack(anchor="w", pady=(8, 3))
+        ttk.Label(right, text="主人审阅说明（批准步骤至少 10 字；回答 Brain 问题至少 3 字）", style="Jarvis.TLabel").pack(anchor="w", pady=(8, 3))
         note = self._tk.Text(
             right, height=4, wrap="word", bg="#081827", fg="#d8f3ff",
             insertbackground="#ffffff", relief="flat", padx=8, pady=8,
@@ -2757,6 +2786,12 @@ class JarvisDesktop:
                 and proposal.get("decision") in {"revise_plan", "gather_evidence"}
                 and bool(proposal.get("proposed_steps") or proposal.get("evidence_steps")) else "disabled"
             )
+            answer_button.configure(
+                state="normal" if proposal.get("status") == "advisory"
+                and proposal.get("decision") == "ask_owner"
+                and len(proposal.get("questions", [])) == 1
+                and not isinstance(proposal.get("owner_response"), dict) else "disabled"
+            )
             set_detail(task_plan_proposal_snapshot(item["task"], proposal))
 
         def refresh(select_first: bool = True) -> None:
@@ -2782,6 +2817,7 @@ class JarvisDesktop:
                 show_selected()
             elif not items:
                 approve_button.configure(state="disabled")
+                answer_button.configure(state="disabled")
                 set_detail("当前没有 Brain 计划调整提案或执行后判断。")
 
         def approve_selected() -> None:
@@ -2828,6 +2864,39 @@ class JarvisDesktop:
             self._refresh_dashboard()
             refresh()
 
+        def answer_selected() -> None:
+            item = selected_item()
+            if item is None:
+                messagebox.showinfo("JARVIS", "请先选择一项 Brain 问题。", parent=window)
+                return
+            task, proposal = item["task"], item["proposal"]
+            if proposal.get("decision") != "ask_owner" or proposal.get("status") != "advisory":
+                messagebox.showinfo("Brain 问题", "当前选择不是待回答的主人问题。", parent=window)
+                return
+            response = note.get("1.0", "end").strip()
+            if len(response) < 3:
+                messagebox.showinfo("主人回答", "请填写至少 3 个字符的回答。", parent=window)
+                return
+            if not messagebox.askyesno(
+                "保存主人回答",
+                "确认将回答保存到该任务，供 Brain 后续动态判断参考？\n\n"
+                f"问题：{proposal.get('questions', [''])[0]}\n回答：{response[:1000]}\n\n"
+                "这不会批准计划变更或执行任何步骤。",
+                parent=window,
+            ):
+                return
+            try:
+                respond_desktop_task_plan_question(
+                    self.tools.task_store, task["id"], proposal["proposal_id"], response,
+                )
+            except Exception as exc:
+                messagebox.showerror("JARVIS", f"主人回答未保存：{type(exc).__name__}: {exc}", parent=window)
+                return
+            messagebox.showinfo("JARVIS", "主人回答已保存；Brain 会在后续动态判断中参考。", parent=window)
+            note.delete("1.0", "end")
+            self._refresh_dashboard()
+            refresh()
+
         listing.bind("<<ListboxSelect>>", show_selected)
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(10, 0))
@@ -2836,6 +2905,11 @@ class JarvisDesktop:
             command=approve_selected,
         )
         approve_button.pack(side="left")
+        answer_button = ttk.Button(
+            actions, text="提交主人回答", style="Jarvis.TButton",
+            command=answer_selected,
+        )
+        answer_button.pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="刷新提案", style="Jarvis.TButton",
                    command=lambda: refresh(False)).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="关闭", style="Jarvis.TButton",
