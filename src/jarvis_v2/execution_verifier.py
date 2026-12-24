@@ -260,6 +260,67 @@ def _verified_document_delivery_check(attempt: dict) -> dict | None:
     }
 
 
+def _verified_document_structure_check(step: dict, attempt: dict) -> dict | None:
+    """Require a current owner-confirmed structure check against the latest delivered document."""
+    expectation = step.get("document_structure_expectation")
+    deliveries = step.get("document_deliveries", [])
+    delivery = deliveries[-1] if isinstance(deliveries, list) and deliveries else None
+    verifications = step.get("document_structure_verifications", [])
+    verification = verifications[-1] if isinstance(verifications, list) and verifications else None
+    if (
+        not isinstance(expectation, dict)
+        or expectation.get("source") != "owner_confirmation"
+        or expectation.get("owner_confirmed") is not True
+        or not isinstance(delivery, dict)
+        or delivery.get("owner_approved") is not True
+        or delivery.get("post_write_verified") is not True
+        or not isinstance(verification, dict)
+        or verification.get("status") != "matched"
+        or verification.get("owner_expectation_confirmed") is not True
+        or verification.get("read_only") is not True
+        or verification.get("task_completion_authorized") is not False
+        or verification.get("expectation_id") != expectation.get("id")
+        or verification.get("delivery_id") != delivery.get("id")
+        or verification.get("path") != expectation.get("path")
+        or verification.get("path") != delivery.get("path")
+        or verification.get("current_sha256") != delivery.get("sha256")
+    ):
+        return None
+    events = attempt.get("tool_events", [])
+    if not isinstance(events, list):
+        return None
+    candidates = [
+        event for event in events
+        if isinstance(event, dict) and event.get("tool_name") == "verify_document_structure"
+    ]
+    if not candidates:
+        return None
+    event = candidates[-1]
+    evidence = event.get("result_evidence")
+    if (
+        event.get("status") != "success"
+        or not isinstance(evidence, dict)
+        or evidence.get("kind") != "document_structure"
+        or evidence.get("result_status") != "matched"
+        or evidence.get("verification_id") != verification.get("id")
+        or evidence.get("expectation_id") != expectation.get("id")
+        or evidence.get("delivery_id") != delivery.get("id")
+        or evidence.get("path") != delivery.get("path")
+        or evidence.get("sha256") != delivery.get("sha256")
+        or evidence.get("read_only") is not True
+        or evidence.get("owner_expectation_confirmed") is not True
+        or evidence.get("task_completion_authorized") is not False
+    ):
+        return None
+    return {
+        "type": "document_structure",
+        "path": verification["path"],
+        "sha256": verification["current_sha256"],
+        "required_sections_count": len(verification.get("required_sections", [])),
+        "message": "主人确认的文档章节、TXT 标题行、CSV 表头或 JSON 顶层键均已找到；不代表内容语义或事实准确性验收。",
+    }
+
+
 def verify_execution_evidence(step: dict) -> dict:
     """Verify evidence consistency; never infer that the task goal is complete.
 
@@ -273,7 +334,7 @@ def verify_execution_evidence(step: dict) -> dict:
     if (
         not isinstance(required, list)
         or any(
-            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
+            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery", "document_structure"}
             for item in required
         )
         or len(set(required)) != len(required)
@@ -433,6 +494,11 @@ def verify_execution_evidence(step: dict) -> dict:
         checks.append(document_delivery_check)
     elif "document_delivery" in required:
         issues.append("缺少本次任务尝试中主人批准且通过写入后 SHA-256 复查的文档交付证据。")
+    document_structure_check = _verified_document_structure_check(step, attempt)
+    if document_structure_check is not None:
+        checks.append(document_structure_check)
+    elif "document_structure" in required:
+        issues.append("缺少与当前主人确认章节标准、最新文档交付哈希和本次只读核验工具调用绑定的结构验收证据。")
 
     # Only the latest write to each path is eligible. An inspection that
     # corroborated an earlier write must not mask a later, unverified rewrite.
