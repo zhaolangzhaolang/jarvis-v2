@@ -79,13 +79,16 @@ class ExperienceStoreTests(unittest.TestCase):
         self.store.confirm_attempt("attempt-1")
         item = next(x for x in self.store.list_recent() if x["experience_id"] == identity)
         self.assertEqual(item["status"], "stale")
+        self.assertEqual(self.store.prompt_context("Windows tests"), "")
 
     def test_prompt_marks_experience_as_reference_not_instruction(self):
         self.record()
         context = self.store.prompt_context("Windows tests")
         self.assertIn("仅供参考", context)
         self.assertIn("[unverified]", context)
-        self.assertIn("不得作为已验证方案", context)
+        self.assertIn("[verified] 表示主人确认过", context)
+        self.assertIn("[unverified] 只是待验证线索", context)
+        self.assertIn("历史失败或 ineffective 反馈是避坑线索", context)
 
     def test_agent_retrieves_prior_experience_and_records_current_attempt(self):
         prior_experience_id = self.record()
