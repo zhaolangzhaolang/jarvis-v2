@@ -1093,6 +1093,7 @@ class TaskStore:
                 "approval_id": approval_id[:100],
                 "artifact_format": suffix.lstrip(".")[:20],
                 "write_performed": True,
+                "post_write_verified": True,
             }
             event = {
                 "tool_name": "approve_document_delivery",
@@ -1122,6 +1123,7 @@ class TaskStore:
                 "artifact_format": suffix.lstrip("."),
                 "owner_approved": True,
                 "write_performed": True,
+                "post_write_verified": True,
                 "tests_scheduled": False,
                 "recorded_at": recorded_at,
             }
