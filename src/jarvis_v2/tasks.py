@@ -534,6 +534,8 @@ class TaskStore:
             proposal = next((item for item in proposals if item.get("proposal_id") == proposal_id), None)
             if proposal is None:
                 raise ValueError("没有找到该计划调整提案")
+            if proposal.get("status") == "advisory":
+                raise ValueError("该提案仅供参考，不包含可追加步骤")
             if proposal.get("status") != "pending_review":
                 raise ValueError("该提案已处理，不能重复批准")
             if proposal.get("decision") != "revise_plan" or not proposal.get("proposed_steps"):
