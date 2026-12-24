@@ -1339,6 +1339,67 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
 
 
 
+    def test_file_content_expectation_is_owner_confirmed_and_persisted(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("交付报告", ["生成报告"])
+            expectation = store.set_file_content_expectation(
+                task["id"], 1, "reports/final.md", "关键结论已核实",
+            )
+            self.assertEqual(expectation["path"], "reports/final.md")
+            self.assertEqual(expectation["text"], "关键结论已核实")
+            self.assertEqual(expectation["source"], "owner_cli_confirmation")
+            self.assertTrue(expectation["owner_confirmed"])
+            reopened = TaskStore(home).get(task["id"])
+            self.assertEqual(reopened["steps"][0]["file_content_expectation"], expectation)
+            self.assertEqual(reopened["steps"][0]["status"], "pending")
+            for path, phrase in (("", "内容"), ("a" * 301, "内容"), ("report.md", ""), ("report.md", "x" * 301)):
+                with self.subTest(path=path, phrase=phrase):
+                    with self.assertRaises(ValueError):
+                        store.set_file_content_expectation(task["id"], 1, path, phrase)
+            with self.assertRaises(ValueError):
+                store.set_file_content_expectation(task["id"], True, "report.md", "内容")
+
+    def test_file_content_verification_is_bound_to_current_expectation_and_batch(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核验报告内容", ["检查报告"])
+            expectation = store.set_file_content_expectation(
+                task["id"], 1, "report.md", "摘要",
+            )
+            data = store._read()
+            data[0]["steps"][0]["owner_approved_repair_batches"] = [{
+                "batch_id": "batch-current", "status": "verified", "files": [],
+            }]
+            store._write(data)
+            result = store.record_file_content_verification(task["id"], 1, {
+                "status": "matched", "path": "report.md",
+                "expectation_id": expectation["id"], "batch_id": "batch-current",
+                "current_sha256": "a" * 64,
+            })
+            self.assertEqual(result["status"], "matched")
+            self.assertTrue(result["owner_expectation_confirmed"])
+            self.assertTrue(result["read_only"])
+            self.assertFalse(result["task_completion_authorized"])
+            saved = TaskStore(home).get(task["id"])
+            self.assertEqual(saved["steps"][0]["status"], "pending")
+            self.assertEqual(saved["steps"][0]["file_content_verifications"][-1]["batch_id"], "batch-current")
+            with self.assertRaisesRegex(ValueError, "已变化"):
+                store.record_file_content_verification(task["id"], 1, {
+                    "status": "matched", "path": "report.md",
+                    "expectation_id": "stale-expectation", "batch_id": "batch-current",
+                })
+            data = store._read()
+            data[0]["steps"][0]["owner_approved_repair_batches"].append({
+                "batch_id": "batch-new", "status": "verified", "files": [],
+            })
+            store._write(data)
+            with self.assertRaisesRegex(ValueError, "已变化"):
+                store.record_file_content_verification(task["id"], 1, {
+                    "status": "matched", "path": "report.md",
+                    "expectation_id": expectation["id"], "batch_id": "batch-current",
+                })
+
     def test_browser_task_context_returns_bounded_untrusted_evidence_without_mutation(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
