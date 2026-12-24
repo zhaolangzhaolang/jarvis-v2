@@ -145,6 +145,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(len(updated["steps"]), 3)
             self.assertEqual(updated["steps"][2]["description"], "只读检查项目配置文件")
             self.assertEqual(updated["steps"][2]["status"], "pending")
+            self.assertEqual(updated["steps"][2]["execution_policy"], "read_only_evidence")
             self.assertEqual(updated["plan_revision_history"][-1]["type"],
                              "owner_approved_evidence_append")
 
