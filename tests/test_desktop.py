@@ -1291,6 +1291,26 @@ class TestDesktopTaskExecution(unittest.TestCase):
         orchestrator.return_value.run_one_step.assert_called_once()
 
 
+class TestUnfinishedAttemptReviewFormatting(unittest.TestCase):
+    def test_empty_attempt_list_is_clear(self):
+        self.assertEqual(
+            desktop.format_unfinished_attempts_review([]),
+            "没有未结束的执行尝试。",
+        )
+
+    def test_running_attempt_is_explicitly_not_assumed_to_be_dead(self):
+        snapshot = desktop.format_unfinished_attempts_review([{
+            "task_id": "task-1", "goal": "整理资料", "step_index": 2,
+            "step_description": "检查网页结果", "id": "attempt-1",
+            "started_at": "2026-12-24T00:00:00+00:00",
+            "input_summary": "检查公开页面",
+        }])
+        self.assertIn("不证明原执行进程已经退出", snapshot)
+        self.assertIn("attempt-1", snapshot)
+        self.assertIn("STEP 2", snapshot)
+        self.assertIn("检查公开页面", snapshot)
+
+
 class TestDesktopOwnerStepConfirmation(unittest.TestCase):
     def _reported_step(self):
         return {
