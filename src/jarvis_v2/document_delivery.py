@@ -15,7 +15,7 @@ from .workspace import (
 
 _PENDING_DOCUMENTS: dict[str, dict[str, Any]] = {}
 _MAX_PENDING = 10
-_MAX_DOCUMENT_BYTES = 500_000
+_MAX_DOCUMENT_BYTES = 256_000
 _ALLOWED_SUFFIXES = {".md", ".markdown", ".txt", ".csv", ".json"}
 
 
@@ -26,7 +26,7 @@ def _validate_document(path: str, content: str) -> None:
         raise ValueError("文档内容不能为空")
     if len(content.encode("utf-8")) > _MAX_DOCUMENT_BYTES:
         raise ValueError(f"文档内容超过 {_MAX_DOCUMENT_BYTES} 字节上限")
-    from pathlib import PurePosixPath, Path
+    from pathlib import Path
 
     suffix = Path(path).suffix.lower()
     if suffix not in _ALLOWED_SUFFIXES:
@@ -41,13 +41,11 @@ def _validate_document(path: str, content: str) -> None:
         import io
 
         try:
-            rows = list(csv.reader(io.StringIO(content, newline="")))
+            rows = list(csv.reader(io.StringIO(content, newline=""), strict=True))
         except csv.Error as exc:
             raise ValueError(f"CSV 文档格式无效：{exc}") from None
         if not rows or not any(cell.strip() for row in rows for cell in row):
             raise ValueError("CSV 文档至少需要一行非空内容")
-    if PurePosixPath(path).suffix.lower() != suffix:
-        raise ValueError("文档路径格式无效")
 
 
 def _preview(path: str, content: str, expected_sha256: str) -> dict[str, Any]:
