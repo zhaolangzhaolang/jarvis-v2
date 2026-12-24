@@ -46,15 +46,15 @@ class ToolRegistryTests(unittest.TestCase):
             "create_task",
             {
                 "goal": "研究公开资料并生成结论",
-                "steps": ["读取网页来源", "交付文件", "整理结论"],
+                "steps": ["读取网页来源", "交付文件", "检查内容", "整理结论"],
                 "step_evidence_requirements": {
-                    "1": ["webpage_read"], "2": ["file_batch"],
+                    "1": ["webpage_read"], "2": ["file_batch"], "3": ["file_content"],
                 },
             },
         ))
         self.assertEqual(result["steps"][0]["required_evidence"], ["webpage_read"])
         self.assertEqual(result["steps"][1]["required_evidence"], ["file_batch"])
-        self.assertNotIn("required_evidence", result["steps"][2])
+        self.assertEqual(result["steps"][2]["required_evidence"], ["file_content"])\n        self.assertNotIn("required_evidence", result["steps"][3])
         spec = next(
             item["function"] for item in self.tools.model_tool_specs()
             if item["function"]["name"] == "create_task"
@@ -62,6 +62,10 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertIn("step_evidence_requirements", spec["parameters"]["properties"])
         self.assertIn(
             "file_batch",
+            spec["parameters"]["properties"]["step_evidence_requirements"]["additionalProperties"]["items"]["enum"],
+        )
+        self.assertIn(
+            "file_content",
             spec["parameters"]["properties"]["step_evidence_requirements"]["additionalProperties"]["items"]["enum"],
         )
 
