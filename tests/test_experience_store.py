@@ -93,11 +93,13 @@ class ExperienceStoreTests(unittest.TestCase):
         entries = []
         for line in self.store.path.read_text(encoding="utf-8").splitlines():
             item = json.loads(line)
-            if item.get("experience_id") in stale_ids and item.get("event") == "attempt_recorded":
-                item["created_at"] = (
+            if item.get("experience_id") in stale_ids:
+                old_timestamp = (
                     datetime.now(timezone.utc) - timedelta(days=181)
                 ).isoformat()
-                item["timestamp"] = item["created_at"]
+                if "created_at" in item:
+                    item["created_at"] = old_timestamp
+                item["timestamp"] = old_timestamp
             entries.append(json.dumps(item, ensure_ascii=False))
         self.store.path.write_text("\n".join(entries) + "\n", encoding="utf-8")
 
