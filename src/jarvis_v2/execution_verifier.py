@@ -1,6 +1,7 @@
 """Conservative verification of persisted tool-result evidence."""
 from __future__ import annotations
 
+import ipaddress
 import math
 import re
 from urllib.parse import urlsplit
@@ -31,15 +32,22 @@ def _valid_public_webpage_url(value: object) -> bool:
         return False
     try:
         parsed = urlsplit(value)
-        return bool(
-            parsed.scheme.lower() in {"http", "https"}
-            and parsed.hostname
-            and parsed.username is None
-            and parsed.password is None
-            and not parsed.query
-            and not parsed.fragment
-            and (parsed.port is None or 1 <= parsed.port <= 65535)
-        )
+        hostname = (parsed.hostname or "").rstrip(".").lower()
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.netloc or not hostname
+            or parsed.username is not None or parsed.password is not None
+            or not hostname or hostname == "localhost"
+            or hostname.endswith((".localhost", ".local"))
+            or parsed.query or parsed.fragment
+            or parsed.port is not None and not 1 <= parsed.port <= 65535
+        ):
+            return False
+        try:
+            address = ipaddress.ip_address(hostname)
+        except ValueError:
+            return True
+        return address.is_global
     except ValueError:
         return False
 
@@ -161,7 +169,7 @@ def verify_execution_evidence(step: dict) -> dict:
                 evidence.get("result_status") == "read"
                 and _valid_public_webpage_url(source_url)
                 and isinstance(content_chars, int) and not isinstance(content_chars, bool)
-                and content_chars >= 0
+                and content_chars > 0
                 and isinstance(truncated, bool)
                 and (isinstance(title, str) or title is None)
             ):
