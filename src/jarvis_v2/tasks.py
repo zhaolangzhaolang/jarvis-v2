@@ -574,13 +574,29 @@ class TaskStore:
                 context = task.get("context") or {}
                 proposal = context.get("minimal_repair_proposal") or {}
                 diagnosis = context.get("root_cause_diagnosis") or {}
+                reproduction_step = next(
+                    (item for item in task.get("steps", []) if item.get("index") == 2), None
+                )
+                attempts = (reproduction_step or {}).get("execution_attempts", [])
+                latest_attempt_id = attempts[-1].get("id") if attempts else None
+                proposal_binding = proposal.get("diagnosis_binding") or {}
+                diagnosis_binding = diagnosis.get("evidence_binding") or {}
                 if (
                     context.get("root_cause_verified") is not True
                     or diagnosis.get("status") != "owner_confirmed"
                     or proposal.get("status") != "owner_approved"
                     or not (proposal.get("owner_review") or {}).get("reviewed_at")
+                    or not latest_attempt_id
+                    or proposal_binding.get("reproduction_execution_attempt_id") != latest_attempt_id
+                    or proposal_binding.get("original_execution_attempt_id")
+                        != diagnosis_binding.get("original_execution_attempt_id")
+                    or proposal_binding.get("reproduction_execution_attempt_id")
+                        != diagnosis_binding.get("reproduction_execution_attempt_id")
+                    or proposal_binding.get("target") != diagnosis_binding.get("target")
+                    or proposal_binding.get("diagnosis_reviewed_at")
+                        != (diagnosis.get("owner_review") or {}).get("reviewed_at")
                 ):
-                    raise ValueError("第 3 步必须先提交并由主人批准绑定已确认根因的最小修复提案")
+                    raise ValueError("第 3 步必须先提交并由主人批准绑定当前已确认根因和最新复现证据的最小修复提案")
             if status == "completed" and step.get("required_evidence"):
                 report = verify_execution_evidence(step)
                 if not report["ready_for_owner_review"]:
