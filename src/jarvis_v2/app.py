@@ -1881,6 +1881,13 @@ def main() -> None:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
                     if step.get("required_evidence"):
                         print("      必需证据：" + "、".join(step["required_evidence"]))
+                    for delivery in step.get("document_deliveries", [])[-5:]:
+                        if isinstance(delivery, dict):
+                            print(
+                                f"      文档交付：{delivery.get('path', '')} "
+                                f"SHA-256 {delivery.get('sha256', '')} "
+                                f"主人批准={delivery.get('owner_approved') is True}"
+                            )
                     file_expectation = step.get("file_content_expectation")
                     if isinstance(file_expectation, dict) and file_expectation.get("owner_confirmed") is True:
                         print(
