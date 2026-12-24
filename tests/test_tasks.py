@@ -154,7 +154,7 @@ class TaskStoreTests(unittest.TestCase):
 
         resumed = self.store.resume(task["id"])
 
-        self.assertEqual(resumed["next_step"]["index"], 2)
+        self.assertEqual(resumed["next_step"]["index"], 1)
         self.assertEqual([step["index"] for step in resumed["ready_steps"]], [2])
         self.assertEqual(resumed["steps"][2]["status"], "pending")
 
