@@ -510,11 +510,10 @@ class TaskStore:
                     raise ValueError(f"{label}的必需证据类型无效")
                 if label == "证据收集步骤" and (
                     not evidence or not set(evidence).issubset({
-                        "test_report", "file_inspection", "webpage_read",
-                        "file_batch", "file_content",
+                        "file_inspection", "file_batch", "file_content",
                     })
                 ):
-                    raise ValueError("证据收集步骤必须声明只读证据类型")
+                    raise ValueError("证据收集步骤目前仅支持本地只读文件证据类型")
                 normalized.append({
                     "index": new_index, "description": description.strip(),
                     "depends_on": sorted(dependencies), "required_evidence": list(evidence),
@@ -596,6 +595,8 @@ class TaskStore:
                     "status": "pending", "depends_on": list(dependencies),
                     **({"required_evidence": list(evidence)}
                        if evidence else {}),
+                    **({"execution_policy": "read_only_evidence"}
+                       if decision == "gather_evidence" else {}),
                     "status_history": [{
                         "type": "status", "from": None, "to": "pending", "at": self._now(),
                     }],

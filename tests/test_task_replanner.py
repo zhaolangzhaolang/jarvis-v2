@@ -145,6 +145,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(len(updated["steps"]), 3)
             self.assertEqual(updated["steps"][2]["description"], "只读检查项目配置文件")
             self.assertEqual(updated["steps"][2]["status"], "pending")
+            self.assertEqual(updated["steps"][2]["execution_policy"], "read_only_evidence")
             self.assertEqual(updated["plan_revision_history"][-1]["type"],
                              "owner_approved_evidence_append")
 
@@ -153,7 +154,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             store = TaskStore(home)
             task = store.create("目标", ["步骤一"])
             store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
-            with self.assertRaisesRegex(ValueError, "只读证据类型"):
+            with self.assertRaisesRegex(ValueError, "本地只读文件证据类型"):
                 store.save_plan_proposal(task["id"], {
                     "decision": "gather_evidence",
                     "rationale": "当前需要补充一项证据，但模型提出了写入型操作。",
@@ -192,6 +193,28 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(proposal["decision"], "gather_evidence")
             self.assertEqual(proposal["evidence_steps"][0]["required_evidence"],
                              ["file_inspection"])
+            replanner_prompt = brain.messages[1]["content"]
+            self.assertIn("file_inspection、file_batch、file_content", replanner_prompt)
+            self.assertIn("不得提出网页读取、网络访问", replanner_prompt)
+            self.assertIn("只读工具白名单约束", replanner_prompt)
+
+    def test_evidence_gathering_rejects_network_and_test_execution_evidence(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            for evidence_type in ("webpage_read", "test_report"):
+                with self.subTest(evidence_type=evidence_type):
+                    with self.assertRaisesRegex(ValueError, "本地只读文件证据类型"):
+                        store.save_plan_proposal(task["id"], {
+                            "decision": "gather_evidence",
+                            "rationale": "本次证据收集不应擅自接入网络或执行测试。",
+                            "evidence_steps": [{
+                                "description": "尝试收集额外证据",
+                                "depends_on": [1],
+                                "required_evidence": [evidence_type],
+                            }],
+                        })
 
     def test_evidence_steps_are_rejected_for_other_decisions(self):
         with tempfile.TemporaryDirectory() as home:

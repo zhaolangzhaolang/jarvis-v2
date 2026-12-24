@@ -1424,6 +1424,42 @@ class TestDesktopTaskExecution(unittest.TestCase):
         self.assertIn("等待外部批准", result)
         orchestrator.assert_not_called()
 
+    def test_evidence_step_uses_restricted_read_only_tool_allowlist(self):
+        task = {"id": "task-evidence", "goal": "补充证据"}
+        step = {"index": 2, "description": "只读检查配置文件",
+                "execution_policy": "read_only_evidence"}
+        tools = Mock()
+        plan = {"status": "routed"}
+        with (
+            patch.object(desktop, "prepare_task_step",
+                         return_value={"status": "ready", "task": task, "step": step}),
+            patch.object(desktop, "ExperienceStore"),
+            patch.object(desktop, "KnowledgeReasoner"),
+            patch.object(desktop, "CapabilityPlanner") as planner_cls,
+            patch.object(desktop, "DynamicExecutionPlanner"),
+            patch.object(desktop, "CapabilityGrowthEngine"),
+            patch.object(desktop, "AgentOrchestrator") as orchestrator,
+            patch.object(desktop, "ask_jarvis", return_value="已完成只读检查。") as ask,
+        ):
+            planner_cls.return_value.plan.return_value = plan
+            planner_cls.selected_tool_names.return_value = ["read_file", "inspect_file"]
+            orchestrator.return_value.run_one_step.side_effect = lambda *args, **kwargs: (
+                kwargs["execute"]("prompt", [], plan) and {
+                    "status": "reported",
+                    "attempt": {"tool_call_assessment": {"call_count": 0,
+                        "successful_returns": 0, "failed_calls": 0}},
+                    "verification": {"status": "needs_review", "issues": []},
+                    "execution_review": {"decision": "owner_review",
+                        "recommended_action": "review", "reason": "等待主人复核"},
+                    "result": "已完成只读检查。",
+                }
+            )
+            desktop.execute_desktop_task_step(
+                Mock(), Mock(), tools, Mock(), Mock(), "task-evidence", step_index=2,
+            )
+        planner_cls.selected_tool_names.assert_called_once_with(plan, step)
+        self.assertEqual(ask.call_args.kwargs["tool_names"], ["read_file", "inspect_file"])
+
     def test_reported_step_is_presented_without_auto_confirmation(self):
         task = {"id": "task-1", "goal": "完成一项工作"}
         step = {"index": 2, "description": "检查第二条独立分支"}

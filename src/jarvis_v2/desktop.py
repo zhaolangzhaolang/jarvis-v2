@@ -142,7 +142,7 @@ def execute_desktop_task_step(
         execute=lambda prompt, events, plan: ask_jarvis(
             brain, memory, tools, prompt, raise_model_errors=True,
             tool_events=events,
-            tool_names=CapabilityPlanner.selected_tool_names(plan) if plan else None,
+            tool_names=CapabilityPlanner.selected_tool_names(plan, step) if plan else None,
             owner_review_artifacts=owner_review_artifacts,
             repair_task_context={"task_id": task_id, "step_index": step["index"]},
         ),

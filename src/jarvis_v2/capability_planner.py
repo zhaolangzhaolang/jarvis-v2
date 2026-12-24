@@ -24,6 +24,17 @@ _APPLICATION_ALIASES = (
     "任务管理器", "task manager", "windows terminal",
 )
 
+# A Brain-generated evidence-gathering step is a distinct execution class.
+# Keep it to inspection/retrieval tools even if its description contains
+# words that would otherwise route to repair, application, or browser actions.
+_READ_ONLY_EVIDENCE_TOOLS = {
+    "workspace", "read_file", "search_files", "inspect_file", "analyze_project",
+    "browser_inspect", "browser_inspect_controls", "get_browser_task_context",
+    "verify_browser_evidence", "verify_file_deliverables",
+    "verify_file_content_expectation", "search_memory", "search_facts",
+    "related_facts", "time", "calc",
+}
+
 
 def _is_application_launch_request(normalized_goal: str) -> bool:
     """Recognize a launch verb paired with a supported Windows app alias."""
@@ -114,12 +125,17 @@ class CapabilityPlanner:
         return "\n".join(lines)
 
     @staticmethod
-    def selected_tool_names(plan: dict) -> list[str] | None:
-        """Return a conservative allowlist, or None when no route is recognized."""
+    def selected_tool_names(plan: dict, step: dict | None = None) -> list[str] | None:
+        """Return a conservative tool allowlist, including step-level restrictions."""
+        if isinstance(step, dict) and step.get("execution_policy") == "read_only_evidence":
+            # Evidence collection can use any registered read-only inspection
+            # tool; ordinary keyword routing may not recognize a model-authored
+            # step description. The policy remains bounded by the hard allowlist.
+            available = set(plan.get("available_tool_names", []))
+            return sorted(available & _READ_ONLY_EVIDENCE_TOOLS)
         if plan.get("status") != "routed":
             # A recognized unsupported capability must not fall through to
-            # ask_jarvis's unrestricted-tool mode (None). Keep the model
-            # tool-free so it can explain the gap without trying unrelated tools.
+            # ask_jarvis's unrestricted-tool mode (None).
             if plan.get("capability_gaps"):
                 return []
             return None

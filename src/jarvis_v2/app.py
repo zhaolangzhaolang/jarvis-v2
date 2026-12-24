@@ -753,15 +753,23 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    if step.get("execution_policy") == "read_only_evidence":
+        prompt += (
+            "\n\n本步骤属于主人批准的本地只读证据收集。只可读取、搜索、检查本地工作区文件，"
+            "或查看当前已打开的浏览器页面与控件；不得访问网络、运行测试或命令、写入或修改文件、"
+            "启动应用、点击链接、填写或提交网页表单、复制剪贴板，或执行任何会改变外部状态的操作。"
+            "若现有只读工具不足以收集所需证据，说明具体缺口并停止，不得尝试其他工具。"
+        )
     task_id = task.get("id")
-    if isinstance(task_id, str) and task_id.strip():
+    if (isinstance(task_id, str) and task_id.strip()
+            and step.get("execution_policy") != "read_only_evidence"):
         prompt += (
             "\n\n若本步骤需要交付文档，请调用 prepare_document_delivery，并同时传入当前任务 ID "
             f"{task_id} 和步骤编号 {step['index']}，将文档审批绑定到本次执行尝试。"
             "提案阶段只代表等待主人审阅，不代表文档已交付；请等待本次任务执行尝试正常报告后再批准。主人在本地终端执行 /approve-document 后，"
             "JARVIS 才会把写入后哈希复查结果追加到本次任务尝试。"
         )
-    else:
+    elif step.get("execution_policy") != "read_only_evidence":
         prompt += (
             "\n\n若本步骤需要交付文档，请先确认当前步骤属于已保存任务；"
             "只有存在有效任务 ID 时，才可创建带任务关联的文档交付提案。"
@@ -2317,7 +2325,7 @@ def main() -> None:
                         execute=lambda prompt, events, plan: ask_jarvis(
                             brain, memory, tools, prompt, raise_model_errors=True,
                             tool_events=events,
-                            tool_names=CapabilityPlanner.selected_tool_names(plan) if plan else None,
+                            tool_names=CapabilityPlanner.selected_tool_names(plan, step) if plan else None,
                             owner_review_artifacts=owner_review_artifacts,
                             repair_task_context={"task_id": task_id, "step_index": step["index"]},
                         ),

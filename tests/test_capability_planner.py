@@ -42,6 +42,41 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertNotIn("write_file", names)
         self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "read_file", "run_tests"})
 
+    def test_owner_approved_evidence_steps_cannot_route_to_mutating_tools(self):
+        result = self.planner.plan("修复代码并读取文件，运行测试，打开应用")
+        names = set(CapabilityPlanner.selected_tool_names(
+            result, {"execution_policy": "read_only_evidence"},
+        ))
+        self.assertTrue(names)
+        self.assertTrue(names.issubset({
+            "workspace", "read_file", "search_files", "inspect_file",
+            "analyze_project", "browser_inspect", "browser_inspect_controls",
+            "get_browser_task_context", "verify_browser_evidence",
+            "verify_file_deliverables", "verify_file_content_expectation",
+            "search_memory", "search_facts", "related_facts", "time", "calc",
+        }))
+        self.assertNotIn("run_tests", names)
+        self.assertNotIn("prepare_repair_change", names)
+        self.assertNotIn("open_application", names)
+        self.assertNotIn("browser_click_link", names)
+
+    def test_read_only_evidence_policy_uses_only_registered_inspection_tools_without_keyword_route(self):
+        result = self.planner.plan("请执行一项没有明确路由的只读调查")
+        names = set(CapabilityPlanner.selected_tool_names(
+            result, {"execution_policy": "read_only_evidence"},
+        ))
+        self.assertTrue(names)
+        self.assertTrue(names.issubset({
+            "workspace", "read_file", "search_files", "inspect_file",
+            "analyze_project", "browser_inspect", "browser_inspect_controls",
+            "get_browser_task_context", "verify_browser_evidence",
+            "verify_file_deliverables", "verify_file_content_expectation",
+            "search_memory", "search_facts", "related_facts", "time", "calc",
+        }))
+        self.assertNotIn("write_file", names)
+        self.assertNotIn("run_tests", names)
+        self.assertNotIn("open_application", names)
+
     def test_capability_development_routes_to_approval_based_repair_tools(self):
         result = self.planner.plan(
             "开发能力：本地浏览器读取；在主人批准具体代码变更后实现能力，并补充针对性测试"

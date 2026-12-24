@@ -76,8 +76,11 @@ class BrainTaskReplanner:
             '"evidence_steps":[{"description":"只读证据收集步骤","depends_on":[1],'
             '"required_evidence":["file_inspection"]}],"questions":[]}。'
             "只有确实需要改变后续计划时才选择 revise_plan，并提出最多10个 proposed_steps。"
-            "当判断为 gather_evidence 时，可提出最多10个 evidence_steps，描述可由现有工具完成的只读调查；"
-            "这些步骤必须经主人单独审阅批准后才会追加到任务计划。其他 decision 不得包含步骤。"
+            "当判断为 gather_evidence 时，可提出最多10个 evidence_steps，且目前仅限本地只读文件调查；"
+            "required_evidence 只能使用 file_inspection、file_batch、file_content。"
+            "不得提出网页读取、网络访问、测试/命令执行、文件写入、应用启动或其他外部状态变更。"
+            "这些步骤必须经主人单独审阅批准后才会追加到任务计划；批准后仍受只读工具白名单约束。"
+            "其他 decision 不得包含步骤。"
             "新增步骤编号由系统分配；depends_on只能引用当前已有步骤或更早提出的新增步骤。"
             "不得修改、删除、重排或重新解释任何既有步骤；已完成步骤必须原样保留。"
             "不得把工具报告等同于证据核验通过，不得将complete解释为任务已完成。"
