@@ -45,13 +45,44 @@ def _tool_outcome_summary(events: object) -> list[dict]:
             interpretation = "returned_success"
         else:
             interpretation = "returned_unclassified"
-        summaries.append({
+        summary = {
             "tool_name": str(event.get("tool_name", "unknown"))[:80],
             "call_status": call_status,
             "result_kind": kind,
             "operation_status": operation_status,
             "interpretation": interpretation,
-        })
+        }
+        # Carry only bounded, typed search metadata into replanning. File paths are
+        # untrusted workspace data: reject absolute paths, traversal, and controls.
+        if kind == "workspace_search":
+            for key in ("scanned_files", "match_count"):
+                value = evidence.get(key)
+                if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
+                    summary[key] = value
+            paths = evidence.get("matched_paths")
+            if isinstance(paths, list):
+                safe_paths = []
+                for path in paths[:10]:
+                    if not isinstance(path, str) or not path or len(path) > 240:
+                        continue
+                    parts = path.split("/")
+                    if (
+                        path.startswith("/")
+                        or __import__("re").match(r"^[A-Za-z]:", path)
+                        or "\\\\" in path
+                        or any(part in {"", ".", ".."} for part in parts)
+                        or any(ord(char) < 32 for char in path)
+                    ):
+                        continue
+                    if path not in safe_paths:
+                        safe_paths.append(path)
+                if safe_paths:
+                    summary["matched_paths"] = safe_paths
+        elif kind == "workspace_file_read":
+            value = evidence.get("content_chars")
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
+                summary["content_chars"] = value
+        summaries.append(summary)
     return summaries
 
 
