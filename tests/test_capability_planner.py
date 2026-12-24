@@ -29,6 +29,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "close_browser", "description": "关闭浏览器"}},
             {"type": "function", "function": {"name": "list_applications", "description": "列出允许启动的 Windows 应用"}},
             {"type": "function", "function": {"name": "open_application", "description": "启动允许的 Windows 应用"}},
+            {"type": "function", "function": {"name": "copy_to_clipboard", "description": "按主人明确指令复制内容到本机剪贴板"}},
         ]
         self.planner = CapabilityPlanner(self.registry)
 
@@ -199,6 +200,33 @@ class CapabilityPlannerTests(unittest.TestCase):
         ]
         result = self.planner.plan("请打开计算器")
         self.assertEqual(CapabilityPlanner.selected_tool_names(result), ["open_application"])
+
+
+    def test_routes_only_explicit_clipboard_requests_to_clipboard_tool(self):
+        for goal in (
+            "请把这段内容复制到剪贴板",
+            "将结果放到剪贴板",
+            "copy this to clipboard",
+        ):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                self.assertIn("clipboard", result["matched_categories"])
+                self.assertEqual(
+                    CapabilityPlanner.selected_tool_names(result),
+                    ["copy_to_clipboard"],
+                )
+
+    def test_generic_copy_request_does_not_route_to_clipboard(self):
+        result = self.planner.plan("请复制这段文字")
+        self.assertNotIn("clipboard", result["matched_categories"])
+        self.assertNotIn("copy_to_clipboard", CapabilityPlanner.selected_tool_names(result) or [])
+
+    def test_clipboard_route_does_not_expose_unregistered_tool(self):
+        self.registry.model_tool_specs.return_value = []
+        result = self.planner.plan("请把这段内容复制到剪贴板")
+        self.assertEqual(result["status"], "no_match")
+        self.assertEqual(CapabilityPlanner.selected_tool_names(result), None)
+
 
 
 if __name__ == "__main__":
