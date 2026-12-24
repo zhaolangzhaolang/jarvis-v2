@@ -848,6 +848,46 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn("raw result", prompt)
         self.assertIn("不能证明当前环境仍保持相同状态", prompt)
 
+    def test_dependency_handoff_preserves_evidence_events_beyond_last_three(self):
+        events = [
+            {
+                "tool_name": "write_file", "status": "success",
+                "result_length": 100,
+                "result_evidence": {
+                    "kind": "file_write", "path": "reports/research.md",
+                    "before_sha256": "a" * 64, "after_sha256": "b" * 64,
+                    "write_performed": True,
+                },
+            },
+            {"tool_name": "read_metadata", "status": "success", "result_length": 10},
+            {"tool_name": "format_summary", "status": "success", "result_length": 20},
+            {"tool_name": "record_note", "status": "success", "result_length": 30},
+        ]
+        task = {
+            "goal": "交付研究报告",
+            "steps": [
+                {
+                    "index": 1, "description": "生成研究报告", "status": "completed",
+                    "last_result": "报告已生成",
+                    "last_result_attempt_id": "attempt-report",
+                    "execution_attempts": [{
+                        "id": "attempt-report", "status": "reported",
+                        "tool_events": events,
+                    }],
+                },
+                {
+                    "index": 2, "description": "核验并交付", "status": "in_progress",
+                    "depends_on": [1], "execution_attempts": [],
+                },
+            ],
+        }
+
+        prompt = app.build_task_step_prompt(task, task["steps"][1])
+
+        self.assertIn("write_file", prompt)
+        self.assertIn("reports/research.md", prompt)
+        self.assertIn("file_write", prompt)
+        self.assertIn("record_note", prompt)
     def test_prompt_includes_ten_dependency_handoffs_and_discloses_omissions(self):
         steps = []
         for index in range(1, 12):
