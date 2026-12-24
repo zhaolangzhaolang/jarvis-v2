@@ -871,8 +871,11 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
             task = store.create("检查网页状态", ["确认页面出现成功提示"])
+            expectation = store.set_browser_expectation(task["id"], 1, "操作已保存")
             store.record_browser_evidence(task["id"], 1, "页面标题：订单状态\n正文：操作已保存")
-            result = store.verify_browser_evidence(task["id"], 1, "操作已保存")
+            result = store.verify_browser_evidence(task["id"], 1)
+            self.assertEqual(result["expectation_id"], expectation["id"])
+            self.assertTrue(result["expectation_owner_confirmed"])
             saved = store.get(task["id"])
             self.assertEqual(result["status"], "matched")
             self.assertEqual(result["method"], "case_insensitive_whitespace_normalized_substring")
@@ -888,28 +891,37 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
             task = store.create("检查状态", ["复查页面"])
+            store.set_browser_expectation(task["id"], 1, "已完成")
             store.record_browser_evidence(task["id"], 1, "页面仍在加载")
-            mismatch = store.verify_browser_evidence(task["id"], 1, "已完成")
+            mismatch = store.verify_browser_evidence(task["id"], 1)
             self.assertEqual(mismatch["status"], "not_matched")
             store.record_browser_evidence(task["id"], 1, "部分页面内容")
             data = store._read()
             data[0]["steps"][0]["browser_evidence"][-1]["truncated"] = True
             store._write(data)
-            uncertain = store.verify_browser_evidence(task["id"], 1, "已完成")
+            uncertain = store.verify_browser_evidence(task["id"], 1)
             self.assertEqual(uncertain["status"], "inconclusive")
             self.assertTrue(uncertain["evidence_truncated"])
             self.assertEqual(store.get(task["id"])["steps"][0]["status"], "pending")
 
-    def test_browser_evidence_verification_rejects_invalid_expectations(self):
+    def test_browser_evidence_verification_requires_owner_confirmed_expectation(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
             task = store.create("校验参数", ["复查"])
+            store.record_browser_evidence(task["id"], 1, "页面显示成功")
+            result = store.verify_browser_evidence(task["id"], 1)
+            self.assertEqual(result["status"], "inconclusive")
+            self.assertFalse(result["expectation_owner_confirmed"])
             for value in ("", "  ", "x" * 301, None):
                 with self.subTest(value=value):
                     with self.assertRaises(ValueError):
-                        store.verify_browser_evidence(task["id"], 1, value)
+                        store.set_browser_expectation(task["id"], 1, value)
             with self.assertRaises(ValueError):
-                store.verify_browser_evidence(task["id"], True, "文本")
+                store.set_browser_expectation(task["id"], True, "文本")
+            saved = store.set_browser_expectation(task["id"], 1, "  页面   显示成功  ")
+            self.assertEqual(saved["text"], "页面 显示成功")
+            self.assertEqual(saved["source"], "owner_desktop_confirmation")
+            self.assertTrue(saved["owner_confirmed"])
 
 if __name__ == "__main__":
     unittest.main()
