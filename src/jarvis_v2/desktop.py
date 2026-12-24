@@ -2518,7 +2518,13 @@ class JarvisDesktop:
             if task is None:
                 show_content("请先选择一个任务。")
                 return
-            self._execute_task(task["id"])
+            selected_scope = step_filter_var.get()
+            try:
+                selected_index = None if selected_scope == "all" else int(selected_scope)
+            except (TypeError, ValueError):
+                show_content("所选步骤编号无效。")
+                return
+            self._execute_task(task["id"], selected_index)
         ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
                    command=execute_selected_task).pack(side="left", padx=8)
         def set_selected_browser_expectation() -> None:
