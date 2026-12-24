@@ -115,6 +115,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"operation_status": "no_page"', prompt)
             self.assertIn('"operation_status": "read"', prompt)
             self.assertIn('"operation_status": "searched"', prompt)
+            self.assertNotIn('"tool_events"', prompt)
             self.assertIn('"scanned_files": 17', prompt)
             self.assertIn('"match_count": 3', prompt)
             self.assertIn('"matched_paths": ["src/jarvis/core.py"]', prompt)
