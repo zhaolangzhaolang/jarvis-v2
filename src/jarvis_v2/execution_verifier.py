@@ -238,6 +238,7 @@ def _verified_document_delivery_check(attempt: dict) -> dict | None:
         or evidence.get("kind") != "document_delivery"
         or evidence.get("result_status") != "delivered"
         or evidence.get("write_performed") is not True
+        or evidence.get("post_write_verified") is not True
         or evidence.get("operation") not in {"create", "replace"}
         or not isinstance(evidence.get("approval_id"), str)
         or not evidence.get("approval_id")
