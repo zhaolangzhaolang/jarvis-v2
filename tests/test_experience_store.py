@@ -116,6 +116,12 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertIn(current_id, context)
         self.assertNotIn("- [stale] ", context)
 
+    def test_prompt_identifies_failed_tool_and_error_type(self):
+        self.record(outcome="failed", verification_status="not_run")
+        context = self.store.prompt_context("Windows tests")
+        self.assertIn("失败工具=run_tests(TimeoutError)", context)
+        self.assertIn("失败类别=TimeoutError", context)
+
     def test_prompt_marks_experience_as_reference_not_instruction(self):
         self.record()
         context = self.store.prompt_context("Windows tests")
