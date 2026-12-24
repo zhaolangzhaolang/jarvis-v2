@@ -214,7 +214,10 @@ class ExperienceStore:
             raise ValueError("经验检索词必须为 1 到 300 个字符")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
             raise ValueError("经验条数必须在 1 到 20 之间")
-        if statuses is not None and (not isinstance(statuses, set) or not statuses <= {"verified", "unverified", "stale", "revoked"}):
+        if statuses is not None and (
+            not isinstance(statuses, set)
+            or not statuses <= {"verified", "unverified", "stale", "revoked"}
+        ):
             raise ValueError("经验状态筛选包含无效状态")
         terms = {word.lower() for word in re.findall(r"[a-zA-Z0-9_]{2,}|[\u4e00-\u9fff]{2,}", query)}
         matches = [
