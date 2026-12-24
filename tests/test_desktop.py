@@ -1592,3 +1592,62 @@ class TestDesktopModelConnectionProbe(unittest.TestCase):
         instance.brain.test_connection.assert_not_called()
         instance.model_test_button.configure.assert_not_called()
 
+
+
+class TestDesktopBrainTaskReplanning(unittest.TestCase):
+    def test_desktop_execution_uses_brain_replanner_and_surfaces_owner_proposal(self):
+        task_store = Mock()
+        tools = Mock()
+        tools.task_store = task_store
+        step = {"index": 1, "description": "读取项目文件", "status": "pending"}
+        prepared = {"status": "ready", "step": step}
+        proposal = {
+            "proposal_id": "proposal-123",
+            "status": "pending_review",
+            "decision": "revise_plan",
+            "rationale": "真实读取结果表明还需要检查配置文件，才能完成可靠判断。",
+            "proposed_steps": [{
+                "index": 2, "description": "检查项目配置文件", "depends_on": [1],
+            }],
+        }
+        outcome = {
+            "status": "reported",
+            "result": "已读取 README。",
+            "attempt": {"tool_events": []},
+            "verification": {
+                "status": "evidence_verified", "issues": [],
+                "ready_for_owner_review": True,
+            },
+            "execution_review": {
+                "decision": "owner_review", "recommended_action": "请主人复核",
+                "reason": "证据已核验", "knowledge_advisory": None,
+            },
+            "replanning_proposal": proposal,
+        }
+        agent = Mock()
+        agent.run_one_step.return_value = outcome
+        brain = Mock(is_configured=True)
+        with (
+            patch.object(desktop, "prepare_task_step", return_value=prepared),
+            patch.object(desktop, "AgentOrchestrator", return_value=agent) as orchestrator,
+            patch.object(desktop, "CapabilityPlanner"),
+            patch.object(desktop, "DynamicExecutionPlanner"),
+            patch.object(desktop, "BrainTaskReplanner") as replanner,
+            patch.object(desktop, "CapabilityGrowthEngine"),
+            patch.object(desktop, "ExperienceStore"),
+            patch.object(desktop, "KnowledgeReasoner"),
+            patch.object(desktop, "ask_jarvis", return_value="已读取 README。"),
+        ):
+            rendered = desktop.execute_desktop_task_step(
+                brain, Mock(), tools, Mock(), Mock(),
+                "task-123", 1,
+            )
+
+        kwargs = orchestrator.call_args.kwargs
+        replanner.assert_called_once_with(brain, task_store)
+        self.assertIs(kwargs["task_replanner"], replanner.return_value)
+        self.assertIn("proposal-123", rendered)
+        self.assertIn("检查项目配置文件", rendered)
+        self.assertIn("/task-proposal-approve task-123 proposal-123", rendered)
+        self.assertIn("批准前不会改变当前计划", rendered)
+

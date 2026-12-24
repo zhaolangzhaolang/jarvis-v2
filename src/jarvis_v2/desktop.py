@@ -21,6 +21,7 @@ from .capability_planner import CapabilityPlanner
 from .capability_growth import CapabilityGrowthEngine
 from .capability_registry import CapabilityRegistry
 from .dynamic_planner import DynamicExecutionPlanner
+from .task_replanner import BrainTaskReplanner
 from .evolution import Evolution
 from .experience_store import ExperienceStore
 from .knowledge_reasoner import KnowledgeReasoner
@@ -122,6 +123,7 @@ def execute_desktop_task_step(
         tools.task_store,
         planner=CapabilityPlanner(tools),
         dynamic_planner=DynamicExecutionPlanner(),
+        task_replanner=BrainTaskReplanner(brain, tools.task_store),
         growth_engine=CapabilityGrowthEngine(
             evolution, capability_registry=capabilities,
         ),
@@ -164,6 +166,29 @@ def execute_desktop_task_step(
         f"判断依据：{review.get('reason', '')}",
     ])
     lines.extend(format_knowledge_advisory(review.get("knowledge_advisory")))
+    replan = outcome.get("replanning_proposal")
+    if replan:
+        lines.append(
+            f"大脑已生成动态计划提案 {replan.get('proposal_id', 'unknown')} "
+            f"[{replan.get('status', 'unknown')}]，决策：{replan.get('decision', 'unknown')}。"
+        )
+        lines.append(f"调整理由：{replan.get('rationale', '')}")
+        for proposed_step in replan.get("proposed_steps", []):
+            lines.append(
+                f"建议追加第 {proposed_step.get('index', '?')} 步："
+                f"{proposed_step.get('description', '')} "
+                f"（依赖：{proposed_step.get('depends_on', [])}）"
+            )
+        lines.append(
+            f"该提案已持久化；批准前不会改变当前计划。"
+            f"CLI 可使用 /task-proposals {task_id} 查看，"
+            f"并通过 /task-proposal-approve {task_id} "
+            f"{replan.get('proposal_id', '提案ID')} | <审阅说明> 批准追加。"
+        )
+    elif outcome.get("replanning_error"):
+        lines.append(
+            f"动态重规划暂不可用，本次执行结果已保留：{outcome['replanning_error']}"
+        )
     if outcome.get("growth_proposal"):
         proposal = outcome["growth_proposal"]
         lines.append(
