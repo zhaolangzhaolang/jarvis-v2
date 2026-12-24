@@ -16,6 +16,7 @@ from .repair_log import read_repair_history, read_repair_recovery, read_repair_b
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
+from .document_delivery import execute_approved_document_delivery
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
@@ -40,6 +41,7 @@ SYSTEM = (
     "默认优先指定最小精确测试目标 test_file.py::TestClass::test_method；无法准确定位时才选单个测试文件，最后才选 all。验证最多 300 秒；failed/timeout 都保留现场并如实报告，不自动回滚或重试。"
     "授权绑定精确路径、原文件 SHA-256 或目标不存在状态、拟议内容和 diff；文件状态变化、授权重复使用或授权无效均拒绝执行。现有文件替换前自动备份；新文件使用独占创建，绝不覆盖已有路径。"
     "不得越出工作区或绕过工作区保护。"
+    "独立文档交付（Markdown、TXT、CSV、JSON）使用 prepare_document_delivery，不要套用代码修复批次；先展示完整 diff，只有主人在本地终端输入 /approve-document 授权码才写入。文档交付不自动运行代码测试，写入后可用 inspect_file 复查；不得把写入成功说成语义或事实验收通过。"
 
     "处理故障时可先调用 find_repair_patterns 和 find_repair_experience；历史经验不能代替当前源码和测试证据。"
     "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
@@ -1166,7 +1168,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
+            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -2222,6 +2224,14 @@ def main() -> None:
                 print(find_repair_patterns(user_text[11:]))
             except (ValueError, OSError) as exc:
                 print(f"工程知识检索失败：{exc}")
+            continue
+        if user_text.startswith("/approve-document "):
+            approval_id = user_text[len("/approve-document "):].strip()
+            try:
+                print("JARVIS: 执行主人明确批准的文档交付：")
+                print(execute_approved_document_delivery(approval_id))
+            except (ValueError, OSError) as exc:
+                print(f"文档交付失败：{exc}")
             continue
         if user_text.startswith("/approve-repair-batch "):
             approval_id = user_text[len("/approve-repair-batch "):].strip()

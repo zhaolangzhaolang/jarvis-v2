@@ -13,6 +13,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
+            {"type": "function", "function": {"name": "prepare_document_delivery", "description": "准备待审批的独立文档交付"}},
             {"type": "function", "function": {"name": "verify_file_deliverables", "description": "只读核验已批准的文件交付哈希"}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览文件变更"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
@@ -95,6 +96,7 @@ class CapabilityPlannerTests(unittest.TestCase):
                 self.assertIn("file_change", result["matched_categories"])
                 self.assertTrue({
                     "inspect_file", "preview_file_change", "prepare_repair_change",
+                    "prepare_document_delivery",
                 }.issubset(names))
                 self.assertNotIn("write_file", names)
 
@@ -106,6 +108,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("browser_navigate", names)
         self.assertIn("read_webpage", names)
         self.assertIn("prepare_repair_change", names)
+        self.assertIn("prepare_document_delivery", names)
 
     def test_routes_browser_goals_to_real_browser_tools(self):
         result = self.planner.plan("请打开浏览器网页并检查当前页面，再点击继续链接")
