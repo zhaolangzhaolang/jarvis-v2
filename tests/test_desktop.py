@@ -1030,6 +1030,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
             "browser_expectation": {"id": "expect-1", "text": "保存成功", "source": "owner_desktop_confirmation",
                                     "owner_confirmed": True, "recorded_at": "2026-12-23T09:11:00Z"},
             "browser_verifications": [{"id": "verify-1", "status": "matched", "expectation_id": "expect-1",
+                                       "expectation_owner_confirmed": True, "evidence_id": "browser-1",
                                        "reason": "页面证据包含预期文本"}],
         }]}
         rendered = desktop.task_evidence_review_snapshot(task)
@@ -1041,7 +1042,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("BROWSER REVIEW  browser-1", rendered)
         self.assertIn("OWNER-CONFIRMED BROWSER EXPECTATION  expect-1", rendered)
         self.assertIn("保存成功", rendered)
-        self.assertIn("BROWSER VERIFICATION  matched / verify-1 / expectation expect-1", rendered)
+        self.assertIn("BROWSER VERIFICATION  CURRENT / matched / verify-1 / expectation expect-1 / evidence browser-1", rendered)
         self.assertIn("页面复查：成功", rendered)
         self.assertIn("EVIDENCE STATUS  needs_review", rendered)
         self.assertIn("尚未核验必需证据：test_report", rendered)
