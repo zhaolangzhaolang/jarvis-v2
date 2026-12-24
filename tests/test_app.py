@@ -700,6 +700,42 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("不能证明文件现在仍相同", prompt)
         self.assertIn("检查当前文件。\n[", prompt)
 
+    def test_prompt_includes_owner_confirmed_document_structure_requirements(self):
+        task = {"goal": "交付结构完整的研究报告", "id": "task-structure-123"}
+        step = {
+            "index": 4,
+            "description": "核验报告结构",
+            "status": "in_progress",
+            "required_evidence": ["document_structure"],
+            "document_structure_expectation": {
+                "id": "structure-expect-1",
+                "path": "reports/research.md",
+                "required_sections": ["Executive Summary", "Findings", "Conclusion"],
+                "source": "owner_confirmation",
+                "owner_confirmed": True,
+            },
+            "document_structure_verifications": [{
+                "id": "structure-check-old", "status": "not_matched",
+                "path": "reports/research.md", "missing_sections": ["Conclusion"],
+            }],
+        }
+        prompt = app.build_task_step_prompt(task, step)
+        self.assertIn("主人确认的文档结构验收标准", prompt)
+        self.assertIn("reports/research.md", prompt)
+        self.assertIn("Executive Summary", prompt)
+        self.assertIn("verify_document_structure", prompt)
+        self.assertIn("历史文档结构核验", prompt)
+
+    def test_prompt_requests_owner_standard_when_document_structure_is_required_but_unset(self):
+        task = {"goal": "交付报告", "id": "task-structure-unset"}
+        step = {
+            "index": 1, "description": "核验报告结构", "status": "in_progress",
+            "required_evidence": ["document_structure"],
+        }
+        prompt = app.build_task_step_prompt(task, step)
+        self.assertIn("主人尚未在任务中心设置必需章节/字段标准", prompt)
+        self.assertIn("不得由模型自行编造或确认标准", prompt)
+
     def test_document_delivery_prompt_binds_approval_to_current_task_step(self):
         task = {"goal": "生成研究报告", "id": "task-doc-123"}
         step = {"index": 3, "description": "交付 Markdown 报告", "status": "in_progress"}
