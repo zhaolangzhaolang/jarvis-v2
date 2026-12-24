@@ -55,3 +55,6 @@ jobs:
       - name: Run offline browser workflow end-to-end smoke test
         run: python -m jarvis_v2.runtime_smoke --browser-only
         timeout-minutes: 5
+      - name: Run task process restart recovery smoke test
+        run: python -m jarvis_v2.runtime_smoke --recovery-only
+        timeout-minutes: 5
