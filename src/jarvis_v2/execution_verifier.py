@@ -473,7 +473,7 @@ def verify_execution_evidence(step: dict) -> dict:
         )
 
     if not checks and not issues:
-        issues.append("没有发现足以独立核验的测试通过报告、写入后文件哈希复核、公开网页来源读取或主人批准文件批次核验。")
+        issues.append("没有发现足以独立核验的测试报告、文件写入、公开网页来源、主人批准文件批次或文档交付证据。")
     requirements_met = not missing
 
     return {
