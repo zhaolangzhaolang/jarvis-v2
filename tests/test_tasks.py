@@ -20,6 +20,8 @@ class TaskStoreTests(unittest.TestCase):
                 "type": "capability_investigation",
                 "execution_attempt_id": "original-attempt",
                 "target": "tests/test_core.py",
+                "capability_id": "windows_core",
+                "capability_version": "1.0",
                 "root_cause_verified": False,
             },
             step_dependencies={2: [1], 3: [2]},
@@ -42,6 +44,25 @@ class TaskStoreTests(unittest.TestCase):
         )
         self.store.confirm_step(task["id"], 2, "已复现，结构化测试报告通过核验")
         return task["id"], attempt["id"]
+
+    @staticmethod
+    def _registry_sync_result(task):
+        context = task["context"]
+        diagnosis = dict(context["root_cause_diagnosis"])
+        diagnosis["status"] = "owner_confirmed"
+        diagnosis["registry_sync"] = {"status": "succeeded", "completed_at": "2026-12-24T00:00:00Z"}
+        return {
+            "capability_id": context["capability_id"],
+            "version": context["capability_version"],
+            "verification": {
+                "follow_up": {
+                    "status": "investigation_required",
+                    "investigation_task_id": task["id"],
+                    "root_cause_verified": True,
+                    "root_cause_diagnosis": diagnosis,
+                },
+            },
+        }
 
     def test_investigation_diagnosis_requires_structured_evidence_and_owner_review(self):
         task_id, attempt_id = self._completed_investigation_reproduction()
@@ -76,7 +97,9 @@ class TaskStoreTests(unittest.TestCase):
             reviewed["context"]["root_cause_diagnosis"]["registry_sync"]["status"],
             "pending",
         )
-        finalized = self.store.finalize_investigation_root_cause_sync(task_id)
+        finalized = self.store.finalize_investigation_root_cause_sync(
+            task_id, self._registry_sync_result(reviewed),
+        )
         self.assertTrue(finalized["context"]["root_cause_verified"])
         self.assertEqual(
             finalized["context"]["root_cause_diagnosis"]["status"], "owner_confirmed"
@@ -137,16 +160,38 @@ class TaskStoreTests(unittest.TestCase):
         )
         self.assertFalse(retried["context"]["root_cause_verified"])
 
-        completed = self.store.finalize_investigation_root_cause_sync(task_id)
+        completed = self.store.finalize_investigation_root_cause_sync(
+            task_id, self._registry_sync_result(retried),
+        )
         self.assertTrue(completed["context"]["root_cause_verified"])
         self.assertEqual(
             completed["context"]["root_cause_diagnosis"]["registry_sync"]["status"],
             "succeeded",
         )
         self.assertEqual(
-            self.store.finalize_investigation_root_cause_sync(task_id),
+            self.store.finalize_investigation_root_cause_sync(
+                task_id, self._registry_sync_result(completed),
+            ),
             completed,
         )
+
+    def test_root_cause_finalization_requires_matching_registry_record(self):
+        task_id, _attempt_id = self._completed_investigation_reproduction()
+        self.store.record_investigation_diagnosis(task_id, {
+            "root_cause": "初始化顺序错误",
+            "reproduction_summary": "复现报告通过",
+            "impact": "启动阶段受影响",
+            "evidence": ["结构化测试报告"],
+            "uncertainties": [],
+        })
+        pending = self.store.confirm_investigation_root_cause(task_id, "已审阅。")
+        with self.assertRaisesRegex(ValueError, "缺少能力记录同步结果"):
+            self.store.finalize_investigation_root_cause_sync(task_id, None)
+        wrong_record = self._registry_sync_result(pending)
+        wrong_record["verification"]["follow_up"]["investigation_task_id"] = "another-task"
+        with self.assertRaisesRegex(ValueError, "能力记录未证明"):
+            self.store.finalize_investigation_root_cause_sync(task_id, wrong_record)
+        self.assertFalse(self.store.get(task_id)["context"]["root_cause_verified"])
 
     def test_investigation_root_cause_review_rejects_stale_reproduction_attempt(self):
         task_id, _attempt_id = self._completed_investigation_reproduction()
