@@ -115,7 +115,7 @@ class DocumentDeliveryPanel:
         right = ttk.Frame(body)
         right.pack(side="left", fill="both", expand=True)
         self._preview = scrolledtext.ScrolledText(
-            right, wrap="none", font=("Consolas", 9), undo=False,
+            right, wrap="word", font=("Consolas", 9), undo=False,
         )
         self._preview.pack(fill="both", expand=True)
         self._preview.insert("1.0", "没有待审阅的文档提案。")
