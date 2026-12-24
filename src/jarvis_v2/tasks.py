@@ -1037,8 +1037,24 @@ class TaskStore:
                 raise ValueError("文件内容验收标准已变化，拒绝记录过期核验")
             batches = step.get("owner_approved_repair_batches", [])
             batch = batches[-1] if isinstance(batches, list) and batches else None
-            if not isinstance(batch, dict) or batch.get("batch_id") != verification.get("batch_id"):
-                raise ValueError("主人审批文件批次已变化，拒绝记录过期核验")
+            path = verification.get("path")
+            digest = verification.get("current_sha256")
+            approved_file = next(
+                (item for item in batch.get("files", [])
+                 if isinstance(item, dict) and item.get("path") == path
+                 and item.get("write_status") == "written"),
+                None,
+            ) if isinstance(batch, dict) else None
+            if (
+                not isinstance(batch, dict)
+                or batch.get("batch_id") != verification.get("batch_id")
+                or batch.get("status") != "verified"
+                or path != expectation.get("path")
+                or not isinstance(approved_file, dict)
+                or not isinstance(digest, str)
+                or digest != approved_file.get("proposed_sha256")
+            ):
+                raise ValueError("主人审批文件批次、文件路径或当前哈希已变化，拒绝记录核验")
             record = {
                 "id": uuid.uuid4().hex[:12],
                 "status": verification["status"],
