@@ -3149,12 +3149,6 @@ class JarvisDesktop:
             )
             explanation.pack(side="left", fill="both", expand=True)
             explanation.configure(state="disabled")
-            for item in candidates:
-                choices.insert(
-                    "end",
-                    f"[{item['task_priority'].upper()}] {item['goal'][:30]} / STEP {item['step_index']}",
-                )
-
             def show_candidate(_event: Any = None) -> None:
                 selected = choices.curselection()
                 if not selected:
