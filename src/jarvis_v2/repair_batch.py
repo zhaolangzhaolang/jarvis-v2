@@ -134,6 +134,7 @@ def execute_approved_repair_batch(approval_id: str) -> str:
     pending = _PENDING_BATCHES.pop(approval_id.strip(), None)
     if pending is None:
         raise ValueError("批次授权不存在、已使用或已过期；请重新生成提案")
+    batch_id = secrets.token_urlsafe(18)
 
     changes = pending["changes"]
     expected = pending["previews"]
@@ -144,6 +145,7 @@ def execute_approved_repair_batch(approval_id: str) -> str:
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             return json.dumps({
                 "status": "preflight_failed",
+                "batch_id": batch_id,
                 "operation": "batch",
                 "approval_consumed": True,
                 "written_files": [],
@@ -175,7 +177,6 @@ def execute_approved_repair_batch(approval_id: str) -> str:
             }, ensure_ascii=False, indent=2)
         fresh.append(preview)
 
-    batch_id = secrets.token_urlsafe(18)
     task_context = pending.get("task_context")
     try:
         record_repair_batch_event(
