@@ -228,6 +228,29 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertEqual(CapabilityPlanner.selected_tool_names(result), None)
 
 
+    def test_routes_natural_word_order_for_allowlisted_windows_app_launches(self):
+        for goal in (
+            "帮我把计算器打开",
+            "请把记事本启动一下",
+            "运行任务管理器",
+            "调出文件资源管理器",
+            "Please launch Windows Terminal",
+            "open Paint",
+        ):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("application_control", result["matched_categories"])
+                self.assertTrue({"list_applications", "open_application"}.issubset(names))
+                self.assertNotIn("calc", names)
+
+    def test_app_name_without_launch_intent_does_not_trigger_application_tools(self):
+        result = self.planner.plan("我平时经常使用计算器")
+        self.assertNotIn("application_control", result["matched_categories"])
+        self.assertNotIn("open_application", CapabilityPlanner.selected_tool_names(result) or [])
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
