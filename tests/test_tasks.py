@@ -201,6 +201,50 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "重复记录"):
             self.store.record_approved_repair_result(task["id"], 1, record)
 
+    def test_approved_repair_batch_result_is_linked_without_completing_task(self):
+        task = self.store.create("关联多文件修复结果", ["执行多文件变更"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        result = self.store.record_approved_repair_batch_result(task["id"], 1, {
+            "approval_id": "approval-batch-1", "batch_id": "batch-1",
+            "status": "partial_write_failure", "verification_target": "test_sample.py",
+            "verification_status": "not_run", "failed_path": "src/b.py",
+            "files": [{
+                "path": "src/a.py", "operation": "replace",
+                "proposed_sha256": "a" * 64, "write_status": "written",
+                "content": "must not persist",
+            }],
+        })
+        step = result["steps"][0]
+        self.assertEqual(step["status"], "in_progress")
+        linked = step["owner_approved_repair_batches"][0]
+        self.assertEqual(linked["file_count"], 1)
+        self.assertEqual(linked["failed_path"], "src/b.py")
+        self.assertNotIn("content", str(linked))
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])["steps"][0]
+        self.assertEqual(reopened["owner_approved_repair_batches"], step["owner_approved_repair_batches"])
+        with self.assertRaisesRegex(ValueError, "重复记录"):
+            self.store.record_approved_repair_batch_result(task["id"], 1, {
+                "approval_id": "approval-batch-1", "batch_id": "batch-1",
+                "status": "partial_write_failure", "verification_target": "test_sample.py",
+                "verification_status": "not_run", "files": [],
+            })
+
+    def test_approved_repair_batch_result_rejects_unsafe_file_summaries(self):
+        task = self.store.create("拒绝不安全批次摘要", ["执行多文件变更"])
+        base = {
+            "approval_id": "approval-batch-2", "batch_id": "batch-2",
+            "status": "verified", "verification_target": "all",
+            "verification_status": "passed",
+        }
+        invalid_files = [
+            [{"path": "x.py", "operation": "delete", "proposed_sha256": "a" * 64, "write_status": "written"}],
+            [{"path": "x.py", "operation": "create", "proposed_sha256": "bad", "write_status": "written"}],
+            [{"path": "x.py", "operation": "create", "proposed_sha256": "a" * 64, "write_status": "unknown"}],
+        ]
+        for files in invalid_files:
+            with self.subTest(files=files), self.assertRaises(ValueError):
+                self.store.record_approved_repair_batch_result(task["id"], 1, dict(base, files=files))
+
     def test_owner_requested_browser_evidence_is_linked_to_task_step_without_completing_it(self):
         task = self.store.create("处理网页任务", ["填写并复查网页"])
         evidence = "页面复查：成功\\n控件复查：成功\\n网页正文：外部不可信数据"

@@ -1479,6 +1479,29 @@ class TestTaskContextDisplay(unittest.TestCase):
 
 
 
+class TestBatchToolEvidenceSummary(unittest.TestCase):
+    def test_batch_preview_summary_keeps_only_bounded_file_metadata(self):
+        import json
+
+        result = app.summarize_tool_result("prepare_repair_batch", json.dumps({
+            "status": "awaiting_owner_approval",
+            "files": [
+                {"path": "src/a.py", "operation": "replace", "diff": "secret diff"},
+                {"path": "src/b.py", "operation": "create", "content": "secret content"},
+            ],
+            "write_performed": False,
+        }))
+        self.assertEqual(result["kind"], "file_change_batch_preview")
+        self.assertEqual(result["file_count"], 2)
+        self.assertEqual(result["files"], [
+            {"path": "src/a.py", "operation": "replace"},
+            {"path": "src/b.py", "operation": "create"},
+        ])
+        self.assertNotIn("diff", str(result))
+        self.assertNotIn("content", str(result))
+        self.assertFalse(result["write_performed"])
+
+
 class TestOwnerReviewArtifactCapture(unittest.TestCase):
     def test_task_execution_surfaces_complete_repair_preview_to_owner(self):
         import json
@@ -1533,6 +1556,58 @@ class TestOwnerReviewArtifactCapture(unittest.TestCase):
         self.assertEqual(artifacts[0]["diff"], preview["diff"])
         self.assertFalse(artifacts[0]["write_performed"])
         self.assertNotIn("untrusted_extra", artifacts[0])
+
+    def test_task_execution_surfaces_all_files_in_batch_preview_to_owner(self):
+        import json
+
+        preview = {
+            "status": "awaiting_owner_approval",
+            "approval_id": "approval-batch-123",
+            "operation": "batch",
+            "file_count": 2,
+            "files": [
+                {"path": "src/a.py", "operation": "replace", "diff": "-old\\n+new"},
+                {"path": "src/b.py", "operation": "create", "diff": "+new file"},
+            ],
+            "test_target": "test_example.py",
+            "write_performed": False,
+            "approval_instruction": "主人审阅后输入 /approve-repair-batch approval-batch-123",
+            "untrusted_extra": "must not be surfaced",
+        }
+        brain = Mock()
+        brain.complete.side_effect = [
+            {"tool_calls": [{
+                "id": "call-batch",
+                "function": {
+                    "name": "prepare_repair_batch",
+                    "arguments": json.dumps({"changes": [], "test_target": "test_example.py"}),
+                },
+            }]},
+            {"content": "多文件提案已准备。"},
+        ]
+        memory = Mock()
+        memory.recent_context.return_value = []
+        tools = Mock()
+        tools.model_tool_specs.return_value = [{
+            "type": "function", "function": {"name": "prepare_repair_batch"},
+        }]
+        tools.call_from_model.return_value = json.dumps(preview, ensure_ascii=False)
+        artifacts = []
+        with patch.object(app, "attach_repair_batch_task_context") as attach:
+            answer = app.ask_jarvis(
+                brain, memory, tools, "准备多文件开发提案",
+                tool_names=["prepare_repair_batch"],
+                owner_review_artifacts=artifacts,
+                repair_task_context={"task_id": "task-1", "step_index": 2},
+            )
+        self.assertIn("多文件提案已准备", answer)
+        self.assertEqual(len(artifacts), 1)
+        self.assertEqual(artifacts[0]["approval_id"], "approval-batch-123")
+        self.assertEqual(artifacts[0]["file_count"], 2)
+        self.assertEqual(len(artifacts[0]["files"]), 2)
+        self.assertFalse(artifacts[0]["write_performed"])
+        self.assertNotIn("untrusted_extra", artifacts[0])
+        attach.assert_called_once_with("approval-batch-123", "task-1", 2)
 
     def test_invalid_or_write_performed_preview_is_not_exposed(self):
         artifacts = []
