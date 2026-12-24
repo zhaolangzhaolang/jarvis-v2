@@ -694,6 +694,84 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("不能视为当前完成证据", prompt)
         self.assertIn("只处理第 2 步", prompt)
 
+    def test_prompt_includes_bounded_attempt_scoped_tool_evidence_without_raw_payloads(self):
+        task = {"goal": "验证任务工具证据", "id": "task-tool-evidence"}
+        step = {
+            "index": 1,
+            "description": "根据上次工具执行结果继续核验",
+            "status": "in_progress",
+            "execution_attempts": [
+                {
+                    "id": "attempt-old",
+                    "status": "failed",
+                    "tool_events": [{
+                        "tool_name": "old_tool", "status": "success",
+                        "result_length": 12,
+                    }],
+                },
+                {
+                    "id": "attempt-a",
+                    "status": "failed",
+                    "started_at": "2026-12-24T08:00:00+00:00",
+                    "ended_at": "2026-12-24T08:01:00+00:00",
+                    "tool_call_assessment": {
+                        "call_count": 2, "successful_returns": 1,
+                        "failed_calls": 1, "later_success_after_failure": True,
+                    },
+                    "tool_events": [{
+                        "tool_name": "write_file", "status": "failed",
+                        "result_length": 80, "error_type": "PermissionError",
+                        "result_evidence": {
+                            "kind": "file_write", "path": "C:/workspace/config.ini",
+                            "result_status": "permission_denied",
+                            "write_performed": False,
+                        },
+                        "arguments": {"secret": "must-not-appear"},
+                        "result": "raw tool response must-not-appear",
+                    }],
+                },
+                {
+                    "id": "attempt-b",
+                    "status": "reported",
+                    "started_at": "2026-12-24T08:02:00+00:00",
+                    "ended_at": "2026-12-24T08:03:00+00:00",
+                    "tool_events": [{
+                        "tool_name": "inspect_file", "status": "success",
+                        "result_length": 240,
+                        "result_evidence": {
+                            "kind": "file_inspection",
+                            "sha256": "a" * 64,
+                        },
+                    }],
+                },
+                {
+                    "id": "attempt-current",
+                    "status": "running",
+                    "tool_events": [{
+                        "tool_name": "read_current_state", "status": "success",
+                        "result_length": 16,
+                    }],
+                },
+            ],
+        }
+
+        prompt = app.build_task_step_prompt(task, step)
+
+        self.assertIn("attempt-a", prompt)
+        self.assertIn("attempt-b", prompt)
+        self.assertIn("attempt-current", prompt)
+        self.assertNotIn("attempt-old", prompt)
+        self.assertIn("write_file", prompt)
+        self.assertIn("permission_denied", prompt)
+        self.assertIn("inspect_file", prompt)
+        self.assertIn("later_success_after_failure", prompt)
+        self.assertIn("外部观察和元数据", prompt)
+        self.assertIn("不能证明当前环境状态", prompt)
+        self.assertNotIn("must-not-appear", prompt)
+        self.assertNotIn("raw tool response", prompt)
+        self.assertNotIn('"arguments"', prompt)
+        self.assertNotIn('"result":', prompt)
+
     def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
         task = {"goal": "验证文件修改", "id": "task123"}
         step = {
