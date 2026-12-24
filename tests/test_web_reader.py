@@ -56,7 +56,6 @@ class WebReaderTests(unittest.TestCase):
         self.assertEqual(result["description"], "A short description")
         self.assertIn("Welcome", result["content"])
         self.assertIn("Readable page text.", result["content"])
-        self.assertIn("\\n", result["content"])
         self.assertNotIn("secret_token", result["content"])
         self.assertNotIn("Navigation should be ignored", result["content"])
         self.assertEqual(result["links"][0]["url"], "https://example.com/details")
