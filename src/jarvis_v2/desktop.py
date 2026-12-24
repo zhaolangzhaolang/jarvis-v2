@@ -48,6 +48,8 @@ def execute_desktop_task_step(
     step = prepared.get("step")
     if status == "completed":
         return f"任务 {task_id} 已全部完成。"
+    if status == "step_completed":
+        return f"所选任务步骤 {step.get('index')} 已完成，无需重复执行。"
     if status == "blocked":
         return (
             f"任务当前被阻塞，不能越过第 {step.get('index')} 步："
