@@ -717,6 +717,26 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             }, ensure_ascii=False)
             + "。交付文件写入并完成批次哈希核验后，可调用 verify_file_content_expectation 做字面子串检查；匹配不代表语义或事实准确。"
         )
+    document_deliveries = step.get("document_deliveries", [])
+    if isinstance(document_deliveries, list) and document_deliveries:
+        bounded_deliveries = []
+        for delivery in document_deliveries[-5:]:
+            if not isinstance(delivery, dict):
+                continue
+            bounded_deliveries.append({
+                "path": str(delivery.get("path", ""))[:300],
+                "sha256": str(delivery.get("sha256", ""))[:64],
+                "artifact_format": str(delivery.get("artifact_format", ""))[:20],
+                "owner_approved": delivery.get("owner_approved") is True,
+                "post_write_verified": delivery.get("post_write_verified") is True,
+                "recorded_at": str(delivery.get("recorded_at", ""))[:40],
+            })
+        if bounded_deliveries:
+            prompt += (
+                "\\n\\n当前任务步骤历史文档交付记录（只证明当时获批写入且写入后哈希匹配；"
+                "不能证明文件现在仍相同，也不代表语义或事实准确性）。继续使用前请检查当前文件。\\n"
+                + json.dumps(bounded_deliveries, ensure_ascii=False)
+            )
     current_file_batches = _bounded_file_batch_records(
         step.get("owner_approved_repair_batches", [])
     )
