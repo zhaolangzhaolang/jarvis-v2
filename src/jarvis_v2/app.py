@@ -204,11 +204,11 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
         else:
             result_status = "unknown"
         if result_status != "unknown":
-            scanned_match = re.search(r"检查文本文件 (\\d+) 个", first_line)
+            scanned_match = re.search(r"检查文本文件 (\d+) 个", first_line)
             matched_paths = []
             match_count = 0
             for line in raw.splitlines()[1:]:
-                match = re.match(r"^(.+):\\d+: ", line)
+                match = re.match(r"^(.+):\d+: ", line)
                 if not match:
                     continue
                 match_count += 1
@@ -217,7 +217,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 if (
                     candidate and len(candidate) <= 240
                     and not candidate.startswith("/")
-                    and "\\\\" not in candidate
+                    and "\\" not in candidate
                     and all(part not in {"", ".", ".."} for part in parts)
                     and not any(ord(char) < 32 for char in candidate)
                     and candidate not in matched_paths
@@ -1008,7 +1008,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                                     continue
                                 parts = candidate.split("/")
                                 if (
-                                    candidate.startswith("/") or "\\\\" in candidate
+                                    candidate.startswith("/") or "\\" in candidate
                                     or any(part in {"", ".", ".."} for part in parts)
                                     or any(ord(char) < 32 for char in candidate)
                                 ):
