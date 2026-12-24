@@ -2229,7 +2229,28 @@ def main() -> None:
             approval_id = user_text[len("/approve-document "):].strip()
             try:
                 print("JARVIS: 执行主人明确批准的文档交付：")
-                print(execute_approved_document_delivery(approval_id))
+                raw_result = execute_approved_document_delivery(approval_id)
+                try:
+                    document_result = json.loads(raw_result)
+                except json.JSONDecodeError:
+                    document_result = None
+                if isinstance(document_result, dict) and document_result.get("status") == "delivered":
+                    task_context = document_result.get("task_context")
+                    if isinstance(task_context, dict):
+                        try:
+                            task_store.record_document_delivery_result(
+                                task_context.get("task_id"),
+                                task_context.get("step_index"),
+                                task_context.get("attempt_id"),
+                                document_result,
+                            )
+                            document_result["task_evidence_recorded"] = True
+                        except (ValueError, OSError) as exc:
+                            document_result["task_evidence_recorded"] = False
+                            document_result["task_evidence_error"] = f"{type(exc).__name__}: {exc}"
+                    print(json.dumps(document_result, ensure_ascii=False, indent=2))
+                else:
+                    print(raw_result)
             except (ValueError, OSError) as exc:
                 print(f"文档交付失败：{exc}")
             continue
