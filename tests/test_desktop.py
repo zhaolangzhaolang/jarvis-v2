@@ -1352,6 +1352,33 @@ class TestUnfinishedAttemptReviewFormatting(unittest.TestCase):
         self.assertIn("检查公开页面", snapshot)
 
 
+class TestStartupRecoveryCenterFormatting(unittest.TestCase):
+    def test_empty_recovery_summary_is_clear(self):
+        self.assertEqual(
+            desktop.format_startup_recovery_summary([]),
+            "没有遗留的未结束执行记录。",
+        )
+
+    def test_summary_warns_that_running_does_not_prove_process_is_alive(self):
+        rendered = desktop.format_startup_recovery_summary([{
+            "goal": "整理项目资料", "step_index": 3,
+            "started_at": "2026-12-24T00:00:00+00:00",
+        }])
+        self.assertIn("检测到 1 条未结束执行记录", rendered)
+        self.assertIn("不能据此判断原进程是否仍在运行", rendered)
+        self.assertIn("STEP 3", rendered)
+
+    def test_summary_bounds_visible_attempt_rows(self):
+        attempts = [
+            {"goal": f"task-{index}", "step_index": 1}
+            for index in range(25)
+        ]
+        rendered = desktop.format_startup_recovery_summary(attempts)
+        self.assertIn("检测到 25 条", rendered)
+        self.assertIn("其余 5 条请在恢复中心查看", rendered)
+        self.assertNotIn("task-24", rendered)
+
+
 class TestDesktopOwnerStepConfirmation(unittest.TestCase):
     def _reported_step(self):
         return {
