@@ -1542,10 +1542,12 @@ class TestDesktopModelConnectionProbe(unittest.TestCase):
 
         instance = desktop.JarvisDesktop.__new__(desktop.JarvisDesktop)
         instance._model_test_running = False
+        instance._busy = False
         instance._queue = queue.Queue()
         instance.brain = Mock()
         instance.brain.test_connection.return_value = "模型连接成功：test-model"
         instance.model_test_button = Mock()
+        instance.send_button = Mock()
         instance.status = Mock()
 
         class ImmediateThread:
@@ -1561,7 +1563,23 @@ class TestDesktopModelConnectionProbe(unittest.TestCase):
         instance.brain.test_connection.assert_called_once_with()
         self.assertEqual(instance._queue.get_nowait(), ("model_test", "模型连接成功：test-model"))
         instance.model_test_button.configure.assert_called_once_with(state="disabled")
+        instance.send_button.configure.assert_called_once_with(state="disabled")
         self.assertTrue(instance._model_test_running)
+
+
+    def test_model_probe_does_not_start_while_chat_is_busy(self):
+        instance = desktop.JarvisDesktop.__new__(desktop.JarvisDesktop)
+        instance._model_test_running = False
+        instance._busy = True
+        instance.model_test_button = Mock()
+        instance.send_button = Mock()
+        instance.brain = Mock()
+
+        instance._test_model_connection()
+
+        instance.brain.test_connection.assert_not_called()
+        instance.model_test_button.configure.assert_not_called()
+        instance.send_button.configure.assert_not_called()
 
     def test_model_probe_does_not_start_duplicate_requests(self):
         instance = desktop.JarvisDesktop.__new__(desktop.JarvisDesktop)
