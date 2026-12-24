@@ -297,7 +297,14 @@ class BrainTaskReplannerTests(unittest.TestCase):
             }, ensure_ascii=False))
             proposal = BrainTaskReplanner(brain, store).propose(
                 store.get(task["id"]), store.get(task["id"])["steps"][0],
-                {"status": "reported", "summary": "读取完成", "tool_events": []},
+                {"status": "reported", "summary": "读取完成", "tool_events": [{
+                    "tool_name": "search_files", "status": "success",
+                    "result_evidence": {
+                        "kind": "workspace_search", "result_status": "searched",
+                        "scanned_files": 8, "match_count": 1,
+                        "matched_paths": ["config/settings.json"],
+                    },
+                }]},
                 {"status": "needs_review", "ready_for_owner_review": False,
                  "issues": ["缺少独立文件核验"]},
                 {"decision": "gather_evidence", "recommended_action": "只读检查"},
@@ -499,6 +506,51 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(updated["plan_proposals"][-1]["status"], "advisory")
 
 
+    def test_replanner_rejects_evidence_targets_not_returned_by_successful_search(self):
+        for search_event in (
+            {
+                "tool_name": "search_files", "status": "success",
+                "result_evidence": {
+                    "kind": "workspace_search", "result_status": "searched",
+                    "matched_paths": ["src/actual.py"],
+                },
+            },
+            {
+                "tool_name": "search_files", "status": "failed",
+                "result_evidence": {
+                    "kind": "workspace_search", "result_status": "searched",
+                    "matched_paths": ["src/actual.py"],
+                },
+            },
+        ):
+            with self.subTest(search_status=search_event["status"]):
+                with tempfile.TemporaryDirectory() as home:
+                    store = TaskStore(home)
+                    task = store.create("核实项目文件", ["搜索目标文件"])
+                    store.approve_plan(task["id"], "已审阅任务目标和步骤范围。")
+                    store.update_step(task["id"], 1, "in_progress")
+                    brain = FakeBrain(json.dumps({
+                        "decision": "gather_evidence",
+                        "rationale": "需要检查搜索发现的文件并核实实际内容。",
+                        "proposed_steps": [],
+                        "evidence_steps": [{
+                            "description": "检查模型自行猜测的文件路径",
+                            "depends_on": [1],
+                            "required_evidence": ["file_inspection"],
+                            "target_paths": ["src/not-returned.py"],
+                        }],
+                        "questions": [],
+                    }, ensure_ascii=False))
+                    with self.assertRaisesRegex(ValueError, "必须来自本次成功的工作区搜索结果"):
+                        BrainTaskReplanner(brain, store).propose(
+                            store.get(task["id"]), store.get(task["id"])["steps"][0],
+                            {"status": "reported", "summary": "搜索结果", "tool_events": [search_event]},
+                            {"status": "needs_review", "ready_for_owner_review": False,
+                             "issues": ["缺少文件内容核验"]},
+                            {"decision": "gather_evidence", "recommended_action": "只读检查"},
+                        )
+                    self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
+
     def test_evidence_proposals_require_safe_explicit_target_paths(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
@@ -532,9 +584,6 @@ class BrainTaskReplannerTests(unittest.TestCase):
                 ["src/jarvis/config.py"],
             )
 
-
-if __name__ == "__main__":
-    unittest.main()
 
     def test_search_to_owner_approved_file_inspection_evidence_flow(self):
         from jarvis_v2.capability_planner import CapabilityPlanner
@@ -623,3 +672,7 @@ if __name__ == "__main__":
             self.assertTrue(verified["ready_for_owner_review"])
             self.assertFalse(verified["goal_completed"])
 
+
+
+if __name__ == "__main__":
+    unittest.main()
