@@ -8,6 +8,44 @@ from typing import Any
 _DECISIONS = {"continue", "gather_evidence", "revise_plan", "ask_owner", "complete"}
 
 
+
+def _tool_outcome_summary(events: object) -> list[dict]:
+    """Separate a successful tool call from the operation reported by its result."""
+    if not isinstance(events, list):
+        return []
+    summaries = []
+    for event in events[:20]:
+        if not isinstance(event, dict):
+            continue
+        call_status = event.get("status")
+        call_status = call_status if call_status in {"success", "failed"} else "unknown"
+        evidence = event.get("result_evidence")
+        evidence = evidence if isinstance(evidence, dict) else {}
+        kind = evidence.get("kind")
+        kind = kind[:60] if isinstance(kind, str) else "unknown"
+        operation_status = evidence.get("result_status", evidence.get("status"))
+        operation_status = operation_status[:60] if isinstance(operation_status, str) else "unknown"
+        if call_status == "failed":
+            interpretation = "call_failed"
+        elif operation_status in {
+            "failed", "timeout", "verification_error", "invalid_report",
+            "not_matched", "mismatch", "incomplete_batch", "error",
+        }:
+            interpretation = "returned_failure"
+        elif operation_status in {"passed", "written", "matched", "read", "closed"}:
+            interpretation = "returned_success"
+        else:
+            interpretation = "returned_unclassified"
+        summaries.append({
+            "tool_name": str(event.get("tool_name", "unknown"))[:80],
+            "call_status": call_status,
+            "result_kind": kind,
+            "operation_status": operation_status,
+            "interpretation": interpretation,
+        })
+    return summaries
+
+
 def _extract_object(response: str) -> dict:
     if not isinstance(response, str) or not response.strip():
         raise ValueError("大脑没有返回计划调整提案")
@@ -58,6 +96,7 @@ class BrainTaskReplanner:
             "recent_attempt": {
                 "status": attempt.get("status"), "summary": attempt.get("summary", "")[:3000],
                 "tool_events": attempt.get("tool_events", [])[:20],
+                "tool_outcomes": _tool_outcome_summary(attempt.get("tool_events", [])),
             },
             "evidence_verification": {
                 "status": verification.get("status"),
@@ -98,6 +137,9 @@ class BrainTaskReplanner:
             "其他 decision 不得包含步骤。"
             "新增步骤编号由系统分配；depends_on只能引用当前已有步骤或更早提出的新增步骤。"
             "不得修改、删除、重排或重新解释任何既有步骤；已完成步骤必须原样保留。"
+            "必须结合 tool_outcomes 区分工具调用状态与工具实际报告的操作状态：call_status=success 只表示函数正常返回，"
+            "若 operation_status=failed/timeout/not_matched 等，必须视为操作结果失败；unknown 或 returned_unclassified 不能推断成功。"
+            "工具结果摘要只提供有限的结构化观察，不是任务目标完成证明；最终是否达到目标仍以独立 evidence_verification 和 rule_based_review 为准。"
             "不得把工具报告等同于证据核验通过；complete 只能表示建议主人审阅任务是否可结束，"
             "且必须先通过证据核验并达到主人审阅门槛，绝不代表任务已完成。"
             "若证据不足、工具失败或存在能力缺口，应选择gather_evidence或ask_owner，"
