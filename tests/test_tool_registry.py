@@ -889,6 +889,7 @@ class ToolRegistryTests(unittest.TestCase):
             home.mkdir()
             store = TaskStore(home)
             task = store.create("无活动尝试", ["生成报告"])
+            store.update_step(task["id"], 1, "in_progress")
             tools = ToolRegistry(task_store=store)
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
                 with self.assertRaisesRegex(ValueError, "执行尝试中"):
