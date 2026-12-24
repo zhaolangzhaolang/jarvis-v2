@@ -328,7 +328,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                         "kind": "file_content", "status": "matched",
                         "verification_id": "content-check-1",
                         "expectation_id": "expect-1", "batch_id": "batch-1",
-                        "path": "reports/final.md", "sha256": digest,
+                        "path": "reports/final.md", "sha256": digest, "read_only": True,
                     },
                 }],
             }],
@@ -381,7 +381,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                     "result_evidence": {
                         "kind": "file_content", "status": "matched",
                         "verification_id": "check-1", "expectation_id": "expect-1",
-                        "batch_id": "batch-1", "path": "report.md", "sha256": digest,
+                        "batch_id": "batch-1", "path": "report.md", "sha256": digest, "read_only": True,
                     },
                 }],
             }],
