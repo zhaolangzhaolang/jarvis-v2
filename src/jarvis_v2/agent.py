@@ -77,7 +77,6 @@ class AgentOrchestrator:
         tool_events: list[dict] = []
         try:
             result = execute(prompt, tool_events, capability_plan)
-            self.task_store.record_step_result(task_id, step["index"], result)
             updated_task = self.task_store.finish_step_attempt(
                 task_id,
                 step["index"],
