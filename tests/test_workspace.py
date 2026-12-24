@@ -62,6 +62,23 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("搜索部分完成", result)
         self.assertIn("无法遍历目录 1 个", result)
 
+    def test_search_does_not_follow_file_symlinks_outside_workspace(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside-secret.txt"
+        outside.write_text("private-external-marker\\n", encoding="utf-8")
+        link = self.root / "src" / "external-link.txt"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            outside.unlink(missing_ok=True)
+            self.skipTest("file symlinks are not available in this environment")
+        try:
+            result = search_workspace("private-external-marker")
+            self.assertNotIn("external-link.txt", result)
+            self.assertIn("跳过符号链接文件 1 个", result)
+            self.assertIn("没有找到匹配内容", result)
+        finally:
+            outside.unlink(missing_ok=True)
+
     def test_search_reports_result_limit_as_incomplete(self) -> None:
         target = self.root / "src" / "many.txt"
         target.write_text("workspace\n" * 90, encoding="utf-8")

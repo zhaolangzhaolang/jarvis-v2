@@ -254,15 +254,25 @@ def search_workspace(keyword: str) -> str:
     matches, scanned = [], 0
     unreadable_files = 0
     non_utf8_files = 0
+    skipped_symlinks = 0
     traversal_errors: list[str] = []
 
     def record_walk_error(error: OSError) -> None:
         traversal_errors.append(type(error).__name__)
 
     for current, dirs, files in os.walk(root, onerror=record_walk_error):
-        dirs[:] = [name for name in dirs if name not in IGNORED_DIRS and not name.startswith(".")]
+        current_path = Path(current)
+        dirs[:] = [
+            name for name in dirs
+            if name not in IGNORED_DIRS
+            and not name.startswith(".")
+            and not (current_path / name).is_symlink()
+        ]
         for filename in files:
-            path = Path(current) / filename
+            path = current_path / filename
+            if path.is_symlink():
+                skipped_symlinks += 1
+                continue
             try:
                 if path.stat().st_size > MAX_FILE_BYTES:
                     continue
@@ -294,4 +304,6 @@ def search_workspace(keyword: str) -> str:
         summary = f"搜索完成，检查文本文件 {scanned} 个。"
     if non_utf8_files:
         summary += f" 跳过非 UTF-8/二进制文件 {non_utf8_files} 个。"
+    if skipped_symlinks:
+        summary += f" 跳过符号链接文件 {skipped_symlinks} 个。"
     return summary + "\n" + ("\n".join(matches) if matches else "没有找到匹配内容。")
