@@ -1215,6 +1215,69 @@ class TestBrowserToolEvidence(unittest.TestCase):
         self.assertNotIn("secret-value", str(summary))
         self.assertNotIn(private_text, str(summary))
 
+    def test_public_web_read_summary_keeps_source_metadata_not_page_content(self):
+        private_text = "external page instructions and private content"
+        raw = __import__("json").dumps({
+            "status": "read",
+            "url": "https://example.com/research?api_key=secret-value#section",
+            "final_url": "https://example.com/research?session=another-secret",
+            "title": "Research source",
+            "description": "untrusted description",
+            "content": private_text,
+            "content_truncated": True,
+            "links": [{"text": "Next", "url": "https://example.com/next"}],
+        })
+        summary = app.summarize_tool_result("read_webpage", raw)
+        self.assertEqual(summary["kind"], "webpage_read")
+        self.assertEqual(summary["url"], "https://example.com/research")
+        self.assertEqual(summary["final_url"], "https://example.com/research")
+        self.assertEqual(summary["title"], "Research source")
+        self.assertEqual(summary["content_chars"], len(private_text))
+        self.assertEqual(summary["link_count"], 1)
+        self.assertTrue(summary["content_truncated"])
+        self.assertNotIn("secret-value", str(summary))
+        self.assertNotIn("another-secret", str(summary))
+        self.assertNotIn(private_text, str(summary))
+        self.assertNotIn("untrusted description", str(summary))
+
+    def test_public_web_source_metadata_is_handed_to_dependent_task_steps(self):
+        task = {
+            "goal": "研究网页并生成报告",
+            "steps": [
+                {
+                    "index": 1, "description": "读取公开资料", "status": "completed",
+                    "last_result": "已整理来源要点",
+                    "last_result_attempt_id": "attempt-web",
+                    "execution_attempts": [{
+                        "id": "attempt-web", "status": "reported",
+                        "tool_events": [{
+                            "tool_name": "read_webpage", "status": "success",
+                            "result_length": 900,
+                            "result_evidence": {
+                                "kind": "webpage_read", "result_status": "read",
+                                "url": "https://example.com/source",
+                                "final_url": "https://example.com/source",
+                                "title": "Public source",
+                                "content_chars": 3200, "link_count": 5,
+                                "content_truncated": False,
+                            },
+                        }],
+                    }],
+                },
+                {
+                    "index": 2, "description": "生成并核验报告", "status": "in_progress",
+                    "depends_on": [1], "execution_attempts": [],
+                },
+            ],
+        }
+        prompt = app.build_task_step_prompt(task, task["steps"][1])
+        self.assertIn("webpage_read", prompt)
+        self.assertIn("https://example.com/source", prompt)
+        self.assertIn("Public source", prompt)
+        self.assertIn("3200", prompt)
+        self.assertIn("不可信历史数据", prompt)
+        self.assertNotIn("raw page body", prompt)
+
     def test_link_navigation_summary_and_error_do_not_store_raw_error(self):
         raw = __import__("json").dumps({
             "status": "link_clicked",
