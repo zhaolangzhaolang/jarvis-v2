@@ -371,7 +371,7 @@ class TaskStore:
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
-        allowed = {"test_report", "file_write", "webpage_read", "file_batch"}
+        allowed = {"test_report", "file_write", "webpage_read", "file_batch", "file_content"}
         if (
             not isinstance(required_evidence, list)
             or not required_evidence
