@@ -204,6 +204,20 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                         "status": "matched",
                     }],
                 },
+                "verification_history": [{
+                    "status": "matched",
+                    "batch_status": "verified",
+                    "file_count": 1,
+                    "verified_at": "2026-12-24T04:00:00+00:00",
+                    "read_only": True,
+                    "task_completion_authorized": False,
+                    "files": [{
+                        "path": "reports/final.md",
+                        "expected_sha256": digest,
+                        "current_sha256": digest,
+                        "status": "matched",
+                    }],
+                }],
             }],
         }
         result = verify_execution_evidence(step)
@@ -232,6 +246,15 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                     "current_sha256": digest, "status": "matched",
                 }],
             },
+            "verification_history": [{
+                "status": "matched", "batch_status": "verified", "file_count": 1,
+                "verified_at": "2026-12-24T04:00:00+00:00",
+                "read_only": True, "task_completion_authorized": False,
+                "files": [{
+                    "path": "report.md", "expected_sha256": digest,
+                    "current_sha256": digest, "status": "matched",
+                }],
+            }],
         }
         invalid_batches = []
         for mutate in (
@@ -243,6 +266,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
             lambda b: b["latest_verification"]["files"][0].update({"current_sha256": "e" * 64}),
             lambda b: b["latest_verification"].update({"files": []}),
             lambda b: b["latest_verification"].update({"file_count": True}),
+            lambda b: b["verification_history"].pop(),
         ):
             import copy
             candidate = copy.deepcopy(valid_batch)
