@@ -606,6 +606,64 @@ def format_task_context(task: dict) -> list[str]:
     return lines
 
 
+def _bounded_file_batch_records(records: Any) -> list[dict]:
+    """Return bounded, content-free metadata for owner-approved file batches."""
+    if not isinstance(records, list):
+        return []
+    safe_batches = []
+    for batch in records[-3:]:
+        if not isinstance(batch, dict):
+            continue
+        files = batch.get("files", [])
+        safe_files = []
+        if isinstance(files, list):
+            for item in files[:20]:
+                if not isinstance(item, dict):
+                    continue
+                path, operation = item.get("path"), item.get("operation")
+                digest, write_status = item.get("proposed_sha256"), item.get("write_status")
+                if (
+                    isinstance(path, str) and isinstance(operation, str)
+                    and isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+                    and write_status in {"written", "failed", "write_started_unconfirmed"}
+                ):
+                    safe_files.append({
+                        "path": path[:300], "operation": operation[:20],
+                        "proposed_sha256": digest.lower(), "write_status": write_status,
+                    })
+        safe_batch = {
+            "batch_id": str(batch.get("batch_id", ""))[:80],
+            "status": str(batch.get("status", "unknown"))[:80],
+            "verification_target": str(batch.get("verification_target", "unknown"))[:240],
+            "file_count": len(safe_files),
+            "files": safe_files,
+            "failed_path": str(batch.get("failed_path", ""))[:300],
+        }
+        latest = batch.get("latest_verification")
+        if isinstance(latest, dict):
+            verified_files = []
+            latest_files = latest.get("files", [])
+            if isinstance(latest_files, list):
+                for item in latest_files[:20]:
+                    if not isinstance(item, dict):
+                        continue
+                    path, status = item.get("path"), item.get("status")
+                    current = item.get("current_sha256")
+                    if isinstance(path, str) and status in {"matched", "changed", "unavailable", "not_written"}:
+                        verified = {"path": path[:300], "status": status}
+                        if isinstance(current, str) and re.fullmatch(r"[0-9a-fA-F]{64}", current):
+                            verified["current_sha256"] = current.lower()
+                        verified_files.append(verified)
+            safe_batch["latest_verification"] = {
+                "status": str(latest.get("status", "unknown"))[:40],
+                "batch_status": str(latest.get("batch_status", "unknown"))[:80],
+                "verified_at": str(latest.get("verified_at", ""))[:40],
+                "files": verified_files,
+            }
+        safe_batches.append(safe_batch)
+    return safe_batches
+
+
 def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None) -> str:
     """Build a one-step execution prompt with persisted recovery context."""
     prompt = (
@@ -615,6 +673,15 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    current_file_batches = _bounded_file_batch_records(
+        step.get("owner_approved_repair_batches", [])
+    )
+    if current_file_batches:
+        prompt += (
+            "\n\n当前步骤已有的主人审批文件批次记录（仅为历史写入/哈希证据；不证明当前文件仍相同）："
+            "继续前必须重新核验当前工作区；这些记录不代表语义正确，也不确认任务完成。\n"
+            + json.dumps(current_file_batches, ensure_ascii=False)
+        )
     task_context = task.get("context")
     if isinstance(task_context, dict) and task_context.get("type") == "capability_proposal":
         proposal_id = task_context.get("proposal_id", "unknown")
@@ -841,59 +908,9 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                         safe_events.append(safe_event)
                 if safe_events:
                     handoff["tool_events"] = safe_events
-            batch_records = dependency.get("owner_approved_repair_batches", [])
-            safe_batches = []
-            if isinstance(batch_records, list):
-                for batch in batch_records[-3:]:
-                    if not isinstance(batch, dict):
-                        continue
-                    files = batch.get("files", [])
-                    safe_files = []
-                    if isinstance(files, list):
-                        for item in files[:20]:
-                            if not isinstance(item, dict):
-                                continue
-                            path, operation = item.get("path"), item.get("operation")
-                            digest, write_status = item.get("proposed_sha256"), item.get("write_status")
-                            if (
-                                isinstance(path, str) and isinstance(operation, str)
-                                and isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest)
-                                and write_status in {"written", "failed", "write_started_unconfirmed"}
-                            ):
-                                safe_files.append({
-                                    "path": path[:300], "operation": operation[:20],
-                                    "proposed_sha256": digest.lower(), "write_status": write_status,
-                                })
-                    safe_batch = {
-                        "batch_id": str(batch.get("batch_id", ""))[:80],
-                        "status": str(batch.get("status", "unknown"))[:80],
-                        "verification_target": str(batch.get("verification_target", "unknown"))[:240],
-                        "file_count": len(safe_files),
-                        "files": safe_files,
-                        "failed_path": str(batch.get("failed_path", ""))[:300],
-                    }
-                    latest = batch.get("latest_verification")
-                    if isinstance(latest, dict):
-                        verified_files = []
-                        latest_files = latest.get("files", [])
-                        if isinstance(latest_files, list):
-                            for item in latest_files[:20]:
-                                if not isinstance(item, dict):
-                                    continue
-                                path, status = item.get("path"), item.get("status")
-                                current = item.get("current_sha256")
-                                if isinstance(path, str) and status in {"matched", "changed", "unavailable", "not_written"}:
-                                    verified = {"path": path[:300], "status": status}
-                                    if isinstance(current, str) and re.fullmatch(r"[0-9a-fA-F]{64}", current):
-                                        verified["current_sha256"] = current.lower()
-                                    verified_files.append(verified)
-                        safe_batch["latest_verification"] = {
-                            "status": str(latest.get("status", "unknown"))[:40],
-                            "batch_status": str(latest.get("batch_status", "unknown"))[:80],
-                            "verified_at": str(latest.get("verified_at", ""))[:40],
-                            "files": verified_files,
-                        }
-                    safe_batches.append(safe_batch)
+            safe_batches = _bounded_file_batch_records(
+                dependency.get("owner_approved_repair_batches", [])
+            )
             if safe_batches:
                 handoff["owner_approved_repair_batches"] = safe_batches
             dependency_handoffs.append(handoff)
