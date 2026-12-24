@@ -158,5 +158,33 @@ class ExperienceStoreTests(unittest.TestCase):
                 self.store.search(query, limit)
 
 
+
+    def test_successful_tool_evidence_kinds_are_searchable_without_persisting_raw_results(self):
+        digest = "a" * 64
+        identity = self.record(
+            tool_events=[{
+                "tool_name": "inspect_file",
+                "status": "success",
+                "result_evidence": {
+                    "kind": "file_inspection",
+                    "path": "C:/private/project/README.md",
+                    "sha256": digest,
+                },
+            }],
+            verification_status="evidence_verified",
+        )
+        item = self.store.search("file_inspection", 5)[0]
+        self.assertEqual(item["experience_id"], identity)
+        self.assertEqual(item["evidence_kinds"], ["file_inspection"])
+        self.assertEqual(item["tool_events"][0]["evidence_kind"], "file_inspection")
+        self.assertEqual(item["status"], "unverified")
+        context = self.store.prompt_context("file_inspection")
+        self.assertIn("工具证据类型=file_inspection", context)
+        raw = self.store.path.read_text(encoding="utf-8")
+        self.assertNotIn("C:/private/project", raw)
+        self.assertNotIn(digest, raw)
+        self.assertEqual(self.store.confirm_attempt("attempt-1"), 1)
+        self.assertEqual(self.store.search("file_inspection", 5)[0]["status"], "verified")
+
 if __name__ == "__main__":
     unittest.main()
