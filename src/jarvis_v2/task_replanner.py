@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 
@@ -68,7 +69,7 @@ def _tool_outcome_summary(events: object) -> list[dict]:
                     parts = path.split("/")
                     if (
                         path.startswith("/")
-                        or __import__("re").match(r"^[A-Za-z]:", path)
+                        or re.match(r"^[A-Za-z]:", path)
                         or "\\\\" in path
                         or any(part in {"", ".", ".."} for part in parts)
                         or any(ord(char) < 32 for char in path)
