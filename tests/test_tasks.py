@@ -67,9 +67,23 @@ class TaskStoreTests(unittest.TestCase):
         reviewed = self.store.confirm_investigation_root_cause(
             task_id, "已核对原始失败记录和复现报告，认可该根因判断。"
         )
-        self.assertTrue(reviewed["context"]["root_cause_verified"])
+        self.assertFalse(reviewed["context"]["root_cause_verified"])
         self.assertEqual(
-            reviewed["context"]["root_cause_diagnosis"]["status"], "owner_confirmed"
+            reviewed["context"]["root_cause_diagnosis"]["status"],
+            "owner_confirmed_pending_registry_sync",
+        )
+        self.assertEqual(
+            reviewed["context"]["root_cause_diagnosis"]["registry_sync"]["status"],
+            "pending",
+        )
+        finalized = self.store.finalize_investigation_root_cause_sync(task_id)
+        self.assertTrue(finalized["context"]["root_cause_verified"])
+        self.assertEqual(
+            finalized["context"]["root_cause_diagnosis"]["status"], "owner_confirmed"
+        )
+        self.assertEqual(
+            finalized["context"]["root_cause_diagnosis"]["registry_sync"]["status"],
+            "succeeded",
         )
 
     def test_investigation_diagnosis_rejects_missing_or_unverified_evidence(self):
@@ -90,6 +104,49 @@ class TaskStoreTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "必须先完成并由主人确认第 2 步复现诊断"):
             self.store.record_investigation_diagnosis(task["id"], diagnosis)
+
+    def test_root_cause_confirmation_stays_pending_and_can_retry_after_registry_failure(self):
+        task_id, _attempt_id = self._completed_investigation_reproduction()
+        self.store.record_investigation_diagnosis(task_id, {
+            "root_cause": "初始化顺序错误",
+            "reproduction_summary": "复现报告通过",
+            "impact": "启动阶段受影响",
+            "evidence": ["结构化测试报告与目标匹配"],
+            "uncertainties": [],
+        })
+
+        pending = self.store.confirm_investigation_root_cause(task_id, "已审阅并认可诊断。")
+        first_review = pending["context"]["root_cause_diagnosis"]["owner_review"]
+        self.assertFalse(pending["context"]["root_cause_verified"])
+        self.assertEqual(
+            pending["context"]["root_cause_diagnosis"]["registry_sync"]["status"],
+            "pending",
+        )
+
+        # Simulate a registry write failure: no finalization is called.
+        reopened = TaskStore(self.temp.name).get(task_id)
+        self.assertFalse(reopened["context"]["root_cause_verified"])
+        self.assertEqual(
+            reopened["context"]["root_cause_diagnosis"]["status"],
+            "owner_confirmed_pending_registry_sync",
+        )
+
+        retried = self.store.confirm_investigation_root_cause(task_id, "重试时不应覆盖原审阅。")
+        self.assertEqual(
+            retried["context"]["root_cause_diagnosis"]["owner_review"], first_review
+        )
+        self.assertFalse(retried["context"]["root_cause_verified"])
+
+        completed = self.store.finalize_investigation_root_cause_sync(task_id)
+        self.assertTrue(completed["context"]["root_cause_verified"])
+        self.assertEqual(
+            completed["context"]["root_cause_diagnosis"]["registry_sync"]["status"],
+            "succeeded",
+        )
+        self.assertEqual(
+            self.store.finalize_investigation_root_cause_sync(task_id),
+            completed,
+        )
 
     def test_investigation_root_cause_review_rejects_stale_reproduction_attempt(self):
         task_id, _attempt_id = self._completed_investigation_reproduction()
