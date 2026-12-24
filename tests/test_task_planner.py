@@ -23,6 +23,10 @@ class TaskPlannerTests(unittest.TestCase):
             priority="high", step_dependencies={2: [1]},
         )
         self.assertIn("不得把计划步骤描述成已执行", brain.reply.call_args.args[0][1]["content"])
+        prompt = brain.reply.call_args.args[0][1]["content"]
+        self.assertIn("互不依赖的只读调查", prompt)
+        self.assertIn("不要把所有步骤机械地串成一条链", prompt)
+        self.assertIn("依赖只影响调度", prompt)
 
     def test_reuses_existing_active_task_for_same_normalized_goal(self):
         brain = Mock(is_configured=True)
