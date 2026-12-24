@@ -1147,9 +1147,15 @@ def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
                     recommendation = f"步骤 {index}「{description}」的证据已满足审阅条件；请主人检查 /task-verify，再决定是否 /task-confirm。证据通过不等于目标完成。"
                 else:
                     recommendation = f"步骤 {index}「{description}」已有执行报告但证据尚不完整；先审阅报告与核验问题，不要自动重跑。"
-            elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
+            elif latest and latest.get("status") == "interrupted":
                 decision = "OWNER ACTION"
-                recommendation = f"步骤 {index}「{description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
+                recommendation = (
+                    f"步骤 {index}「{description}」最近尝试异常中断；先核对文件、网页和网络请求等外部状态，"
+                    "再使用 /task-attempt-retry-authorize 记录主人核对并生成一次性重试授权。禁止直接重跑。"
+                )
+            elif latest and latest.get("status") in {"failed", "blocked"}:
+                decision = "OWNER ACTION"
+                recommendation = f"步骤 {index}「{description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，再由主人决定是否重置步骤。"
             elif (
                 task.get("status") == "pending" and status == "pending" and not attempts
                 and all(item.get("status", "pending") == "pending"

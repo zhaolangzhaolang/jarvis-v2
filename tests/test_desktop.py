@@ -364,6 +364,24 @@ class TestDesktopTaskSchedulerSnapshot(unittest.TestCase):
         self.assertIn("不要自动重跑", rendered)
         self.assertIn("不等于目标完成", rendered)
 
+    def test_scheduler_requires_external_state_review_before_interrupted_retry(self):
+        task_store = Mock()
+        task_store.list_tasks.return_value = [{
+            "id": "interrupted", "goal": "恢复中断任务", "status": "in_progress",
+            "steps": [{
+                "index": 2, "description": "执行外部操作", "status": "in_progress",
+                "execution_attempts": [{
+                    "id": "attempt-9", "status": "interrupted",
+                    "summary": "进程退出",
+                }],
+            }],
+        }]
+        rendered = desktop.task_scheduler_snapshot(task_store)
+        self.assertIn("task-attempt-retry-authorize", rendered)
+        self.assertIn("核对文件、网页和网络请求", rendered)
+        self.assertIn("禁止直接重跑", rendered)
+        self.assertNotIn("重置为 pending", rendered)
+
     def test_scheduler_handles_empty_store_and_invalid_limit(self):
         task_store = Mock()
         task_store.list_tasks.return_value = []
