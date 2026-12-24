@@ -1856,7 +1856,7 @@ def main() -> None:
                 command, separator, raw_requirements = user_text[len("/task-require "):].partition("|")
                 parts = command.split()
                 if not separator or len(parts) != 2:
-                    print("用法：/task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content")
+                    print("用法：/task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery")
                     continue
                 task_id = parts[0]
                 step_index = int(parts[1])
