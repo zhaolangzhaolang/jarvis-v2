@@ -1479,6 +1479,27 @@ class TestTaskContextDisplay(unittest.TestCase):
 
 
 
+class TestBatchToolEvidenceSummary(unittest.TestCase):
+    def test_batch_preview_summary_keeps_only_bounded_file_metadata(self):
+        result = app.summarize_tool_result("prepare_repair_batch", json.dumps({
+            "status": "awaiting_owner_approval",
+            "files": [
+                {"path": "src/a.py", "operation": "replace", "diff": "secret diff"},
+                {"path": "src/b.py", "operation": "create", "content": "secret content"},
+            ],
+            "write_performed": False,
+        }))
+        self.assertEqual(result["kind"], "file_change_batch_preview")
+        self.assertEqual(result["file_count"], 2)
+        self.assertEqual(result["files"], [
+            {"path": "src/a.py", "operation": "replace"},
+            {"path": "src/b.py", "operation": "create"},
+        ])
+        self.assertNotIn("diff", str(result))
+        self.assertNotIn("content", str(result))
+        self.assertFalse(result["write_performed"])
+
+
 class TestOwnerReviewArtifactCapture(unittest.TestCase):
     def test_task_execution_surfaces_complete_repair_preview_to_owner(self):
         import json
