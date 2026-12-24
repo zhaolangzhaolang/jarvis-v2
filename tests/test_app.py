@@ -1815,6 +1815,16 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
 
 
 class TestCapabilityProposalTaskPrompt(unittest.TestCase):
+    def test_evidence_collection_prompt_forbids_mutating_tools_and_actions(self):
+        prompt = app.build_task_step_prompt(
+            {"id": "task-evidence", "goal": "补充证据"},
+            {"index": 2, "description": "只读检查配置文件",
+             "execution_policy": "read_only_evidence"},
+        )
+        self.assertIn("主人批准的只读证据收集", prompt)
+        self.assertIn("不得运行测试或命令", prompt)
+        self.assertIn("不得尝试其他工具", prompt)
+
     def test_task_prompt_includes_proposal_as_untrusted_reference_not_write_authorization(self):
         task = {
             "id": "task123", "goal": "开发 Windows 能力",
