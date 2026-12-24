@@ -415,7 +415,10 @@ def verify_execution_evidence(step: dict) -> dict:
                 issues.append("文件检查记录缺少有效路径或 SHA-256。")
                 continue
             inspections.append((index, path, digest))
-            if "file_inspection" in required:
+            expected_paths = step.get("evidence_target_paths")
+            if "file_inspection" in required and (
+                not isinstance(expected_paths, list) or path in expected_paths
+            ):
                 checks.append({
                     "type": "file_inspection",
                     "path": path[:240],
