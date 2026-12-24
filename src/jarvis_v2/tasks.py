@@ -1203,13 +1203,17 @@ class TaskStore:
                     "latest_attempt_status": latest_status,
                     "retry_authorized": retry_authorized,
                     "last_started_at": task.get("global_scheduler_last_started_at"),
+                    "_created_at": task.get("created_at", ""),
                 })
         candidates.sort(key=lambda item: (
             priority_rank[item["task_priority"]],
             item["last_started_at"] or "",
+            item["_created_at"],
             item["task_id"] or "",
             item["step_index"] or 0,
         ))
+        for item in candidates:
+            item.pop("_created_at", None)
         return candidates[:limit]
 
     def resume(self, task_id: str) -> dict:
