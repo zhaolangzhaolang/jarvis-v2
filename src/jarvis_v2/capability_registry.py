@@ -296,8 +296,13 @@ class CapabilityRegistry:
         diagnosis: dict,
     ) -> dict:
         """Mirror an owner-confirmed, evidence-bound diagnosis onto its failed verification."""
-        if not isinstance(diagnosis, dict) or diagnosis.get("status") != "owner_confirmed":
-            raise ValueError("能力清单只接受已由主人确认的结构化根因诊断")
+        if (
+            not isinstance(diagnosis, dict)
+            or diagnosis.get("status") not in {
+                "owner_confirmed_pending_registry_sync", "owner_confirmed",
+            }
+        ):
+            raise ValueError("能力清单只接受已由主人确认且等待同步的结构化根因诊断")
         review = diagnosis.get("owner_review") or {}
         binding = diagnosis.get("evidence_binding") or {}
         if (review.get("status") != "approved"
@@ -329,8 +334,14 @@ class CapabilityRegistry:
                 or follow_up.get("investigation_task_id") != investigation_task_id
                 or not binding.get("reproduction_execution_attempt_id")):
             raise ValueError("根因诊断未绑定当前能力的原始失败验收和调查任务")
+        persisted_diagnosis = dict(diagnosis)
+        persisted_diagnosis["status"] = "owner_confirmed"
+        persisted_diagnosis["registry_sync"] = {
+            "status": "succeeded",
+            "completed_at": self._now(),
+        }
         follow_up["root_cause_verified"] = True
-        follow_up["root_cause_diagnosis"] = diagnosis
+        follow_up["root_cause_diagnosis"] = persisted_diagnosis
         follow_up["root_cause_reviewed_at"] = review["reviewed_at"]
         report["follow_up"] = follow_up
         item["verification"] = report
