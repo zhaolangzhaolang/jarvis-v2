@@ -1094,7 +1094,7 @@ class TaskStoreTests(unittest.TestCase):
         task = self.store.create("研究并交付公开资料", ["读取来源"])
         updated = self.store.set_step_requirements(task["id"], 1, ["webpage_read", "file_batch", "file_content"])
         step = updated["steps"][0]
-        self.assertEqual(step["required_evidence"], ["webpage_read", "file_batch"])
+        self.assertEqual(step["required_evidence"], ["webpage_read", "file_batch", "file_content"])
         self.assertEqual(step["status_history"][-1]["type"], "verification_requirements_updated")
 
     def test_create_persists_step_evidence_requirements(self):
@@ -1108,7 +1108,7 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(task["steps"][0]["required_evidence"], ["webpage_read"])
         self.assertEqual(task["steps"][1]["required_evidence"], ["test_report"])
         self.assertEqual(task["steps"][2]["required_evidence"], ["file_batch"])
-        self.assertNotIn("required_evidence", task["steps"][3])
+        self.assertEqual(task["steps"][3]["required_evidence"], ["file_content"])\n        self.assertNotIn("required_evidence", task["steps"][4])
 
     def test_create_rejects_invalid_step_evidence_requirements(self):
         task_steps = ["读取来源", "生成报告"]
