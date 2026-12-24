@@ -1530,5 +1530,92 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             self.assertEqual(len(attempts), 1)
             self.assertEqual(attempts[0]["status"], "running")
 
+    def test_owner_approved_document_delivery_is_bound_to_latest_reported_attempt(self):
+        from jarvis_v2.execution_verifier import verify_execution_evidence
+
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create(
+                "生成并交付研究报告", ["生成 Markdown 报告"],
+                step_evidence_requirements={1: ["document_delivery"]},
+            )
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "文档提案已生成并等待主人审批",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
+            )
+            digest = "a" * 64
+            result = {
+                "status": "delivered",
+                "artifact_type": "document",
+                "approval_id": "owner-approval-1",
+                "approval_consumed": True,
+                "write_performed": True,
+                "tests_scheduled": False,
+                "verification_status": "matched",
+                "proposed_sha256": digest,
+                "verified_sha256": digest,
+                "path": "reports/research.md",
+                "operation": "create",
+                "task_context": {
+                    "task_id": task["id"], "step_index": 1, "attempt_id": attempt["id"],
+                },
+            }
+
+            record = store.record_document_delivery_result(
+                task["id"], 1, attempt["id"], result,
+            )
+            current = store.get(task["id"])
+            step = current["steps"][0]
+            verification = verify_execution_evidence(step)
+
+            self.assertEqual(record["path"], "reports/research.md")
+            self.assertTrue(record["owner_approved"])
+            self.assertTrue(record["post_write_verified"])
+            self.assertEqual(step["status"], "in_progress")
+            self.assertEqual(verification["status"], "evidence_verified")
+            self.assertTrue(verification["ready_for_owner_review"])
+            self.assertFalse(verification["goal_completed"])
+            self.assertIn("document_delivery", {
+                item["type"] for item in verification["verified_checks"]
+            })
+            self.assertEqual(
+                step["execution_attempts"][-1]["tool_events"][-1]["tool_name"],
+                "approve_document_delivery",
+            )
+            with self.assertRaisesRegex(ValueError, "已经记录"):
+                store.record_document_delivery_result(
+                    task["id"], 1, attempt["id"], result,
+                )
+
+    def test_document_delivery_evidence_rejects_unmatched_post_write_hash(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("生成报告", ["生成报告"])
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "已准备报告",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
+            )
+            result = {
+                "status": "delivered", "artifact_type": "document",
+                "approval_id": "owner-approval-2", "approval_consumed": True,
+                "write_performed": True, "tests_scheduled": False,
+                "verification_status": "matched", "proposed_sha256": "a" * 64,
+                "verified_sha256": "b" * 64, "path": "report.md", "operation": "create",
+                "task_context": {
+                    "task_id": task["id"], "step_index": 1, "attempt_id": attempt["id"],
+                },
+            }
+            with self.assertRaisesRegex(ValueError, "缺少有效主人审批"):
+                store.record_document_delivery_result(task["id"], 1, attempt["id"], result)
+
+
 if __name__ == "__main__":
     unittest.main()

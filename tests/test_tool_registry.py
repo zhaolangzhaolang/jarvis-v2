@@ -830,6 +830,8 @@ class ToolRegistryTests(unittest.TestCase):
                 if item["function"]["name"] == "prepare_document_delivery"
             )
             self.assertEqual(spec["parameters"]["required"], ["path", "content"])
+            self.assertIn("task_id", spec["parameters"]["properties"])
+            self.assertIn("step_index", spec["parameters"]["properties"])
             self.assertFalse(spec["parameters"]["additionalProperties"])
             self.assertNotIn("write_file", spec["parameters"]["properties"])
 
@@ -838,6 +840,68 @@ class ToolRegistryTests(unittest.TestCase):
             self.tools.call_from_model("prepare_document_delivery", {
                 "path": "report.md", "content": "# Report", "execute_now": True,
             })
+
+
+    def test_document_delivery_can_bind_to_the_active_task_attempt(self):
+        from jarvis_v2.document_delivery import execute_approved_document_delivery
+
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            home = Path(temp) / "home"
+            workspace.mkdir()
+            home.mkdir()
+            store = TaskStore(home)
+            task = store.create("任务中的文档交付", ["生成研究报告"])
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            tools = ToolRegistry(task_store=store)
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                proposal = json.loads(tools.call_from_model("prepare_document_delivery", {
+                    "path": "research.md",
+                    "content": "# Research\n\n## Findings\nVerified.\n",
+                    "task_id": task["id"],
+                    "step_index": 1,
+                }))
+                store.finish_step_attempt(
+                    task["id"], 1, attempt["id"], "reported", "文档提案等待主人批准",
+                    tool_events=[{
+                        "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                    }],
+                )
+                result = json.loads(execute_approved_document_delivery(proposal["approval_id"]))
+                self.assertEqual(result["status"], "delivered")
+                self.assertEqual(result["task_context"], {
+                    "task_id": task["id"], "step_index": 1, "attempt_id": attempt["id"],
+                })
+                store.record_document_delivery_result(
+                    task["id"], 1, attempt["id"], result,
+                )
+                self.assertEqual(
+                    store.get(task["id"])["steps"][0]["document_deliveries"][-1]["sha256"],
+                    result["verified_sha256"],
+                )
+
+    def test_document_delivery_task_binding_requires_a_running_attempt(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            home = Path(temp) / "home"
+            workspace.mkdir()
+            home.mkdir()
+            store = TaskStore(home)
+            task = store.create("无活动尝试", ["生成报告"])
+            store.update_step(task["id"], 1, "in_progress")
+            tools = ToolRegistry(task_store=store)
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                with self.assertRaisesRegex(ValueError, "执行尝试中"):
+                    tools.call_from_model("prepare_document_delivery", {
+                        "path": "report.md", "content": "# Report",
+                        "task_id": task["id"], "step_index": 1,
+                    })
+                with self.assertRaisesRegex(ValueError, "同时提供"):
+                    tools.call_from_model("prepare_document_delivery", {
+                        "path": "report.md", "content": "# Report",
+                        "task_id": task["id"],
+                    })
 
 
 if __name__ == "__main__":

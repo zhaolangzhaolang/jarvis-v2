@@ -739,6 +739,18 @@ def task_evidence_review_snapshot(task: dict) -> str:
                 f"/ {verification.get('id', 'unknown')} / {verification.get('path', '')} "
                 f"/ batch {verification.get('batch_id', 'none')}"
             )
+        for delivery in step.get("document_deliveries", [])[-5:]:
+            if not isinstance(delivery, dict):
+                continue
+            lines.append(
+                f"DOCUMENT DELIVERY  {delivery.get('id', 'unknown')} / "
+                f"{delivery.get('artifact_format', 'unknown')} / {delivery.get('operation', 'unknown')}"
+            )
+            lines.append(
+                f"  {delivery.get('path', '')} / SHA-256 {delivery.get('sha256', '')} / "
+                f"APPROVED {delivery.get('owner_approved') is True} / "
+                f"POST-WRITE VERIFIED {delivery.get('post_write_verified') is True}"
+            )
         current_expectation_id = expectation.get("id") if isinstance(expectation, dict) else None
         browser_records = step.get("browser_evidence", [])
         latest_browser_record = (

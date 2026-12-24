@@ -28,6 +28,35 @@ class TaskPlannerTests(unittest.TestCase):
         self.assertIn("不要把所有步骤机械地串成一条链", prompt)
         self.assertIn("依赖只影响调度", prompt)
 
+    def test_plan_can_require_owner_approved_document_delivery(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = (
+            '{"steps":[{"description":"生成并交付报告","depends_on":[],'
+            '"required_evidence":["document_delivery"]}]}'
+        )
+        store = Mock()
+        store.list_tasks.return_value = []
+        store.create.return_value = {"id": "task-document"}
+        result = create_task_plan(brain, store, "生成研究报告")
+        self.assertEqual(result["id"], "task-document")
+        store.create.assert_called_once_with(
+            "生成研究报告", ["生成并交付报告"],
+            priority="normal", step_dependencies={},
+            step_evidence_requirements={1: ["document_delivery"]},
+        )
+        self.assertIn("document_delivery", brain.reply.call_args.args[0][1]["content"])
+
+    def test_plan_rejects_unknown_required_evidence(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = (
+            '{"steps":[{"description":"生成报告","required_evidence":["invented"]}]}'
+        )
+        store = Mock()
+        store.list_tasks.return_value = []
+        with self.assertRaisesRegex(ValueError, "必需证据格式无效"):
+            create_task_plan(brain, store, "生成研究报告")
+        store.create.assert_not_called()
+
     def test_reuses_existing_active_task_for_same_normalized_goal(self):
         brain = Mock(is_configured=True)
         store = Mock()
