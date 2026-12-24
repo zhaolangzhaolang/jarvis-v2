@@ -193,6 +193,39 @@ class TaskStoreTests(unittest.TestCase):
             self.store.finalize_investigation_root_cause_sync(task_id, wrong_record)
         self.assertFalse(self.store.get(task_id)["context"]["root_cause_verified"])
 
+    def test_pending_registry_retry_rejects_a_newer_reproduction_attempt(self):
+        task_id, _attempt_id = self._completed_investigation_reproduction()
+        self.store.record_investigation_diagnosis(task_id, {
+            "root_cause": "初始化顺序错误",
+            "reproduction_summary": "复现报告通过",
+            "impact": "启动阶段受影响",
+            "evidence": ["结构化测试报告"],
+            "uncertainties": [],
+        })
+        self.store.confirm_investigation_root_cause(task_id, "已审阅。")
+        self.store.update_step(task_id, 2, "pending")
+        self.store.update_step(task_id, 2, "in_progress")
+        newer = self.store.start_step_attempt(task_id, 2)
+        self.store.finish_step_attempt(
+            task_id, 2, newer["id"], "reported", "后续复现失败",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 30,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "failed",
+                    "target": "tests/test_core.py", "exit_code": 1,
+                    "duration_seconds": 2.0,
+                },
+            }],
+        )
+        with self.assertRaisesRegex(ValueError, "尚未由主人确认完成"):
+            self.store.confirm_investigation_root_cause(task_id, "重试")
+        saved = self.store.get(task_id)
+        self.assertFalse(saved["context"]["root_cause_verified"])
+        self.assertEqual(
+            saved["context"]["root_cause_diagnosis"]["status"],
+            "owner_confirmed_pending_registry_sync",
+        )
+
     def test_investigation_root_cause_review_rejects_stale_reproduction_attempt(self):
         task_id, _attempt_id = self._completed_investigation_reproduction()
         diagnosis = {
