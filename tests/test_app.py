@@ -772,6 +772,40 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn('"arguments"', prompt)
         self.assertNotIn('"result":', prompt)
 
+    def test_current_step_prompt_restores_approved_file_batch_after_restart(self):
+        digest = "c" * 64
+        task = {
+            "goal": "生成研究报告",
+            "steps": [{
+                "index": 1, "description": "生成并核验报告", "status": "in_progress",
+                "owner_approved_repair_batches": [{
+                    "batch_id": "batch-current-1",
+                    "approval_id": "never-include-token",
+                    "status": "verified",
+                    "verification_target": "all",
+                    "files": [{
+                        "path": "reports/current.md", "operation": "create",
+                        "proposed_sha256": digest, "write_status": "written",
+                        "content": "must not appear",
+                    }],
+                    "latest_verification": {
+                        "status": "matched", "batch_status": "verified",
+                        "verified_at": "2026-12-24T04:00:00Z",
+                        "files": [{
+                            "path": "reports/current.md", "status": "matched",
+                            "current_sha256": digest,
+                        }],
+                    },
+                }],
+            }],
+        }
+        prompt = app.build_task_step_prompt(task, task["steps"][0])
+        self.assertIn("reports/current.md", prompt)
+        self.assertIn(digest, prompt)
+        self.assertIn("历史写入/哈希证据", prompt)
+        self.assertNotIn("never-include-token", prompt)
+        self.assertNotIn("must not appear", prompt)
+
     def test_dependency_handoff_includes_bounded_approved_file_batch_verification(self):
         digest = "b" * 64
         task = {
