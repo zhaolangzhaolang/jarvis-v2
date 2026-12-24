@@ -128,24 +128,22 @@ class CapabilityPlanner:
     @staticmethod
     def selected_tool_names(plan: dict, step: dict | None = None) -> list[str] | None:
         """Return a conservative tool allowlist, including step-level restrictions."""
+        if isinstance(step, dict) and step.get("execution_policy") == "read_only_evidence":
+            # Evidence collection can use any registered read-only inspection
+            # tool; ordinary keyword routing may not recognize a model-authored
+            # step description. The policy remains bounded by the hard allowlist.
+            available = set(plan.get("available_tool_names", []))
+            return sorted(available & _READ_ONLY_EVIDENCE_TOOLS)
         if plan.get("status") != "routed":
-            # Do not invent a route for an evidence step. This execution class
-            # fails closed when deterministic planning cannot identify a route.
-            if isinstance(step, dict) and step.get("execution_policy") == "read_only_evidence":
-                return []
             # A recognized unsupported capability must not fall through to
             # ask_jarvis's unrestricted-tool mode (None).
             if plan.get("capability_gaps"):
                 return []
             return None
-        else:
-            names = {
-                tool.get("name")
-                for route in plan.get("routes", [])
-                for tool in route.get("tools", [])
-                if isinstance(tool, dict) and isinstance(tool.get("name"), str)
-            }
-        if isinstance(step, dict) and step.get("execution_policy") == "read_only_evidence":
-            available = set(plan.get("available_tool_names", []))
-            return sorted(names & _READ_ONLY_EVIDENCE_TOOLS & available)
+        names = {
+            tool.get("name")
+            for route in plan.get("routes", [])
+            for tool in route.get("tools", [])
+            if isinstance(tool, dict) and isinstance(tool.get("name"), str)
+        }
         return sorted(names) if names else None
