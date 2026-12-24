@@ -179,6 +179,62 @@ def record_repair_execution(
     return _append(event)
 
 
+
+def record_repair_batch_event(batch_id: str, event: str, **fields: Any) -> Path:
+    """Persist one privacy-bounded repair-batch lifecycle event."""
+    allowed = {
+        "batch_started", "file_planned", "file_write_started", "file_write_completed",
+        "file_write_failed", "verification_started", "verification_completed",
+        "batch_completed", "batch_owner_reviewed", "file_owner_reviewed",
+    }
+    if not isinstance(batch_id, str) or not batch_id.strip() or len(batch_id) > 80:
+        raise ValueError("批次恢复 ID 无效")
+    if event not in allowed:
+        raise ValueError("未知批次生命周期事件")
+    task_context = fields.pop("task_context", None)
+    context = None
+    if task_context is not None:
+        if not isinstance(task_context, dict):
+            raise ValueError("批次任务上下文无效")
+        task_id, step_index = task_context.get("task_id"), task_context.get("step_index")
+        if (not isinstance(task_id, str) or not task_id.strip()
+                or isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1):
+            raise ValueError("批次任务上下文无效")
+        context = {"task_id": _bounded(task_id, 100), "step_index": step_index}
+    limits = {
+        "path": 300, "operation": 20, "expected_sha256": 64,
+        "proposed_sha256": 64, "result_sha256": 64, "test_target": 300,
+        "status": 40, "error": 500, "decision": 32, "evidence": 500,
+        "snapshot_sha256": 64, "error_summary": 500,
+    }
+    numeric_fields = {"exit_code", "duration_seconds", "timeout_seconds"}
+    list_fields = {"failed_test_ids"}
+    event_data = {
+        "event": "repair_batch_lifecycle", "batch_id": batch_id,
+        "batch_event": event, "task_context": context,
+    }
+    for key, value in fields.items():
+        if key not in limits and key not in numeric_fields and key not in list_fields:
+            raise ValueError("未知批次审计字段")
+        if value is None:
+            continue
+        if key in numeric_fields:
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or (key == "exit_code" and not isinstance(value, int))):
+                raise ValueError("批次验证数值字段无效")
+            event_data[key] = value
+        elif key in list_fields:
+            if (not isinstance(value, list) or len(value) > 20
+                    or any(not isinstance(item, str) for item in value)):
+                raise ValueError("批次失败测试列表无效")
+            event_data[key] = [_bounded(item, 300) for item in value]
+        else:
+            if not isinstance(value, str):
+                raise ValueError("批次审计文本字段无效")
+            event_data[key] = _bounded(value, limits[key])
+    return _append(event_data)
+
+
 def record_repair_tool_event(name: str, arguments: dict[str, Any], result: str) -> Path | None:
     """Persist a tool event and maintain one restart-safe active repair context."""
     event = build_repair_event(name, arguments, result)
