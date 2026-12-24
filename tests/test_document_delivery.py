@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 from jarvis_v2.document_delivery import (
     execute_approved_document_delivery,
+    list_pending_document_deliveries,
     prepare_document_delivery,
+    reject_pending_document_delivery,
 )
 
 
@@ -82,6 +84,24 @@ class DocumentDeliveryTests(unittest.TestCase):
                 self.assertEqual(result["status"], "preflight_failed")
                 self.assertFalse(result["write_performed"])
                 self.assertEqual(target.read_text(encoding="utf-8"), "changed outside JARVIS\n")
+                with self.assertRaisesRegex(ValueError, "不存在、已使用或已过期"):
+                    execute_approved_document_delivery(proposal["approval_id"])
+
+    def test_owner_can_review_and_reject_a_pending_document_without_writing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                proposal = json.loads(
+                    prepare_document_delivery("review.md", "# Review\\n\\nApproved text.\\n")
+                )
+                pending = next(
+                    item for item in list_pending_document_deliveries()
+                    if item["approval_id"] == proposal["approval_id"]
+                )
+                self.assertIn("# Review", pending["diff"])
+                self.assertEqual(pending["path"], "review.md")
+                self.assertTrue(reject_pending_document_delivery(proposal["approval_id"]))
+                self.assertFalse((workspace / "review.md").exists())
                 with self.assertRaisesRegex(ValueError, "不存在、已使用或已过期"):
                     execute_approved_document_delivery(proposal["approval_id"])
 
