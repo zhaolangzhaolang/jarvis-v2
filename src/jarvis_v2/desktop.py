@@ -1255,8 +1255,12 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
                     command = f"/task-show {task_id}"
             elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
                 decision = "OWNER ACTION"
-                reason = f"步骤 {step_index}「{step_description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
-                command = f"/task-show {task_id}"
+                reason = f"步骤 {step_index}「{step_description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅外部状态并记录主人核对，再决定是否重试。"
+                command = (
+                    f"/task-attempt-retry-authorize {task_id} {step_index} {latest.get('id')} | "
+                    "<20-1000字外部状态核对说明>"
+                    if latest.get("status") == "interrupted" else f"/task-show {task_id}"
+                )
             elif task.get("status") == "pending" and status == "pending" and not attempts and all(
                 item.get("status", "pending") == "pending" and not item.get("execution_attempts") for item in steps
             ):
