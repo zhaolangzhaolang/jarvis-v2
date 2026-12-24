@@ -733,7 +733,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             })
         if bounded_deliveries:
             prompt += (
-                "\\n\\n当前任务步骤历史文档交付记录（只证明当时获批写入且写入后哈希匹配；"
+                "\n\n当前任务步骤历史文档交付记录（只证明当时获批写入且写入后哈希匹配；"
                 "不能证明文件现在仍相同，也不代表语义或事实准确性）。继续使用前请检查当前文件。\\n"
                 + json.dumps(bounded_deliveries, ensure_ascii=False)
             )
