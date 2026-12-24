@@ -2278,18 +2278,19 @@ def main() -> None:
                 print("用法：/investigation-confirm <调查任务ID> | <主人审阅说明>")
                 continue
             try:
-                task = task_store.confirm_investigation_root_cause(
-                    parts[0].strip(), parts[1].strip()
-                )
+                task_id = parts[0].strip()
+                task = task_store.confirm_investigation_root_cause(task_id, parts[1].strip())
                 context = task.get("context") or {}
                 capability_registry.confirm_investigation_root_cause(
                     context["capability_id"], context["capability_version"],
                     investigation_task_id=task["id"],
                     diagnosis=context["root_cause_diagnosis"],
                 )
-                print("JARVIS: 主人已确认结构化根因诊断；任务和能力记录均已更新。")
-            except (ValueError, OSError, RuntimeError) as exc:
-                print(f"根因确认失败：{exc}")
+                task = task_store.finalize_investigation_root_cause_sync(task_id)
+                print("JARVIS: 主人已确认结构化根因诊断；能力记录同步成功，任务状态已最终确认。")
+            except (ValueError, OSError, RuntimeError, KeyError) as exc:
+                print(f"根因确认/同步未完成：{exc}")
+                print("JARVIS: 任务会保留待同步状态，根因不会提前标记为已验证；请核对能力记录后重试同一命令。")
             continue
         if user_text.startswith("/task-confirm "):
             payload = user_text[len("/task-confirm "):]
