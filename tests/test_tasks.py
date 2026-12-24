@@ -422,9 +422,11 @@ class TaskStoreTests(unittest.TestCase):
 
         prepared = prepare_task_step(self.store, task["id"])
 
-        self.assertEqual(prepared["status"], "blocked")
-        self.assertEqual(prepared["step"]["index"], 1)
-        self.assertEqual(self.store.get(task["id"])["steps"][1]["status"], "pending")
+        self.assertEqual(prepared["status"], "ready")
+        self.assertEqual(prepared["step"]["index"], 2)
+        current = self.store.get(task["id"])
+        self.assertEqual(current["steps"][0]["status"], "blocked")
+        self.assertEqual(current["steps"][1]["status"], "in_progress")
 
     def test_prepare_task_step_reports_fully_completed_task(self):
         task = self.store.create("已完成任务", ["唯一步骤"])
