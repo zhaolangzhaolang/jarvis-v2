@@ -78,10 +78,13 @@ def _verified_file_batch_check(step: dict) -> dict | None:
     ):
         return None
     verified_files = verification.get("files")
+    file_count = verification.get("file_count")
     if (
         not isinstance(verified_files, list)
         or len(verified_files) != len(planned_files)
-        or verification.get("file_count") != len(planned_files)
+        or isinstance(file_count, bool)
+        or not isinstance(file_count, int)
+        or file_count != len(planned_files)
     ):
         return None
     planned_by_path = {}
