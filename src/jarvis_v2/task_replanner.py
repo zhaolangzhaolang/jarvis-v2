@@ -34,11 +34,13 @@ def _tool_outcome_summary(events: object) -> list[dict]:
             "write_failed", "partial_write_failure", "audit_log_failed",
             "verification_failed", "verification_timeout", "changed",
             "unavailable", "not_written", "error", "no_page",
+            "incomplete",
         }:
             interpretation = "returned_failure"
         elif operation_status in {
             "passed", "written", "matched", "read", "closed", "inspected",
             "navigated", "controls_inspected", "link_clicked", "text_filled",
+            "searched",
         }:
             interpretation = "returned_success"
         else:
