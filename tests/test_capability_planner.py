@@ -124,7 +124,13 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertEqual(result["status"], "no_match")
         self.assertEqual(set(result["capability_gaps"]), {"email", "calendar"})
         self.assertEqual(result["routes"], [])
-        self.assertIsNone(CapabilityPlanner.selected_tool_names(result))
+        self.assertEqual(CapabilityPlanner.selected_tool_names(result), [])
+
+    def test_known_unavailable_capability_does_not_expose_unrelated_tools(self):
+        result = self.planner.plan("请帮我发一封邮件并查看日历会议")
+        selected = CapabilityPlanner.selected_tool_names(result)
+        self.assertEqual(selected, [])
+        self.assertIsNotNone(selected)
 
     def test_unknown_goal_returns_no_match_and_prompt_explains_gap(self):
         result = self.planner.plan("帮我设计一个全新的实体机器人动作")
