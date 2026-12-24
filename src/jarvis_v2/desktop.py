@@ -242,6 +242,13 @@ def task_plan_proposal_snapshot(task: dict, proposal: dict) -> str:
     if isinstance(questions, list) and questions:
         lines.extend(["", "OPEN QUESTIONS"])
         lines.extend(f"- {str(question)[:300]}" for question in questions[:5])
+    if proposal.get("status") == "advisory":
+        lines.extend([
+            "",
+            "BRAIN ADVISORY / INFORMATION ONLY",
+            "该判断是 Brain 根据本次执行结果给出的建议，不是主人批准、任务完成证明或执行授权。",
+            "如 decision 为 complete，仍须检查任务证据并由主人确认；如为 ask_owner，请查看开放问题。",
+        ])
     lines.extend([
         "",
         "BOUNDARY",
@@ -249,6 +256,24 @@ def task_plan_proposal_snapshot(task: dict, proposal: dict) -> str:
         "不批准或关闭窗口不会改变当前任务计划。",
     ])
     return "\n".join(lines)
+
+
+def brain_plan_proposal_owner_items(tasks: list[dict]) -> list[dict]:
+    """Collect actionable Brain revisions and non-actionable Brain advice for owner visibility."""
+    items = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        for proposal in task.get("plan_proposals", []):
+            if not isinstance(proposal, dict):
+                continue
+            decision = proposal.get("decision")
+            status = proposal.get("status")
+            if (status == "pending_review" and decision == "revise_plan") or (
+                status == "advisory" and decision in {"continue", "gather_evidence", "ask_owner", "complete"}
+            ):
+                items.append({"task": task, "proposal": proposal})
+    return items
 
 
 def approve_desktop_task_plan_proposal(
@@ -471,18 +496,19 @@ def dashboard_snapshot(
         repair_pending = len(list_pending_repair_approvals())
     except Exception:
         repair_pending = 0
+    brain_items = brain_plan_proposal_owner_items(all_tasks)
     brain_plan_pending = sum(
-        1
-        for task in all_tasks if isinstance(task, dict)
-        for proposal in task.get("plan_proposals", [])
-        if isinstance(proposal, dict)
-        and proposal.get("status") == "pending_review"
-        and proposal.get("decision") == "revise_plan"
+        1 for item in brain_items
+        if item["proposal"].get("status") == "pending_review"
+    )
+    brain_advisories = sum(
+        1 for item in brain_items
+        if item["proposal"].get("status") == "advisory"
     )
     owner_queue_text = (
-        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending + brain_plan_pending}\n"
+        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending + brain_plan_pending}\\n"
         f"MEMORY {memory_pending}   REPAIR {repair_pending}   "
-        f"BRAIN PLAN {brain_plan_pending}"
+        f"BRAIN PLAN {brain_plan_pending}   BRAIN ADVISORY {brain_advisories}"
     )
     if brain is None:
         model_text = "MODEL  STATUS NOT PROVIDED"
@@ -2669,7 +2695,7 @@ class JarvisDesktop:
         ).pack(anchor="w")
         ttk.Label(
             shell,
-            text="仅展示待审阅的 revise_plan 提案。批准会调用 TaskStore 的追加式审批；不会自动执行新增步骤。",
+            text="展示 Brain 的计划调整提案和执行后判断。只有 revise_plan 可以明确批准并追加步骤；其他判断仅供主人参考，不构成完成证明或执行授权。",
             style="Jarvis.TLabel",
         ).pack(anchor="w", pady=(4, 10))
         body = ttk.Frame(shell, style="Jarvis.TFrame")
@@ -2713,15 +2739,18 @@ class JarvisDesktop:
             item = selected_item()
             if item is None:
                 return
-            set_detail(task_plan_proposal_snapshot(item["task"], item["proposal"]))
+            proposal = item["proposal"]
+            approve_button.configure(
+                state="normal" if proposal.get("status") == "pending_review"
+                and proposal.get("decision") == "revise_plan" else "disabled"
+            )
+            set_detail(task_plan_proposal_snapshot(item["task"], proposal))
 
         def refresh(select_first: bool = True) -> None:
-            items = []
             try:
-                for task in self.tools.task_store.list_tasks(limit=100):
-                    for proposal in task.get("plan_proposals", []):
-                        if proposal.get("status") == "pending_review" and proposal.get("decision") == "revise_plan":
-                            items.append({"task": task, "proposal": proposal})
+                items = brain_plan_proposal_owner_items(
+                    self.tools.task_store.list_tasks(limit=100)
+                )
             except Exception as exc:
                 state["items"] = []
                 listing.delete(0, "end")
@@ -2733,18 +2762,26 @@ class JarvisDesktop:
                 task, proposal = item["task"], item["proposal"]
                 listing.insert(
                     "end",
-                    f"{str(task.get('goal', '未命名任务'))[:34]} / {proposal.get('proposal_id', 'unknown')}",
+                    f"{str(task.get('goal', '未命名任务'))[:26]} / {str(proposal.get('decision', 'unknown')).upper()} / {proposal.get('proposal_id', 'unknown')}",
                 )
             if items and select_first:
                 listing.selection_set(0)
                 show_selected()
             elif not items:
-                set_detail("当前没有待审阅的 Brain 计划调整提案。")
+                set_detail("当前没有 Brain 计划调整提案或执行后判断。")
 
         def approve_selected() -> None:
             item = selected_item()
             if item is None:
-                messagebox.showinfo("JARVIS", "请先选择一项待审阅提案。", parent=window)
+                messagebox.showinfo("JARVIS", "请先选择一项 Brain 判断。", parent=window)
+                return
+            proposal = item["proposal"]
+            if proposal.get("status") != "pending_review" or proposal.get("decision") != "revise_plan":
+                messagebox.showinfo(
+                    "Brain 判断",
+                    "这是一项信息性建议，不支持批准或直接执行。请按其理由和开放问题决定后续行动。",
+                    parent=window,
+                )
                 return
             review_note = note.get("1.0", "end").strip()
             if len(review_note) < 10:
@@ -2778,8 +2815,11 @@ class JarvisDesktop:
         listing.bind("<<ListboxSelect>>", show_selected)
         actions = ttk.Frame(shell, style="Jarvis.TFrame")
         actions.pack(fill="x", pady=(10, 0))
-        ttk.Button(actions, text="明确批准并追加步骤", style="Jarvis.TButton",
-                   command=approve_selected).pack(side="left")
+        approve_button = ttk.Button(
+            actions, text="明确批准并追加步骤", style="Jarvis.TButton",
+            command=approve_selected,
+        )
+        approve_button.pack(side="left")
         ttk.Button(actions, text="刷新提案", style="Jarvis.TButton",
                    command=lambda: refresh(False)).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="关闭", style="Jarvis.TButton",
