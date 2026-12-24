@@ -1683,6 +1683,38 @@ class TestOwnerReviewArtifactCapture(unittest.TestCase):
         self.assertEqual(artifacts, [])
 
 
+class TestRepairBatchRecoveryCommand(unittest.TestCase):
+    def test_recovery_command_includes_interrupted_batch_file_states(self):
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        batch = {
+            "batch_id": "batch-123",
+            "status": "interrupted_or_incomplete",
+            "automatic_retry": False,
+            "files": [{"path": "src/module.py", "state": "write_started_unconfirmed"}],
+        }
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "ToolRegistry"),
+            patch.object(app, "Evolution"),
+            patch.object(app, "read_repair_recovery", return_value="现有修复恢复记录"),
+            patch.object(app, "read_repair_batch_recovery", return_value=[batch]) as read_batches,
+            patch("builtins.input", side_effect=["/recovery", EOFError]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+        read_batches.assert_called_once_with(10)
+        self.assertIn("多文件修复批次", output.getvalue())
+        self.assertIn("write_started_unconfirmed", output.getvalue())
+        self.assertIn("不会自动重试或回滚", output.getvalue())
+
+
 class TestTaskPriorityCommand(unittest.TestCase):
     def test_task_priority_command_persists_priority(self):
         output = io.StringIO()
