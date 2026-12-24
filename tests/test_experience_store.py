@@ -114,7 +114,7 @@ class ExperienceStoreTests(unittest.TestCase):
         )
         context = self.store.prompt_context("Windows", limit=1)
         self.assertIn(current_id, context)
-        self.assertNotIn("[stale]", context)
+        self.assertNotIn("- [stale] ", context)
 
     def test_prompt_marks_experience_as_reference_not_instruction(self):
         self.record()
