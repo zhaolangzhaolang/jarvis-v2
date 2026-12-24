@@ -62,10 +62,14 @@ def check_browser() -> dict[str, Any]:
                 )
             if not profile.is_dir():
                 raise RuntimeError("Chromium 未创建本次 smoke test 的临时 profile")
+            close_result = controller.close()
+            controller = None
+            if "已关闭" not in close_result:
+                raise RuntimeError(f"Chromium 未能确认关闭：{close_result[:200]}")
             return {
                 "name": "Chromium",
                 "status": "ok",
-                "detail": "真实 Chromium 已启动；空白页只读检查成功；未访问网络。",
+                "detail": "真实 Chromium 已启动；空白页只读检查成功；会话已关闭；未访问网络。",
             }
     except Exception as exc:
         return {
