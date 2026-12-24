@@ -701,11 +701,16 @@ def task_evidence_review_snapshot(task: dict) -> str:
         batches = step.get("owner_approved_repair_batches", [])
         latest_batch = batches[-1] if isinstance(batches, list) and batches and isinstance(batches[-1], dict) else None
         latest_batch_id = latest_batch.get("batch_id") if latest_batch else None
+        latest_verification = latest_batch.get("latest_verification") if latest_batch else None
+        verification_history = latest_batch.get("verification_history", []) if latest_batch else []
         latest_batch_verified = (
             latest_batch is not None
             and latest_batch.get("status") == "verified"
-            and isinstance(latest_batch.get("latest_verification"), dict)
-            and latest_batch["latest_verification"].get("status") == "matched"
+            and isinstance(latest_verification, dict)
+            and latest_verification.get("status") == "matched"
+            and isinstance(verification_history, list)
+            and bool(verification_history)
+            and verification_history[-1] == latest_verification
         )
         latest_files = latest_batch.get("files", []) if latest_batch else []
         approved_file_hashes = {
@@ -719,6 +724,8 @@ def task_evidence_review_snapshot(task: dict) -> str:
             is_current = (
                 isinstance(file_expectation, dict)
                 and file_expectation.get("owner_confirmed") is True
+                and file_expectation.get("source") == "owner_cli_confirmation"
+                and verification.get("owner_expectation_confirmed") is True
                 and verification.get("expectation_id") == file_expectation.get("id")
                 and latest_batch_verified
                 and verification.get("batch_id") == latest_batch_id
