@@ -52,6 +52,6 @@ jobs:
       - name: Run full JARVIS desktop HUD smoke test
         run: python -m jarvis_v2.runtime_smoke
         timeout-minutes: 5
-      - name: Run isolated Chromium runtime smoke test
+      - name: Run offline browser workflow end-to-end smoke test
         run: python -m jarvis_v2.runtime_smoke --browser-only
         timeout-minutes: 5
