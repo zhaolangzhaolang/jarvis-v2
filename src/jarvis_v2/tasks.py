@@ -476,6 +476,8 @@ class TaskStore:
             raise ValueError("没有找到该任务")
         if task.get("plan_approval", {}).get("status") != "approved":
             raise ValueError("只有主人已批准的任务计划可以生成调整提案")
+        if task.get("status") not in {"in_progress", "blocked"}:
+            raise ValueError("只有尚未完成的任务可以生成计划调整提案")
         existing = task.get("plan_proposals", [])
         proposal_id = uuid.uuid4().hex[:12]
         saved_steps = []
@@ -526,6 +528,8 @@ class TaskStore:
                 continue
             if task.get("plan_approval", {}).get("status") != "approved":
                 raise ValueError("任务计划尚未由主人批准")
+            if task.get("status") == "completed":
+                raise ValueError("已完成任务不能追加计划步骤")
             proposals = task.get("plan_proposals", [])
             proposal = next((item for item in proposals if item.get("proposal_id") == proposal_id), None)
             if proposal is None:
@@ -544,13 +548,25 @@ class TaskStore:
                 if item.get("index") != expected:
                     raise ValueError("当前计划已变化；请重新生成提案，未应用任何步骤")
                 dependencies = item.get("depends_on", [])
-                if any(not isinstance(value, int) or value < 1 or value >= expected for value in dependencies):
-                    raise ValueError("提案依赖已失效；未应用任何步骤")
+                description = item.get("description")
+                evidence = item.get("required_evidence", [])
+                allowed_evidence = {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
+                if (
+                    not isinstance(description, str) or not description.strip()
+                    or not isinstance(dependencies, list)
+                    or any(isinstance(value, bool) or not isinstance(value, int)
+                           or value < 1 or value >= expected for value in dependencies)
+                    or len(set(dependencies)) != len(dependencies)
+                    or not isinstance(evidence, list)
+                    or any(not isinstance(value, str) or value not in allowed_evidence for value in evidence)
+                    or len(set(evidence)) != len(evidence)
+                ):
+                    raise ValueError("提案步骤或依赖已失效；未应用任何步骤")
                 additions.append({
-                    "index": expected, "description": item["description"],
+                    "index": expected, "description": description.strip(),
                     "status": "pending", "depends_on": list(dependencies),
-                    **({"required_evidence": list(item["required_evidence"])}
-                       if item.get("required_evidence") else {}),
+                    **({"required_evidence": list(evidence)}
+                       if evidence else {}),
                     "status_history": [{
                         "type": "status", "from": None, "to": "pending", "at": self._now(),
                     }],
