@@ -46,17 +46,24 @@ class ToolRegistryTests(unittest.TestCase):
             "create_task",
             {
                 "goal": "研究公开资料并生成结论",
-                "steps": ["读取网页来源", "整理结论"],
-                "step_evidence_requirements": {"1": ["webpage_read"]},
+                "steps": ["读取网页来源", "交付文件", "整理结论"],
+                "step_evidence_requirements": {
+                    "1": ["webpage_read"], "2": ["file_batch"],
+                },
             },
         ))
         self.assertEqual(result["steps"][0]["required_evidence"], ["webpage_read"])
-        self.assertNotIn("required_evidence", result["steps"][1])
+        self.assertEqual(result["steps"][1]["required_evidence"], ["file_batch"])
+        self.assertNotIn("required_evidence", result["steps"][2])
         spec = next(
             item["function"] for item in self.tools.model_tool_specs()
             if item["function"]["name"] == "create_task"
         )
         self.assertIn("step_evidence_requirements", spec["parameters"]["properties"])
+        self.assertIn(
+            "file_batch",
+            spec["parameters"]["properties"]["step_evidence_requirements"]["additionalProperties"]["items"]["enum"],
+        )
 
     def test_create_task_rejects_invalid_dependency_graph(self):
         with self.assertRaisesRegex(ValueError, "不能形成循环"):
