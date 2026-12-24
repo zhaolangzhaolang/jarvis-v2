@@ -653,10 +653,26 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                 events = result_attempt.get("tool_events", [])
                 safe_events = []
                 if isinstance(events, list):
-                    for event in events[-3:]:
-                        if not isinstance(event, dict):
-                            continue
-                        tool_name, event_status = event.get("tool_name"), event.get("status")
+                    valid_events = [
+                        (index, event) for index, event in enumerate(events)
+                        if isinstance(event, dict)
+                    ]
+                    # Preserve the newest evidence-bearing events first, then
+                    # fill remaining slots with the newest ordinary events.
+                    evidence_events = [
+                        item for item in valid_events
+                        if isinstance(item[1].get("result_evidence"), dict)
+                    ][-5:]
+                    selected_indexes = {index for index, _event in evidence_events}
+                    for index, event in valid_events:
+                        if index not in selected_indexes and len(selected_indexes) < 5:
+                            selected_indexes.add(index)
+                    selected_events = [
+                        event for index, event in valid_events
+                        if index in selected_indexes
+                    ]
+                    for event in selected_events:
+                                                tool_name, event_status = event.get("tool_name"), event.get("status")
                         if not isinstance(tool_name, str) or not isinstance(event_status, str):
                             continue
                         safe_event = {
