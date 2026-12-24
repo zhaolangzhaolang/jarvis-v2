@@ -1098,6 +1098,14 @@ class TaskStore:
             or not re.fullmatch(r"[0-9a-f]{64}", result["current_sha256"])
             or not isinstance(result.get("missing_sections"), list)
             or not isinstance(result.get("required_sections"), list)
+            or any(not isinstance(item, str) for item in result["missing_sections"])
+            or any(not isinstance(item, str) for item in result["required_sections"])
+            or len(result["required_sections"]) > 20
+            or len(result["missing_sections"]) > 20
+            or len(set(result["required_sections"])) != len(result["required_sections"])
+            or len(set(result["missing_sections"])) != len(result["missing_sections"])
+            or not set(result["missing_sections"]).issubset(set(result["required_sections"]))
+            or (result["status"] == "matched") != (not result["missing_sections"])
         ):
             raise ValueError("文档结构核验结果缺少有效只读证据")
         tasks = self._read()
@@ -1107,6 +1115,8 @@ class TaskStore:
             step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            if step.get("status") != "in_progress":
+                raise ValueError("只有 in_progress 步骤才能记录文档结构核验")
             expectation = step.get("document_structure_expectation")
             deliveries = step.get("document_deliveries", [])
             latest_delivery = deliveries[-1] if isinstance(deliveries, list) and deliveries else None
@@ -1120,6 +1130,8 @@ class TaskStore:
                 or latest_delivery.get("id") != result.get("delivery_id")
                 or latest_delivery.get("path") != result.get("path")
                 or latest_delivery.get("sha256") != result.get("current_sha256")
+                or latest_delivery.get("owner_approved") is not True
+                or latest_delivery.get("post_write_verified") is not True
             ):
                 raise ValueError("文档结构核验与当前主人标准或最新交付文件不匹配")
             recorded_at = self._now()
