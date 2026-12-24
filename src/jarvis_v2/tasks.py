@@ -892,6 +892,7 @@ class TaskStore:
                 authorization["consumed_by_attempt_id"] = attempt["id"]
             attempts.append(attempt)
             task["scheduler_cursor"] = step_index
+            task["global_scheduler_last_started_at"] = attempt["started_at"]
             step["execution_attempts"] = attempts[-50:]
             history = step.setdefault("status_history", [])
             history.append({
@@ -1120,6 +1121,96 @@ class TaskStore:
             self._write(tasks)
             return task
         raise ValueError("没有找到该任务")
+
+    def global_ready_steps(self, limit: int = 100) -> list[dict]:
+        """Return a read-only, priority-aware queue of executable steps across tasks.
+
+        Within a priority tier, tasks least recently started are considered first.
+        Per-task scheduler cursors continue to rotate independent branches.
+        Steps awaiting owner review or retry authorization are never queued.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("全局队列数量必须在 1 到 100 之间")
+        priority_rank = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+        candidates = []
+        for task in self.list_tasks(limit=100):
+            steps = task.get("steps", [])
+            if not isinstance(steps, list) or not steps:
+                continue
+            # Untouched plans must be reviewed by the owner before execution.
+            if task.get("status") == "pending" and all(
+                isinstance(item, dict)
+                and item.get("status") == "pending"
+                and not item.get("execution_attempts")
+                for item in steps
+            ):
+                continue
+            by_index = {
+                item.get("index"): item for item in steps if isinstance(item, dict)
+            }
+            cursor = task.get("scheduler_cursor")
+            ready = [
+                item for item in steps
+                if isinstance(item, dict)
+                and item.get("status") in {"pending", "in_progress"}
+                and all(
+                    by_index.get(dep, {}).get("status") == "completed"
+                    for dep in item.get("depends_on", [])
+                )
+            ]
+            if isinstance(cursor, int) and not isinstance(cursor, bool):
+                ready.sort(key=lambda item: (
+                    item.get("index", 0) <= cursor, item.get("index", 0),
+                ))
+            for step in ready:
+                attempts = step.get("execution_attempts", [])
+                if not isinstance(attempts, list):
+                    attempts = []
+                if any(
+                    isinstance(item, dict) and item.get("status") == "running"
+                    for item in attempts
+                ):
+                    continue
+                latest = attempts[-1] if attempts and isinstance(attempts[-1], dict) else None
+                latest_status = latest.get("status") if latest else None
+                if latest_status in {"reported", "failed", "blocked", "running"}:
+                    continue
+                retry_authorized = False
+                if latest_status == "interrupted":
+                    authorization = latest.get("retry_authorization")
+                    retry_authorized = (
+                        isinstance(authorization, dict)
+                        and bool(authorization.get("reconciliation"))
+                        and not authorization.get("consumed_at")
+                    )
+                    if not retry_authorized:
+                        continue
+                elif latest_status is not None:
+                    # Unknown attempt states require inspection, not optimistic execution.
+                    continue
+                priority = task.get("priority", "normal")
+                if priority not in priority_rank:
+                    priority = "normal"
+                candidates.append({
+                    "task_id": task.get("id"),
+                    "goal": str(task.get("goal", "未命名任务"))[:120],
+                    "task_priority": priority,
+                    "task_status": task.get("status", "unknown"),
+                    "step_index": step.get("index"),
+                    "step_description": str(step.get("description", "未命名步骤"))[:160],
+                    "step_status": step.get("status"),
+                    "depends_on": list(step.get("depends_on", [])),
+                    "latest_attempt_status": latest_status,
+                    "retry_authorized": retry_authorized,
+                    "last_started_at": task.get("global_scheduler_last_started_at"),
+                })
+        candidates.sort(key=lambda item: (
+            priority_rank[item["task_priority"]],
+            item["last_started_at"] or "",
+            item["task_id"] or "",
+            item["step_index"] or 0,
+        ))
+        return candidates[:limit]
 
     def resume(self, task_id: str) -> dict:
         """Return the next actionable step while exposing independent ready work."""
