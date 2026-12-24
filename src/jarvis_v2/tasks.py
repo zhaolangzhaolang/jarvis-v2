@@ -1032,16 +1032,16 @@ class TaskStore:
                 step["result_updated_at"] = ended_at
                 step["last_result_attempt_id"] = attempt_id
             history = step.setdefault("status_history", [])
-            history.append({
-                "type": "attempt_finished", "attempt_id": attempt_id,
-                "outcome": outcome, "summary": safe_summary,
-                "at": ended_at,
-            })
             if outcome == "reported":
                 history.append({
                     "type": "execution_report", "attempt_id": attempt_id,
                     "at": ended_at,
                 })
+            history.append({
+                "type": "attempt_finished", "attempt_id": attempt_id,
+                "outcome": outcome, "summary": safe_summary,
+                "at": ended_at,
+            })
             step["status_history"] = history[-100:]
             task["updated_at"] = ended_at
             self._write(tasks)
