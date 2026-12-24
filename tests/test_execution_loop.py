@@ -115,6 +115,38 @@ class TestRealToolExecutionLoop(unittest.TestCase):
             self.assertEqual(verified[0]["status"], "verified")
             self.assertIn("[verified]", experiences.prompt_context("README"))
 
+            # A separate task must retrieve the owner-confirmed experience
+            # through the real orchestrator, not by directly calling the store.
+            second_task = task_store.create(
+                "读取文件 README 并总结本地项目说明",
+                ["再次检查 README，并根据当前文件内容总结"],
+            )
+            captured_prompt = {}
+
+            def build_second_prompt(current_task, current_step):
+                captured_prompt["experience_context"] = current_step.get(
+                    "experience_context", ""
+                )
+                return current_task["goal"] + "\\n" + current_step["description"]
+
+            second_outcome = agent.run_one_step(
+                second_task["id"],
+                prepare_step=app.prepare_task_step,
+                build_prompt=build_second_prompt,
+                execute=lambda prompt, events, plan: "第二次任务已独立执行。",
+                verify_evidence=lambda step: {
+                    "status": "needs_review",
+                    "verified_checks": [],
+                    "issues": ["本测试不将模型自述视为文件检查证据。"],
+                    "ready_for_owner_review": False,
+                    "goal_completed": False,
+                },
+            )
+            self.assertEqual(second_outcome["status"], "reported")
+            self.assertIn(outcome["experience_id"], second_outcome["related_experience_ids"])
+            self.assertIn("[verified]", captured_prompt["experience_context"])
+            self.assertIn("工具证据类型=file_inspection", captured_prompt["experience_context"])
+
 
 if __name__ == "__main__":
     unittest.main()
