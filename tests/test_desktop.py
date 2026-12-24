@@ -1535,3 +1535,42 @@ class TestDesktopOwnerStepConfirmation(unittest.TestCase):
                 store, Mock(), "task-1", 1, "重复确认",
             )
         store.confirm_step.assert_not_called()
+
+class TestDesktopModelConnectionProbe(unittest.TestCase):
+    def test_model_probe_runs_in_background_and_reports_result(self):
+        import queue
+
+        instance = desktop.JarvisDesktop.__new__(desktop.JarvisDesktop)
+        instance._model_test_running = False
+        instance._queue = queue.Queue()
+        instance.brain = Mock()
+        instance.brain.test_connection.return_value = "模型连接成功：test-model"
+        instance.model_test_button = Mock()
+        instance.status = Mock()
+
+        class ImmediateThread:
+            def __init__(self, target, **_kwargs):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        with patch.object(desktop.threading, "Thread", ImmediateThread):
+            instance._test_model_connection()
+
+        instance.brain.test_connection.assert_called_once_with()
+        self.assertEqual(instance._queue.get_nowait(), ("model_test", "模型连接成功：test-model"))
+        instance.model_test_button.configure.assert_called_once_with(state="disabled")
+        self.assertTrue(instance._model_test_running)
+
+    def test_model_probe_does_not_start_duplicate_requests(self):
+        instance = desktop.JarvisDesktop.__new__(desktop.JarvisDesktop)
+        instance._model_test_running = True
+        instance.model_test_button = Mock()
+        instance.brain = Mock()
+
+        instance._test_model_connection()
+
+        instance.brain.test_connection.assert_not_called()
+        instance.model_test_button.configure.assert_not_called()
+
