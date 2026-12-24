@@ -2373,10 +2373,10 @@ class TestLocalReadOnlyToolEvidence(unittest.TestCase):
     def test_search_summary_rejects_unsafe_or_unbounded_paths(self):
         summary = app.summarize_tool_result(
             "search_files",
-            "搜索完成，检查文本文件 3 个。\\n"
-            "/etc/passwd:1: secret\\n"
-            "../outside.txt:2: secret\\n"
-            "C:\\\\private\\\\notes.txt:3: secret",
+            "搜索完成，检查文本文件 3 个。\n"
+            "/etc/passwd:1: secret\n"
+            "../outside.txt:2: secret\n"
+            "C:\\\\private\\\notes.txt:3: secret",
         )
         self.assertEqual(summary["match_count"], 3)
         self.assertEqual(summary["matched_paths"], [])
