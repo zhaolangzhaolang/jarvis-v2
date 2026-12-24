@@ -310,6 +310,182 @@ def _events(limit: int = 2000) -> list[dict[str, Any]]:
     return result
 
 
+
+def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = None) -> list[dict[str, Any]]:
+    """Reconstruct incomplete batch writes from the complete append-only journal."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise ValueError("批次恢复条数必须在 1 到 100 之间")
+    root = Path(workspace if workspace is not None else os.getenv('JARVIS_WORKSPACE', Path.cwd())).expanduser().resolve()
+    grouped: dict[str, dict[str, Any]] = {}
+    state_names = {
+        "file_planned": "planned_not_started",
+        "file_write_started": "write_started_unconfirmed",
+        "file_write_completed": "written",
+        "file_write_failed": "write_failed",
+    }
+    for event in _events(10000):
+        if event.get("event") != "repair_batch_lifecycle":
+            continue
+        batch_id = event.get("batch_id")
+        if not isinstance(batch_id, str) or not batch_id:
+            continue
+        batch = grouped.setdefault(batch_id, {
+            "started": False, "completed": False, "files": {}, "timeline": [], "verification": None,
+            "last_event": None, "last_event_at": None,
+            "task_context": None, "test_target": None, "owner_review": None,
+        })
+        name = event.get("batch_event")
+        batch["last_event"] = name
+        batch["last_event_at"] = event.get("timestamp")
+        timeline_item = {
+            key: event.get(key) for key in (
+                "batch_event", "timestamp", "path", "operation", "status",
+                "test_target", "expected_sha256", "proposed_sha256",
+                "result_sha256", "error", "exit_code", "duration_seconds",
+                "timeout_seconds", "failed_test_ids", "error_summary",
+            ) if event.get(key) is not None
+        }
+        batch["timeline"].append(timeline_item)
+        if len(batch["timeline"]) > 100:
+            del batch["timeline"][:-100]
+        # Any later write attempt invalidates prior test evidence. A new
+        # verification_started also clears the previous result until completion.
+        if name in {"file_write_started", "file_write_completed", "file_write_failed", "verification_started"}:
+            batch["verification"] = None
+        if name == "verification_completed":
+            batch["verification"] = {
+                key: event.get(key) for key in (
+                    "status", "test_target", "timestamp", "exit_code",
+                    "duration_seconds", "timeout_seconds", "failed_test_ids",
+                    "error_summary",
+                ) if event.get(key) is not None
+            }
+        if name == "batch_started":
+            batch["started"] = True
+        # Completion is valid only when it is the latest event for this batch.
+        # A later lifecycle event reopens the record for conservative review.
+        batch["completed"] = name == "batch_completed"
+        if event.get("task_context"):
+            batch["task_context"] = event["task_context"]
+        if event.get("test_target"):
+            batch["test_target"] = event["test_target"]
+        if name == "batch_owner_reviewed":
+            batch["owner_review"] = {
+                "decision": event.get("decision"),
+                "evidence": event.get("evidence"),
+                "snapshot_sha256": event.get("snapshot_sha256"),
+                "reviewed_at": event.get("timestamp"),
+            }
+        path = event.get("path")
+        if name == "file_owner_reviewed" and isinstance(path, str):
+            state = batch["files"].setdefault(path, {"path": path})
+            state["owner_review"] = {
+                "decision": event.get("decision"),
+                "evidence": event.get("evidence"),
+                "snapshot_sha256": event.get("snapshot_sha256"),
+                "reviewed_at": event.get("timestamp"),
+            }
+        if name in state_names and isinstance(path, str):
+            state = batch["files"].setdefault(path, {"path": path})
+            state.update({
+                "state": state_names[name], "operation": event.get("operation"),
+                "expected_sha256": event.get("expected_sha256"),
+                "proposed_sha256": event.get("proposed_sha256"),
+                "result_sha256": event.get("result_sha256"),
+                "error": event.get("error"), "timestamp": event.get("timestamp"),
+            })
+
+    unfinished = []
+    for batch_id, batch in grouped.items():
+        file_states = list(batch["files"].values())
+        if batch["completed"] and (
+            not batch["verification"]
+            or not file_states
+            or any(item.get("state") != "written" for item in file_states)
+        ):
+            batch["completed"] = False
+        if not batch["started"] or batch["completed"]:
+            continue
+        for state in file_states:
+            relative = Path(state["path"])
+            try:
+                if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+                    raise ValueError("invalid relative path")
+                candidate = root
+                for part in relative.parts:
+                    candidate = candidate / part
+                    if candidate.is_symlink():
+                        raise ValueError("symlink path")
+                resolved = candidate.resolve(strict=False)
+                resolved.relative_to(root)
+                if resolved.is_file():
+                    digest = hashlib.sha256()
+                    with resolved.open("rb") as stream:
+                        for chunk in iter(lambda: stream.read(64 * 1024), b""):
+                            digest.update(chunk)
+                    current_digest = digest.hexdigest()
+                    state["current_sha256"] = current_digest
+                    if current_digest == state.get("proposed_sha256"):
+                        state["reconciliation"] = "matches_proposed"
+                    elif state.get("expected_sha256") != "NEW_FILE" and current_digest == state.get("expected_sha256"):
+                        state["reconciliation"] = "matches_expected"
+                    else:
+                        state["reconciliation"] = "conflict"
+                elif state.get("expected_sha256") == "NEW_FILE":
+                    state["current_sha256"] = None
+                    state["reconciliation"] = "matches_expected_absent"
+                else:
+                    state["current_sha256"] = None
+                    state["reconciliation"] = "missing"
+            except (OSError, ValueError):
+                state["current_sha256"] = None
+                state["reconciliation"] = "unreadable_or_unsafe_path"
+            review = state.get("owner_review")
+            if isinstance(review, dict):
+                snapshot_fields = {
+                    key: state.get(key) for key in (
+                        "path", "operation", "state", "reconciliation",
+                        "current_sha256", "expected_sha256", "proposed_sha256",
+                    )
+                }
+                snapshot_text = json.dumps(
+                    snapshot_fields, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                )
+                review["snapshot_current"] = (
+                    hashlib.sha256(snapshot_text.encode("utf-8")).hexdigest()
+                    == review.get("snapshot_sha256")
+                )
+        safe_reconciliations = {"matches_proposed", "matches_expected", "matches_expected_absent"}
+        accepted = [
+            isinstance(item.get("owner_review"), dict)
+            and item["owner_review"].get("decision") == "accept_current"
+            and item["owner_review"].get("snapshot_current") is True
+            and item.get("reconciliation") in safe_reconciliations
+            for item in file_states
+        ]
+        review_summary = {
+            "file_count": len(file_states),
+            "accepted_current_count": sum(accepted),
+            "unreviewed_or_stale_count": len(file_states) - sum(accepted),
+            "status": "all_files_accepted_current" if file_states and all(accepted) else "review_required",
+        }
+        unfinished.append({
+            "batch_id": batch_id, "task_context": batch["task_context"],
+            "test_target": batch["test_target"], "owner_review": batch["owner_review"],
+            "last_event": batch["last_event"], "last_event_at": batch["last_event_at"],
+            "files": file_states, "timeline": batch["timeline"],
+            "verification": batch["verification"],
+            "status": "interrupted_or_incomplete",
+            "review_summary": review_summary,
+            "automatic_retry": False,
+            "recommended_action": (
+                "核对 current_sha256 与 expected_sha256/proposed_sha256：matches_proposed 表示提案内容已在工作区；matches_expected 表示仍为原内容；conflict、missing 或 unreadable_or_unsafe_path 需人工调查。此核对只读；"
+                "write_started_unconfirmed 表示写入结果不确定。不得自动重试、回滚或标记任务完成。"
+            ),
+        })
+    return unfinished[-limit:][::-1]
+
+
 def read_repair_history(limit: int = 20) -> str:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("记录条数必须在 1 到 100 之间")
