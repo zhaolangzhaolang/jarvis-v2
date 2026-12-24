@@ -16,15 +16,16 @@ class RuntimeSmokeTests(unittest.TestCase):
         self.assertFalse(report["network_access"])
         self.assertFalse(report["owner_profile_used"])
 
-    def test_browser_check_is_included_only_when_requested(self):
-        with patch.object(runtime_smoke, "check_desktop_shell", return_value={
-            "name": "Desktop HUD", "status": "ok", "detail": "initialized",
-        }), patch.object(runtime_smoke, "check_browser", return_value={
-            "name": "Chromium", "status": "ok", "detail": "launched",
-        }) as browser_check:
-            report = runtime_smoke.run_smoke(include_browser=True)
+    def test_browser_check_can_run_without_tk_in_same_process(self):
+        with patch.object(runtime_smoke, "check_desktop_shell") as desktop_check, patch.object(
+            runtime_smoke, "check_browser", return_value={
+                "name": "Chromium", "status": "ok", "detail": "launched",
+            },
+        ) as browser_check:
+            report = runtime_smoke.run_smoke(include_browser=True, include_desktop=False)
+        desktop_check.assert_not_called()
         browser_check.assert_called_once_with()
-        self.assertEqual([item["name"] for item in report["checks"]], ["Desktop HUD", "Chromium"])
+        self.assertEqual([item["name"] for item in report["checks"]], ["Chromium"])
 
     def test_failed_runtime_check_returns_error_status(self):
         with patch.object(runtime_smoke, "check_desktop_shell", return_value={
