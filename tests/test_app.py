@@ -826,6 +826,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
                         "result_evidence": {
                             "kind": "workspace_search", "result_status": "searched",
                             "scanned_files": 17, "match_count": 3,
+                            "matched_paths": ["src/jarvis/core.py"],
                         },
                     }],
                 },
@@ -852,6 +853,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn('"content_chars": 1234', prompt)
         self.assertIn('"scanned_files": 17', prompt)
         self.assertIn('"match_count": 3', prompt)
+        self.assertIn('"matched_paths": ["src/jarvis/core.py"]', prompt)
         self.assertIn("later_success_after_failure", prompt)
         self.assertIn("外部观察和元数据", prompt)
         self.assertIn("不能证明当前环境状态", prompt)
@@ -2366,3 +2368,15 @@ class TestLocalReadOnlyToolEvidence(unittest.TestCase):
         self.assertNotIn("secret match line", str(complete))
         self.assertNotIn("secret match line", str(partial))
         self.assertNotIn("secret match line", str(capped))
+
+
+    def test_search_summary_rejects_unsafe_or_unbounded_paths(self):
+        summary = app.summarize_tool_result(
+            "search_files",
+            "搜索完成，检查文本文件 3 个。\\n"
+            "/etc/passwd:1: secret\\n"
+            "../outside.txt:2: secret\\n"
+            "C:\\\\private\\\\notes.txt:3: secret",
+        )
+        self.assertEqual(summary["match_count"], 3)
+        self.assertEqual(summary["matched_paths"], [])
