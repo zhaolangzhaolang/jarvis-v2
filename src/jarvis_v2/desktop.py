@@ -749,7 +749,7 @@ def task_evidence_review_snapshot(task: dict) -> str:
             lines.append(
                 f"  {delivery.get('path', '')} / SHA-256 {delivery.get('sha256', '')} / "
                 f"APPROVED {delivery.get('owner_approved') is True} / "
-                f"POST-WRITE VERIFIED {delivery.get('write_performed') is True}"
+                f"POST-WRITE VERIFIED {delivery.get('post_write_verified') is True}"
             )
         current_expectation_id = expectation.get("id") if isinstance(expectation, dict) else None
         browser_records = step.get("browser_evidence", [])
