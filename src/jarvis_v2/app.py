@@ -772,7 +772,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
     structure_expectation = step.get("document_structure_expectation")
     if isinstance(structure_expectation, dict) and structure_expectation.get("owner_confirmed") is True:
         prompt += (
-            "\\n\\n主人确认的文档结构验收标准（不可修改）："
+            "\n\n主人确认的文档结构验收标准（不可修改）："
             + json.dumps({
                 "path": structure_expectation.get("path", ""),
                 "required_sections": structure_expectation.get("required_sections", [])[:20],
@@ -781,13 +781,13 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         )
     elif "document_structure" in step.get("required_evidence", []):
         prompt += (
-            "\\n\\n本步骤要求 document_structure 证据，但主人尚未在任务中心设置必需章节/字段标准。"
+            "\n\n本步骤要求 document_structure 证据，但主人尚未在任务中心设置必需章节/字段标准。"
             "先请主人设置验收标准，不得由模型自行编造或确认标准。"
         )
     structure_verifications = step.get("document_structure_verifications", [])
     if isinstance(structure_verifications, list) and structure_verifications:
         prompt += (
-            "\\n\\n历史文档结构核验（只供追溯；继续前仍须检查最新文件和标准）："
+            "\n\n历史文档结构核验（只供追溯；继续前仍须检查最新文件和标准）："
             + json.dumps([
                 {
                     "status": item.get("status"),
