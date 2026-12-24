@@ -974,6 +974,10 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                             value = evidence.get(key)
                             if isinstance(value, str):
                                 safe_evidence[key] = value[:120]
+                        for key in ("content_chars", "scanned_files", "match_count"):
+                            value = evidence.get(key)
+                            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
+                                safe_evidence[key] = value
                         for key in ("sha256", "before_sha256", "after_sha256",
                                     "current_sha256", "proposed_sha256"):
                             value = evidence.get(key)
