@@ -336,6 +336,26 @@ class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
 
 
 
+class TestGlobalReadyQueueCandidateSnapshot(unittest.TestCase):
+    def test_candidate_snapshot_shows_dependencies_and_owner_execution_boundary(self):
+        rendered = desktop.global_ready_queue_candidate_snapshot({
+            "goal": "继续开发", "task_id": "task-7", "task_priority": "high",
+            "task_status": "in_progress", "step_index": 4, "step_status": "pending",
+            "step_description": "验证新增步骤", "depends_on": [2, 3],
+            "latest_attempt_status": None, "retry_authorized": False,
+            "last_started_at": "2026-12-24T10:00:00Z",
+        })
+        self.assertIn("TASK ID  task-7", rendered)
+        self.assertIn("STEP  4 / PENDING", rendered)
+        self.assertIn("DEPENDS ON  2, 3", rendered)
+        self.assertIn("revalidated before execution", rendered)
+        self.assertIn("limited to one step", rendered)
+
+    def test_candidate_snapshot_rejects_malformed_item(self):
+        with self.assertRaises(ValueError):
+            desktop.global_ready_queue_candidate_snapshot(None)
+
+
 class TestDesktopTaskSchedulerSnapshot(unittest.TestCase):
     def test_scheduler_distinguishes_owner_review_blocked_and_runnable_tasks(self):
         task_store = Mock()

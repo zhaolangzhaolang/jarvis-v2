@@ -1322,6 +1322,27 @@ def task_lifecycle_snapshot(task_store: Any, limit: int = 10) -> str:
 
 
 
+def global_ready_queue_candidate_snapshot(item: dict) -> str:
+    """Render one fresh global-queue candidate for explicit owner selection."""
+    if not isinstance(item, dict):
+        raise ValueError("全局就绪队列项目必须是字典")
+    return "\n".join([
+        f"TASK  {item.get('goal', '未命名任务')}",
+        f"TASK ID  {item.get('task_id', 'unknown')}",
+        f"PRIORITY  {str(item.get('task_priority', 'normal')).upper()}",
+        f"TASK STATUS  {str(item.get('task_status', 'unknown')).upper()}",
+        f"STEP  {item.get('step_index', '?')} / {str(item.get('step_status', 'unknown')).upper()}",
+        f"DESCRIPTION  {item.get('step_description', '')}",
+        f"DEPENDS ON  {', '.join(str(value) for value in item.get('depends_on', [])) or 'NONE'}",
+        f"LAST ATTEMPT  {str(item.get('latest_attempt_status') or 'NONE').upper()}",
+        f"RETRY AUTHORIZED  {'YES' if item.get('retry_authorized') else 'NO'}",
+        f"LAST TASK START  {item.get('last_started_at') or 'NEVER'}",
+        "",
+        "This queue is a read-only snapshot. The selected step is revalidated before execution.",
+        "Execution remains limited to one step and requires the normal owner confirmation.",
+    ])
+
+
 def task_scheduler_snapshot(task_store: Any, limit: int = 20) -> str:
     """Read-only next-action guidance with priority and dependency awareness."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
@@ -3099,7 +3120,7 @@ class JarvisDesktop:
         def open_global_ready_queue() -> None:
             from tkinter import messagebox, ttk
 
-            candidates = self.tools.task_store.global_ready_steps(limit=100)
+            candidates: list[dict] = []
             popup = self._tk.Toplevel(window)
             popup.title("JARVIS / GLOBAL READY QUEUE")
             popup.geometry("940x620")
@@ -3128,35 +3149,55 @@ class JarvisDesktop:
             )
             explanation.pack(side="left", fill="both", expand=True)
             explanation.configure(state="disabled")
-            for item in candidates:
-                choices.insert(
-                    "end",
-                    f"[{item['task_priority'].upper()}] {item['goal'][:30]} / STEP {item['step_index']}",
-                )
-
             def show_candidate(_event: Any = None) -> None:
                 selected = choices.curselection()
                 if not selected:
                     return
                 item = candidates[selected[0]]
-                content = "\n".join([
-                    f"TASK  {item['goal']}",
-                    f"TASK ID  {item['task_id']}",
-                    f"PRIORITY  {item['task_priority'].upper()}",
-                    f"TASK STATUS  {str(item['task_status']).upper()}",
-                    f"STEP  {item['step_index']} / {str(item['step_status']).upper()}",
-                    f"DESCRIPTION  {item['step_description']}",
-                    f"DEPENDS ON  {', '.join(str(value) for value in item['depends_on']) or 'NONE'}",
-                    f"LAST ATTEMPT  {str(item['latest_attempt_status'] or 'NONE').upper()}",
-                    f"RETRY AUTHORIZED  {'YES' if item['retry_authorized'] else 'NO'}",
-                    f"LAST TASK START  {item['last_started_at'] or 'NEVER'}",
-                    "", "This queue is a read-only snapshot. The selected step is revalidated before execution.",
-                    "Execution remains limited to one step and requires the normal owner confirmation.",
-                ])
+                content = global_ready_queue_candidate_snapshot(item)
                 explanation.configure(state="normal")
                 explanation.delete("1.0", "end")
                 explanation.insert("1.0", content)
                 explanation.configure(state="disabled")
+
+            def refresh_candidates() -> None:
+                selected = choices.curselection()
+                previous = None
+                if selected and selected[0] < len(candidates):
+                    current = candidates[selected[0]]
+                    previous = (current.get("task_id"), current.get("step_index"))
+                try:
+                    refreshed = self.tools.task_store.global_ready_steps(limit=100)
+                except Exception as exc:
+                    messagebox.showerror(
+                        "JARVIS", f"全局就绪队列刷新失败：{type(exc).__name__}: {exc}",
+                        parent=popup,
+                    )
+                    return
+                candidates[:] = refreshed
+                choices.delete(0, "end")
+                for item in candidates:
+                    choices.insert(
+                        "end",
+                        f"[{str(item['task_priority']).upper()}] "
+                        f"{str(item['goal'])[:30]} / STEP {item['step_index']}",
+                    )
+                match = next((
+                    index for index, item in enumerate(candidates)
+                    if previous == (item.get("task_id"), item.get("step_index"))
+                ), 0 if candidates else None)
+                if match is not None:
+                    choices.selection_set(match)
+                    choices.see(match)
+                    show_candidate()
+                else:
+                    explanation.configure(state="normal")
+                    explanation.delete("1.0", "end")
+                    explanation.insert(
+                        "1.0",
+                        "当前没有可直接执行的步骤。可能原因：计划尚待主人审阅、前置依赖未完成、已有执行尝试等待审阅，或所有任务已完成。",
+                    )
+                    explanation.configure(state="disabled")
 
             def execute_candidate() -> None:
                 selected = choices.curselection()
@@ -3175,19 +3216,13 @@ class JarvisDesktop:
                 style="Jarvis.TLabel",
             ).pack(side="left")
             ttk.Button(
+                controls, text="刷新队列", command=refresh_candidates,
+            ).pack(side="right", padx=(0, 8))
+            ttk.Button(
                 controls, text="执行所选步骤", style="Jarvis.TButton",
                 command=execute_candidate,
             ).pack(side="right")
-            if candidates:
-                choices.selection_set(0)
-                show_candidate()
-            else:
-                explanation.configure(state="normal")
-                explanation.insert(
-                    "1.0",
-                    "当前没有可直接执行的步骤。可能原因：任务计划尚待主人审阅、前置依赖未完成、已有执行尝试等待审阅，或所有任务已完成。",
-                )
-                explanation.configure(state="disabled")
+            refresh_candidates()
 
         ttk.Button(actions, text="全局可执行队列", command=open_global_ready_queue).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="全局推荐", command=open_recommendations).pack(side="left")
