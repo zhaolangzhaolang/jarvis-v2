@@ -157,6 +157,7 @@ class BrowserController:
         with self._lock:
             thread = self._thread
             if thread is None:
+                self._local_fixture_origin = None
                 return "浏览器会话尚未启动。"
             if not thread.is_alive():
                 self._thread = None
@@ -267,6 +268,7 @@ class BrowserController:
                     pass
             with self._lock:
                 self._closed = True
+                self._local_fixture_origin = None
             self._ready.set()
 
     def _guard_request(self, route: Any) -> None:
