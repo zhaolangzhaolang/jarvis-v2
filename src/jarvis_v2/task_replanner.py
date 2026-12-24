@@ -136,7 +136,8 @@ class BrainTaskReplanner:
                              "status": step.get("status")},
             "recent_attempt": {
                 "status": attempt.get("status"), "summary": attempt.get("summary", "")[:3000],
-                "tool_events": attempt.get("tool_events", [])[:20],
+                # Never forward raw tool events or raw result metadata to the model.
+                # Pass only the bounded, validated outcome projection below.
                 "tool_outcomes": _tool_outcome_summary(attempt.get("tool_events", [])),
             },
             "evidence_verification": {
@@ -162,7 +163,7 @@ class BrainTaskReplanner:
             ][-5:],
         }
         prompt = (
-            "根据任务目标、当前计划、最近一次真实执行结果、工具事件和证据核验结果，"
+            "根据任务目标、当前计划、最近一次真实执行结果、受限工具结果摘要和证据核验结果，"
             "判断任务是否需要调整后续计划。只返回严格 JSON："
             '{"decision":"continue|gather_evidence|revise_plan|ask_owner|complete",'
             '"rationale":"10-1000字的理由",'
