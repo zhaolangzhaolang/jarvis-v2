@@ -3889,6 +3889,10 @@ class JarvisDesktop:
 
     def close(self) -> None:
         self._closed = True
+        try:
+            self._document_delivery_panel.close()
+        except Exception:
+            pass
         self.root.destroy()
 
 
