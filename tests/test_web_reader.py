@@ -86,7 +86,7 @@ class WebReaderTests(unittest.TestCase):
                 web_reader.read_webpage("https://example.com")
         build.assert_not_called()
 
-    def test_rejects_non_html_content_type(self):
+    def test_rejects_non_html_content_type_as_tool_failure(self):
         response = _FakeResponse(b"not html", content_type="application/pdf")
         opener = _FakeOpener(response)
         with (
@@ -95,10 +95,10 @@ class WebReaderTests(unittest.TestCase):
                 (2, 1, 6, "", ("93.184.216.34", 443)),
             ]),
         ):
-            result = web_reader.read_webpage("https://example.com/file.pdf")
-        self.assertIn("不是 HTML 网页", result)
+            with self.assertRaisesRegex(RuntimeError, "不是 HTML 网页"):
+                web_reader.read_webpage("https://example.com/file.pdf")
 
-    def test_stops_when_response_exceeds_one_megabyte(self):
+    def test_stops_when_response_exceeds_one_megabyte_as_tool_failure(self):
         response = _FakeResponse(b"x" * (web_reader._MAX_RESPONSE_BYTES + 1))
         opener = _FakeOpener(response)
         with (
@@ -107,8 +107,20 @@ class WebReaderTests(unittest.TestCase):
                 (2, 1, 6, "", ("93.184.216.34", 443)),
             ]),
         ):
-            result = web_reader.read_webpage("https://example.com/large")
-        self.assertIn("字节上限", result)
+            with self.assertRaisesRegex(RuntimeError, "字节上限"):
+                web_reader.read_webpage("https://example.com/large")
+
+    def test_network_errors_are_reported_as_tool_failures(self):
+        opener = _FakeOpener(None)
+        opener.open = lambda request, timeout: (_ for _ in ()).throw(OSError("connection reset"))
+        with (
+            patch.object(web_reader.urllib.request, "build_opener", return_value=opener),
+            patch.object(web_reader.socket, "getaddrinfo", return_value=[
+                (2, 1, 6, "", ("93.184.216.34", 443)),
+            ]),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "网页读取失败"):
+                web_reader.read_webpage("https://example.com")
 
     def test_rejects_redirects_to_private_hosts(self):
         handler = web_reader._SafeRedirectHandler()
