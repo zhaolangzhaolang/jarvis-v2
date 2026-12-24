@@ -686,6 +686,59 @@ def task_evidence_review_snapshot(task: dict) -> str:
             lines.append(f"  {str(expectation.get('text', ''))[:300]}")
         else:
             lines.append("OWNER-CONFIRMED BROWSER EXPECTATION  NOT SET")
+        file_expectation = step.get("file_content_expectation")
+        if isinstance(file_expectation, dict) and file_expectation.get("owner_confirmed") is True:
+            lines.append(
+                f"OWNER-CONFIRMED FILE CONTENT EXPECTATION  {file_expectation.get('id', 'unknown')} "
+                f"/ {file_expectation.get('recorded_at', '时间未记录')}"
+            )
+            lines.append(
+                f"  PATH {str(file_expectation.get('path', ''))[:300]} / REQUIRED TEXT "
+                f"{str(file_expectation.get('text', ''))[:300]}"
+            )
+        else:
+            lines.append("OWNER-CONFIRMED FILE CONTENT EXPECTATION  NOT SET")
+        batches = step.get("owner_approved_repair_batches", [])
+        latest_batch = batches[-1] if isinstance(batches, list) and batches and isinstance(batches[-1], dict) else None
+        latest_batch_id = latest_batch.get("batch_id") if latest_batch else None
+        latest_verification = latest_batch.get("latest_verification") if latest_batch else None
+        verification_history = latest_batch.get("verification_history", []) if latest_batch else []
+        latest_batch_verified = (
+            latest_batch is not None
+            and latest_batch.get("status") == "verified"
+            and isinstance(latest_verification, dict)
+            and latest_verification.get("status") == "matched"
+            and isinstance(verification_history, list)
+            and bool(verification_history)
+            and verification_history[-1] == latest_verification
+        )
+        latest_files = latest_batch.get("files", []) if latest_batch else []
+        approved_file_hashes = {
+            item.get("path"): item.get("proposed_sha256")
+            for item in latest_files
+            if isinstance(item, dict) and item.get("write_status") == "written"
+        } if isinstance(latest_files, list) else {}
+        for verification in step.get("file_content_verifications", [])[-5:]:
+            if not isinstance(verification, dict):
+                continue
+            is_current = (
+                isinstance(file_expectation, dict)
+                and file_expectation.get("owner_confirmed") is True
+                and file_expectation.get("source") == "owner_cli_confirmation"
+                and verification.get("owner_expectation_confirmed") is True
+                and verification.get("expectation_id") == file_expectation.get("id")
+                and latest_batch_verified
+                and verification.get("batch_id") == latest_batch_id
+                and verification.get("current_sha256") == approved_file_hashes.get(verification.get("path"))
+                and verification.get("read_only") is True
+                and verification.get("task_completion_authorized") is False
+            )
+            freshness = "CURRENT" if is_current else "HISTORICAL / STALE"
+            lines.append(
+                f"FILE CONTENT VERIFICATION  {freshness} / {verification.get('status', 'unknown')} "
+                f"/ {verification.get('id', 'unknown')} / {verification.get('path', '')} "
+                f"/ batch {verification.get('batch_id', 'none')}"
+            )
         current_expectation_id = expectation.get("id") if isinstance(expectation, dict) else None
         browser_records = step.get("browser_evidence", [])
         latest_browser_record = (
@@ -3115,6 +3168,78 @@ class JarvisDesktop:
 
         ttk.Button(actions, text="设置浏览器验收标准", style="Jarvis.TButton",
                    command=set_selected_browser_expectation).pack(side="left", padx=8)
+        def set_selected_file_content_expectation() -> None:
+            from tkinter import messagebox, simpledialog
+
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            selected_step = step_filter_var.get()
+            if selected_step == "all":
+                messagebox.showinfo("JARVIS", "请先在 STEP SCOPE 中选择一个具体步骤。", parent=window)
+                return
+            try:
+                step_index = int(selected_step)
+                current = self.tools.task_store.get(task["id"])
+                step = next(item for item in current.get("steps", []) if item.get("index") == step_index)
+            except (ValueError, OSError, RuntimeError, StopIteration) as exc:
+                messagebox.showerror("JARVIS", f"无法读取所选步骤：{exc}", parent=window)
+                return
+            existing = step.get("file_content_expectation")
+            initial_path = existing.get("path", "") if isinstance(existing, dict) else ""
+            batches = step.get("owner_approved_repair_batches", [])
+            latest_batch = batches[-1] if isinstance(batches, list) and batches and isinstance(batches[-1], dict) else None
+            latest_files = latest_batch.get("files", []) if latest_batch else []
+            if not isinstance(latest_files, list):
+                latest_files = []
+            approved_paths = [
+                str(item.get("path", "")) for item in latest_files
+                if isinstance(item, dict) and item.get("write_status") == "written"
+            ]
+            path = simpledialog.askstring(
+                "设置文件内容验收路径",
+                f"任务：{current.get('goal', task['id'])}\n步骤：{step.get('description', '')}\n"
+                "请输入本步骤交付文件的工作区相对路径。"
+                + ("\n最近批准批次文件：" + "、".join(approved_paths[:20]) if approved_paths else ""),
+                initialvalue=initial_path, parent=window,
+            )
+            if not path or not path.strip():
+                return
+            expected = simpledialog.askstring(
+                "设置文件内容验收文本",
+                f"文件：{path.strip()}\n\n请输入主人亲自指定的必需字面文本（最多300字符）。"
+                "JARVIS 模型不能代替你设置或修改此标准。",
+                initialvalue=existing.get("text", "") if isinstance(existing, dict) else "",
+                parent=window,
+            )
+            if not expected or not expected.strip():
+                return
+            if not messagebox.askyesno(
+                "确认文件内容验收标准",
+                f"路径：{path.strip()}\n必需文本：\n{expected.strip()[:500]}\n\n"
+                "确认后标准将持久保存。匹配只证明文件包含该字面文本，不代表语义或事实准确。",
+                parent=window,
+            ):
+                return
+            try:
+                saved = self.tools.task_store.set_file_content_expectation(
+                    task["id"], step_index, path.strip(), expected.strip(),
+                )
+                current = self.tools.task_store.get(task["id"])
+                render_task_workspace(current)
+                show_content(
+                    f"OWNER-CONFIRMED FILE CONTENT EXPECTATION\nTASK {task['id']} / STEP {step_index}\n"
+                    f"EXPECTATION {saved['id']}\nPATH {saved['path']}\nREQUIRED TEXT {saved['text']}\n"
+                    "来源：桌面任务中心主人明确确认。只进行字面文本匹配，不代表语义或事实验收。",
+                    "evidence",
+                )
+                messagebox.showinfo("JARVIS", "主人文件内容验收标准已保存；尚未执行核验。", parent=window)
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror("JARVIS", f"保存文件内容验收标准失败：{exc}", parent=window)
+
+        ttk.Button(actions, text="设置文件内容验收", style="Jarvis.TButton",
+                   command=set_selected_file_content_expectation).pack(side="left", padx=8)
         def confirm_selected_step() -> None:
             from tkinter import messagebox, simpledialog
 

@@ -1067,6 +1067,36 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
                  "expectation_owner_confirmed": True, "evidence_id": "browser-1",
                  "reason": "页面证据包含预期文本"},
             ],
+            "owner_approved_repair_batches": [{
+                "batch_id": "file-batch-1", "status": "verified",
+                "latest_verification": {"status": "matched"},
+                "verification_history": [{"status": "matched"}],
+                "files": [{
+                    "path": "reports/final.md", "proposed_sha256": "c" * 64,
+                    "write_status": "written",
+                }],
+            }],
+            "file_content_expectation": {
+                "id": "file-expect-1", "path": "reports/final.md",
+                "text": "必须包含的报告结论", "owner_confirmed": True,
+                "source": "owner_cli_confirmation",
+            },
+            "file_content_verifications": [
+                {
+                    "id": "file-check-old", "status": "matched",
+                    "path": "reports/final.md", "expectation_id": "old-file-expect",
+                    "batch_id": "file-batch-1", "current_sha256": "c" * 64,
+                    "owner_expectation_confirmed": True, "read_only": True,
+                    "task_completion_authorized": False,
+                },
+                {
+                    "id": "file-check-1", "status": "matched",
+                    "path": "reports/final.md", "expectation_id": "file-expect-1",
+                    "batch_id": "file-batch-1", "current_sha256": "c" * 64,
+                    "owner_expectation_confirmed": True, "read_only": True,
+                    "task_completion_authorized": False,
+                },
+            ],
         }]}
         rendered = desktop.task_evidence_review_snapshot(task)
         self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
@@ -1088,6 +1118,10 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("BROWSER REVIEW  browser-1", rendered)
         self.assertIn("OWNER-CONFIRMED BROWSER EXPECTATION  expect-1", rendered)
         self.assertIn("保存成功", rendered)
+        self.assertIn("OWNER-CONFIRMED FILE CONTENT EXPECTATION  file-expect-1", rendered)
+        self.assertIn("PATH reports/final.md / REQUIRED TEXT 必须包含的报告结论", rendered)
+        self.assertIn("FILE CONTENT VERIFICATION  CURRENT / matched / file-check-1", rendered)
+        self.assertIn("FILE CONTENT VERIFICATION  HISTORICAL / STALE / matched / file-check-old", rendered)
         self.assertIn("BROWSER VERIFICATION  CURRENT / matched / verify-1 / expectation expect-1 / evidence browser-1", rendered)
         self.assertIn("BROWSER VERIFICATION  HISTORICAL / STALE / matched / verify-old / expectation old-expect / evidence old-browser", rendered)
         self.assertIn("页面复查：成功", rendered)
