@@ -2789,6 +2789,7 @@ class JarvisDesktop:
             answer_button.configure(
                 state="normal" if proposal.get("status") == "advisory"
                 and proposal.get("decision") == "ask_owner"
+                and isinstance(proposal.get("questions"), list)
                 and len(proposal.get("questions", [])) == 1
                 and not isinstance(proposal.get("owner_response"), dict) else "disabled"
             )
