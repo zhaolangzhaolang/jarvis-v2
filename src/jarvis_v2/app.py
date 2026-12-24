@@ -592,6 +592,10 @@ def prepare_task_step(
     attempts = step.get("execution_attempts", [])
     if any(item.get("status") == "running" for item in attempts):
         return {"status": "needs_review", "task": task, "step": step}
+    if step["status"] == "in_progress" and attempts and attempts[-1].get("status") == "interrupted":
+        authorization = attempts[-1].get("retry_authorization")
+        if not isinstance(authorization, dict) or authorization.get("consumed_at"):
+            return {"status": "needs_review", "task": task, "step": step}
     if step["status"] == "in_progress" and attempts and attempts[-1].get("status") in {"reported", "failed"}:
         return {"status": "needs_review", "task": task, "step": step}
     if step["status"] == "pending":
