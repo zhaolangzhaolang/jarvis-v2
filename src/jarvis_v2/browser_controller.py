@@ -398,7 +398,7 @@ class BrowserController:
                 placeholder: (node.getAttribute('placeholder') || '').slice(0, 120),
                 disabled: Boolean(node.disabled), visible: !!(node.getBoundingClientRect().width &&
                     node.getBoundingClientRect().height) && getComputedStyle(node).visibility !== 'hidden' &&
-                    getComputedStyle(node).display !== 'none'}))""")
+                    getComputedStyle(node).display !== 'none'})""")
             live_identity = {
                 "tag": str(live.get("tag") or "").lower(),
                 "id": str(live.get("id") or "")[:120],
