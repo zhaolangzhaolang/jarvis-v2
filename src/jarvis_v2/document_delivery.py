@@ -73,6 +73,8 @@ def prepare_document_delivery(path: str, content: str, expected_sha256: str = "N
         "expected_sha256": expected_sha256,
         "proposed_sha256": preview["proposed_sha256"],
         "diff_sha256": hashlib.sha256(preview["diff"].encode("utf-8")).hexdigest(),
+        "diff": preview["diff"],
+        "current_sha256": preview.get("current_sha256"),
         "operation": preview.get("operation", "create"),
     }
     while len(_PENDING_DOCUMENTS) > _MAX_PENDING:
@@ -94,6 +96,29 @@ def prepare_document_delivery(path: str, content: str, expected_sha256: str = "N
             "该文档交付流程不会自动运行代码测试。"
         ),
     }, ensure_ascii=False, indent=2)
+
+
+def list_pending_document_deliveries() -> list[dict[str, Any]]:
+    """Return owner-review metadata and full diffs for pending local document proposals."""
+    return [
+        {
+            "approval_id": approval_id,
+            "path": pending["path"],
+            "operation": pending["operation"],
+            "current_sha256": pending.get("current_sha256"),
+            "proposed_sha256": pending["proposed_sha256"],
+            "diff": pending["diff"],
+            "task_context": pending.get("task_context"),
+        }
+        for approval_id, pending in list(_PENDING_DOCUMENTS.items())[-_MAX_PENDING:]
+    ]
+
+
+def reject_pending_document_delivery(approval_id: str) -> bool:
+    """Discard a pending document proposal without writing anything."""
+    if not isinstance(approval_id, str) or not approval_id.strip():
+        return False
+    return _PENDING_DOCUMENTS.pop(approval_id.strip(), None) is not None
 
 
 def attach_document_delivery_task_context(
