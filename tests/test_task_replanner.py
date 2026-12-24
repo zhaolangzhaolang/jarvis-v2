@@ -101,6 +101,23 @@ class BrainTaskReplannerTests(unittest.TestCase):
                 })
             self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
 
+    def test_non_structural_decisions_are_saved_as_advisories(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            advisory = store.save_plan_proposal(task["id"], {
+                "decision": "gather_evidence",
+                "rationale": "当前证据不足，应该先补充一项只读核验。",
+                "proposed_steps": [],
+                "questions": ["请主人确认是否继续调查。"],
+            })
+            self.assertEqual(advisory["status"], "advisory")
+            with self.assertRaisesRegex(ValueError, "不包含可追加"):
+                store.approve_plan_proposal(
+                    task["id"], advisory["proposal_id"], "这条建议不应作为结构调整批准。"
+                )
+
     def test_structural_revision_is_rejected_before_evidence_is_ready(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
