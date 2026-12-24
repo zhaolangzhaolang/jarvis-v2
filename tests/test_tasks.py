@@ -884,6 +884,32 @@ class TestTaskPriorityAndDependencies(unittest.TestCase):
                 store.create("无效优先级", ["执行"], priority="critical")
 
 
+class TestReadyStepRoundRobinScheduling(unittest.TestCase):
+    def test_ready_steps_rotate_after_each_attempt_starts(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("独立分支轮询", ["分支一", "分支二", "分支三"])
+            for index in (1, 2, 3):
+                store.update_step(task["id"], index, "in_progress")
+            first = store.start_step_attempt(task["id"], 1)
+            self.assertEqual(first["status"], "running")
+            self.assertEqual(
+                [step["index"] for step in store.resume(task["id"])["ready_steps"]],
+                [2, 3, 1],
+            )
+            second = store.start_step_attempt(task["id"], 2)
+            self.assertEqual(second["status"], "running")
+            self.assertEqual(
+                [step["index"] for step in store.resume(task["id"])["ready_steps"]],
+                [3, 1, 2],
+            )
+            third = store.start_step_attempt(task["id"], 3)
+            self.assertEqual(third["status"], "running")
+            self.assertEqual(
+                [step["index"] for step in store.resume(task["id"])["ready_steps"]],
+                [1, 2, 3],
+            )
+
 class TestInterruptedAttemptRetryAuthorization(unittest.TestCase):
     def _interrupted(self, store):
         task = store.create("中断后重试核对", ["执行可能产生副作用的操作"])

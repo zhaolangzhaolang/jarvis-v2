@@ -1431,6 +1431,26 @@ class TestPrepareExplicitTaskStep(unittest.TestCase):
         result = app.prepare_task_step(store, "task-1", 1)
         self.assertEqual(result["status"], "needs_review")
 
+    def test_default_scheduler_skips_independent_branch_waiting_for_owner_review(self):
+        store = self._store()
+        steps = store.resume.return_value["steps"]
+        steps[0]["execution_attempts"] = [{
+            "id": "attempt-1", "status": "reported",
+        }]
+        result = app.prepare_task_step(store, "task-1")
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["step"]["index"], 2)
+
+    def test_explicit_selection_does_not_skip_owner_review_step(self):
+        store = self._store()
+        step = store.resume.return_value["steps"][0]
+        step["execution_attempts"] = [{
+            "id": "attempt-1", "status": "reported",
+        }]
+        result = app.prepare_task_step(store, "task-1", 1)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertEqual(result["step"]["index"], 1)
+
     def test_explicit_index_selects_requested_independent_branch(self):
         store = self._store()
         result = app.prepare_task_step(store, "task-1", 2)

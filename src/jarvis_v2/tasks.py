@@ -891,6 +891,7 @@ class TaskStore:
                 authorization["consumed_at"] = attempt["started_at"]
                 authorization["consumed_by_attempt_id"] = attempt["id"]
             attempts.append(attempt)
+            task["scheduler_cursor"] = step_index
             step["execution_attempts"] = attempts[-50:]
             history = step.setdefault("status_history", [])
             history.append({
@@ -1121,6 +1122,9 @@ class TaskStore:
                 for dependency in step.get("depends_on", [])
             )
         ]
+        cursor = task.get("scheduler_cursor")
+        if isinstance(cursor, int) and not isinstance(cursor, bool):
+            ready.sort(key=lambda step: (step.get("index", 0) <= cursor, step.get("index", 0)))
         task["ready_steps"] = ready
         task["next_step"] = next(
             (step for step in steps if step.get("status") != "completed"), None
