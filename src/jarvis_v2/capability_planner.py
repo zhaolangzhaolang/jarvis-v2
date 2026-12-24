@@ -129,12 +129,15 @@ class CapabilityPlanner:
     def selected_tool_names(plan: dict, step: dict | None = None) -> list[str] | None:
         """Return a conservative tool allowlist, including step-level restrictions."""
         if plan.get("status") != "routed":
+            # Do not invent a route for an evidence step. This execution class
+            # fails closed when deterministic planning cannot identify a route.
+            if isinstance(step, dict) and step.get("execution_policy") == "read_only_evidence":
+                return []
             # A recognized unsupported capability must not fall through to
-            # ask_jarvis's unrestricted-tool mode (None). Keep the model
-            # tool-free so it can explain the gap without trying unrelated tools.
-            names: set[str] = set()
-            if not plan.get("capability_gaps"):
-                names = set(plan.get("available_tool_names", [])) & _READ_ONLY_EVIDENCE_TOOLS
+            # ask_jarvis's unrestricted-tool mode (None).
+            if plan.get("capability_gaps"):
+                return []
+            return None
         else:
             names = {
                 tool.get("name")
