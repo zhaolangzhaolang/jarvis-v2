@@ -761,14 +761,15 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             "若现有只读工具不足以收集所需证据，说明具体缺口并停止，不得尝试其他工具。"
         )
     task_id = task.get("id")
-    if isinstance(task_id, str) and task_id.strip():
+    if (isinstance(task_id, str) and task_id.strip()
+            and step.get("execution_policy") != "read_only_evidence"):
         prompt += (
             "\n\n若本步骤需要交付文档，请调用 prepare_document_delivery，并同时传入当前任务 ID "
             f"{task_id} 和步骤编号 {step['index']}，将文档审批绑定到本次执行尝试。"
             "提案阶段只代表等待主人审阅，不代表文档已交付；请等待本次任务执行尝试正常报告后再批准。主人在本地终端执行 /approve-document 后，"
             "JARVIS 才会把写入后哈希复查结果追加到本次任务尝试。"
         )
-    else:
+    elif step.get("execution_policy") != "read_only_evidence":
         prompt += (
             "\n\n若本步骤需要交付文档，请先确认当前步骤属于已保存任务；"
             "只有存在有效任务 ID 时，才可创建带任务关联的文档交付提案。"
