@@ -36,7 +36,7 @@ class TaskStoreTests(unittest.TestCase):
     def test_plan_cannot_be_approved_twice(self):
         task = self.store.create("目标", ["步骤一"])
         self.store.approve_plan(task["id"], "已审阅计划范围和执行边界。")
-        with self.assertRaisesRegex(ValueError, "只有尚未开始"):
+        with self.assertRaisesRegex(ValueError, "已经由主人批准"):
             self.store.approve_plan(task["id"], "再次批准该计划。")
 
     def _completed_investigation_reproduction(self):
