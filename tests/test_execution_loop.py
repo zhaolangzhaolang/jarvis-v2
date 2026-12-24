@@ -148,5 +148,107 @@ class TestRealToolExecutionLoop(unittest.TestCase):
             self.assertIn("工具证据类型=file_inspection", captured_prompt["experience_context"])
 
 
+    def test_failed_tool_experience_guides_next_task_to_real_alternative_tool(self):
+        class ScriptedBrain:
+            def __init__(self, tool_name):
+                self.tool_name = tool_name
+                self.calls = []
+
+            def complete(self, messages, tool_specs):
+                self.calls.append({
+                    "messages": [dict(item) for item in messages],
+                    "tool_names": [item["function"]["name"] for item in tool_specs],
+                })
+                if len(self.calls) == 1:
+                    return {
+                        "tool_calls": [{
+                            "id": "recovery-call",
+                            "type": "function",
+                            "function": {
+                                "name": self.tool_name,
+                                "arguments": json.dumps({"path": "README.md"}),
+                            },
+                        }],
+                    }
+                return {"content": "本轮工具调用已完成。"}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            readme = workspace / "README.md"
+            readme.write_text("# Recovery fixture\\nRECOVERY_E2E_MARKER\\n", encoding="utf-8")
+            task_store = TaskStore(home=root / "jarvis-home")
+            memory = Memory(str(root / "memory.sqlite3"))
+            registry = ToolRegistry(memory=memory, task_store=task_store)
+            experiences = ExperienceStore(str(root / "experiences.jsonl"))
+            planner = CapabilityPlanner(registry)
+
+            def fail_inspection(path):
+                raise OSError("simulated inspection backend unavailable")
+
+            first_task = task_store.create(
+                "读取文件 README 并总结本地项目说明",
+                ["读取 README 文件并总结"],
+            )
+            first_brain = ScriptedBrain("inspect_file")
+            with patch.dict("os.environ", {"JARVIS_WORKSPACE": str(workspace)}):
+                with patch.dict(registry._tools, {"inspect_file": fail_inspection}):
+                    first = AgentOrchestrator(
+                        task_store, planner=planner, experience_store=experiences,
+                    ).run_one_step(
+                        first_task["id"],
+                        prepare_step=app.prepare_task_step,
+                        build_prompt=lambda task, step: task["goal"] + "\\n" + step["description"],
+                        execute=lambda prompt, events, plan: app.ask_jarvis(
+                            first_brain, memory, registry, prompt,
+                            tool_events=events,
+                            tool_names=CapabilityPlanner.selected_tool_names(plan),
+                        ),
+                        verify_evidence=verify_execution_evidence,
+                    )
+
+            self.assertEqual(first["status"], "reported")
+            self.assertEqual(first["attempt"]["tool_events"][0]["tool_name"], "inspect_file")
+            self.assertEqual(first["attempt"]["tool_events"][0]["status"], "failed")
+            self.assertEqual(first["attempt"]["tool_events"][0]["error_type"], "OSError")
+            first_experience = experiences.search("README", limit=5)[0]
+            self.assertIn("inspect_file", experiences.prompt_context("README"))
+            self.assertIn("OSError", experiences.prompt_context("README"))
+
+            second_task = task_store.create(
+                "读取文件 README 并总结本地项目说明",
+                ["读取 README 文件并总结"],
+            )
+            second_brain = ScriptedBrain("read_file")
+            captured = {}
+            with patch.dict("os.environ", {"JARVIS_WORKSPACE": str(workspace)}):
+                second = AgentOrchestrator(
+                    task_store, planner=planner, experience_store=experiences,
+                ).run_one_step(
+                    second_task["id"],
+                    prepare_step=app.prepare_task_step,
+                    build_prompt=lambda task, step: (
+                        captured.setdefault("experience_context", step.get("experience_context", ""))
+                        or task["goal"] + "\\n" + step["description"]
+                    ),
+                    execute=lambda prompt, events, plan: app.ask_jarvis(
+                        second_brain, memory, registry, prompt,
+                        tool_events=events,
+                        tool_names=CapabilityPlanner.selected_tool_names(plan),
+                    ),
+                    verify_evidence=verify_execution_evidence,
+                )
+
+            self.assertIn(first_experience["experience_id"], second["related_experience_ids"])
+            self.assertIn("inspect_file(OSError)", captured["experience_context"])
+            self.assertIn("优先考虑替代方案", captured["experience_context"])
+            self.assertEqual(second["attempt"]["tool_events"][0]["tool_name"], "read_file")
+            self.assertEqual(second["attempt"]["tool_events"][0]["status"], "success")
+            self.assertIn("RECOVERY_E2E_MARKER", second_brain.calls[1]["messages"][-1]["content"])
+            self.assertEqual(second["status"], "reported")
+
+
+
 if __name__ == "__main__":
     unittest.main()
