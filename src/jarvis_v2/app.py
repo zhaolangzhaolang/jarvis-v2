@@ -565,11 +565,24 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
     return prompt
 
 
-def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
-    """Select one resumable task step without claiming it has been completed."""
+def prepare_task_step(
+    task_store: TaskStore, task_id: str, step_index: int | None = None,
+) -> dict:
+    """Select one eligible task step, optionally by its explicit step index."""
     task = task_store.resume(task_id)
     ready_steps = task.get("ready_steps", [])
-    step = next(iter(ready_steps), task["next_step"])
+    if step_index is not None and (
+        isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1
+    ):
+        raise ValueError("步骤编号必须是正整数")
+    if step_index is None:
+        step = next(iter(ready_steps), task["next_step"])
+    else:
+        step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+        if step is None:
+            raise ValueError("步骤编号不存在")
+        if step not in ready_steps:
+            return {"status": "blocked", "task": task, "step": step}
     if step is None:
         return {"status": "completed", "task": task, "step": None}
     if step["status"] == "blocked":
