@@ -1275,7 +1275,7 @@ class TestBrowserToolEvidence(unittest.TestCase):
         self.assertIn("https://example.com/source", prompt)
         self.assertIn("Public source", prompt)
         self.assertIn("3200", prompt)
-        self.assertIn("外部不可信", prompt)
+        self.assertIn("不可信历史数据", prompt)
         self.assertNotIn("raw page body", prompt)
 
     def test_link_navigation_summary_and_error_do_not_store_raw_error(self):
