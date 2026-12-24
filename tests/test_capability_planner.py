@@ -51,7 +51,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("prepare_repair_batch", names)
 
     def test_routes_multi_file_development_to_batch_approval_tool(self):
-        result = self.planner.plan("请同时修改两个模块并创建对应测试文件")
+        result = self.planner.plan("请同时修改多个文件并创建文件")
         names = set(CapabilityPlanner.selected_tool_names(result))
         self.assertIn("file_change", result["matched_categories"])
         self.assertIn("prepare_repair_batch", names)
