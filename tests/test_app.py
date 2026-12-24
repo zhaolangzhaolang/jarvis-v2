@@ -673,6 +673,18 @@ if __name__ == "__main__":
 
 
 class TestTaskRecoveryPrompt(unittest.TestCase):
+    def test_document_delivery_prompt_binds_approval_to_current_task_step(self):
+        task = {"goal": "生成研究报告", "id": "task-doc-123"}
+        step = {"index": 3, "description": "交付 Markdown 报告", "status": "in_progress"}
+
+        prompt = app.build_task_step_prompt(task, step)
+
+        self.assertIn("prepare_document_delivery", prompt)
+        self.assertIn("task-doc-123", prompt)
+        self.assertIn("步骤编号 3", prompt)
+        self.assertIn("/approve-document", prompt)
+        self.assertIn("不代表文档已交付", prompt)
+
     def test_prompt_includes_owner_confirmed_file_content_criterion(self):
         task = {"goal": "交付最终报告", "id": "task-file-content"}
         step = {
