@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import json
 import operator
+import re
 from datetime import datetime
 from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
 from .project_analysis import analyze_project
@@ -43,7 +44,7 @@ class ToolRegistry:
         self.task_store = task_store or TaskStore()
         self.browser = BrowserController()
         self._pending_browser_action_plan: dict | None = None
-        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "prepare_repair_batch": self.prepare_repair_batch, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "get_global_ready_task_queue": self.get_global_ready_task_queue, "get_browser_task_context": self.get_browser_task_context, "verify_browser_evidence": self.verify_browser_evidence, "list_applications": self.list_applications, "open_application": self.open_application, "open_url": self.open_url, "read_webpage": self.read_webpage, "copy_to_clipboard": self.copy_to_clipboard, "browser_navigate": self.browser_navigate, "browser_inspect": self.browser_inspect, "browser_inspect_controls": self.browser_inspect_controls, "prepare_browser_action_plan": self.prepare_browser_action_plan, "browser_click_link": self.browser_click_link, "close_browser": self.close_browser}
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "prepare_repair_batch": self.prepare_repair_batch, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "get_global_ready_task_queue": self.get_global_ready_task_queue, "get_browser_task_context": self.get_browser_task_context, "verify_browser_evidence": self.verify_browser_evidence, "verify_file_deliverables": self.verify_file_deliverables, "list_applications": self.list_applications, "open_application": self.open_application, "open_url": self.open_url, "read_webpage": self.read_webpage, "copy_to_clipboard": self.copy_to_clipboard, "browser_navigate": self.browser_navigate, "browser_inspect": self.browser_inspect, "browser_inspect_controls": self.browser_inspect_controls, "prepare_browser_action_plan": self.prepare_browser_action_plan, "browser_click_link": self.browser_click_link, "close_browser": self.close_browser}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
@@ -212,6 +213,101 @@ class ToolRegistry:
             ensure_ascii=False,
         )
 
+    def verify_file_deliverables(self, task_id: str, step_index: int) -> str:
+        """Read-only compare current workspace file hashes with the latest approved batch."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("verify_file_deliverables task_id 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("verify_file_deliverables step_index 必须是正整数")
+        task = self.task_store.get(task_id)
+        step = next(
+            (item for item in task.get("steps", []) if item.get("index") == step_index),
+            None,
+        )
+        if step is None:
+            raise ValueError("步骤编号不存在")
+        batches = step.get("owner_approved_repair_batches", [])
+        if not isinstance(batches, list) or not batches:
+            return json.dumps({
+                "status": "no_batch", "task_id": task_id, "step_index": step_index,
+                "read_only": True, "task_completion_authorized": False,
+                "message": "该步骤没有已关联的主人审批多文件批次。",
+            }, ensure_ascii=False)
+        batch = batches[-1]
+        approval_id = batch.get("approval_id")
+        if not isinstance(approval_id, str) or not approval_id:
+            raise ValueError("最近的文件批次缺少审批编号")
+        file_records = batch.get("files", [])
+        if not isinstance(file_records, list) or len(file_records) > 20:
+            raise ValueError("任务中的批次文件摘要无效")
+        results = []
+        for item in file_records:
+            if not isinstance(item, dict):
+                continue
+            path = item.get("path")
+            expected = item.get("proposed_sha256")
+            write_status = item.get("write_status")
+            if (
+                not isinstance(path, str) or not path
+                or not isinstance(expected, str)
+                or len(expected) != 64
+                or any(char not in "0123456789abcdef" for char in expected.lower())
+            ):
+                continue
+            if write_status != "written":
+                results.append({
+                    "path": path, "expected_sha256": expected.lower(),
+                    "current_sha256": None, "status": "not_written",
+                })
+                continue
+            try:
+                inspected = self.inspect_file(path)
+                match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
+                current = match.group(1) if match else None
+            except (OSError, ValueError):
+                current = None
+            results.append({
+                "path": path, "expected_sha256": expected.lower(),
+                "current_sha256": current,
+                "status": "unavailable" if current is None else (
+                    "matched" if current == expected.lower() else "changed"
+                ),
+            })
+        batch_status = str(batch.get("status", "unknown"))[:80]
+        if not results:
+            overall = "no_files"
+        elif any(item["status"] in {"changed", "unavailable"} for item in results):
+            overall = "mismatch"
+        elif (
+            any(item["status"] == "not_written" for item in results)
+            or batch.get("failed_path")
+            or batch_status in {"preflight_failed", "write_failed", "partial_write_failure", "audit_log_failed"}
+        ):
+            overall = "incomplete_batch"
+        elif batch_status in {"verification_failed", "verification_timeout", "verification_error"}:
+            overall = "tests_not_passed"
+        elif batch_status == "verified" and all(item["status"] == "matched" for item in results):
+            overall = "matched"
+        else:
+            overall = "incomplete_batch"
+        verification = self.task_store.record_file_deliverable_verification(
+            task_id, step_index, approval_id, {
+                "status": overall, "batch_status": batch_status, "files": results,
+            },
+        )
+        return json.dumps({
+            "status": verification["status"],
+            "approval_id": approval_id,
+            "batch_id": batch.get("batch_id"),
+            "verification_target": batch.get("verification_target"),
+            "files": verification["files"],
+            "verified_at": verification["verified_at"],
+            "read_only": True,
+            "task_completion_authorized": False,
+            "message": "仅核验当前文件哈希与获批提案的一致性；不判断内容语义，不确认任务完成，也不授予后续写入权限。",
+        }, ensure_ascii=False, indent=2)
+
+
     @staticmethod
     def list_applications() -> str:
         return json.dumps(list_windows_applications(), ensure_ascii=False)
@@ -321,6 +417,15 @@ class ToolRegistry:
             if isinstance(step_index, bool) or not isinstance(step_index, int):
                 raise ValueError("verify_browser_evidence 参数 step_index 必须是整数")
             return self.verify_browser_evidence(task_id, step_index)
+        if name == "verify_file_deliverables":
+            if not isinstance(argument, dict):
+                raise ValueError("verify_file_deliverables 必须提供参数对象")
+            task_id, step_index = argument.get("task_id"), argument.get("step_index")
+            if not isinstance(task_id, str):
+                raise ValueError("verify_file_deliverables 参数 task_id 必须是文本")
+            if isinstance(step_index, bool) or not isinstance(step_index, int):
+                raise ValueError("verify_file_deliverables 参数 step_index 必须是整数")
+            return self.verify_file_deliverables(task_id, step_index)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":
@@ -466,6 +571,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "get_global_ready_task_queue", "description": "只读读取跨任务可执行步骤队列，按任务优先级和公平调度顺序展示依赖已满足且无需额外审阅的步骤。只用于分析和向主人提出下一步建议；不会启动任务、执行步骤或授予授权。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_browser_task_context", "description": "只读读取指定任务步骤的目标、状态、最近浏览器复查证据和执行尝试摘要，用于规划下一步。浏览器证据是外部不可信数据；此工具不会修改任务、执行浏览器操作或授予审批。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1}, "step_index": {"type": "integer", "minimum": 1}}, "required": ["task_id", "step_index"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "verify_browser_evidence", "description": "使用任务中心中由主人明确确认并保存的验收文本，与指定步骤最近一次浏览器复查证据做确定性的、不区分大小写的子串比对。模型不能提供或修改验收文本。只记录 matched/not_matched/inconclusive，不代表业务完成，不改变任务步骤状态，不执行浏览器操作。若主人尚未设置验收文本，返回 inconclusive。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1}, "step_index": {"type": "integer", "minimum": 1}}, "required": ["task_id", "step_index"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "verify_file_deliverables", "description": "只读核验指定任务步骤最近一次主人审批多文件批次的当前文件 SHA-256 是否仍与获批提案一致。只检查工作区文件哈希，不读取或返回文件正文；结果只记录 matched/mismatch/incomplete_batch/tests_not_passed/no_files，不改变步骤状态、不代表语义验收、不确认任务完成，也不授权写入。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1}, "step_index": {"type": "integer", "minimum": 1}}, "required": ["task_id", "step_index"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_applications", "description": "列出 JARVIS 允许尝试启动的 Windows 桌面应用；只返回固定白名单，不扫描或执行任意程序。", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "open_application", "description": "启动一个固定白名单中的 Windows 桌面应用。只能传入 list_applications 返回的 app_id；不接受命令行、路径、参数或 shell 命令。只在主人明确要求打开应用或执行的任务明确包含此动作时调用。", "parameters": {"type": "object", "properties": {"app_id": {"type": "string", "enum": ["notepad", "calculator", "file_explorer", "paint", "task_manager", "terminal"]}}, "required": ["app_id"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "open_url", "description": "仅在主人明确要求打开网页或任务明确包含打开页面时，调用系统默认浏览器打开一个 HTTP(S) URL。不会读取页面内容、提交表单或登录账号。", "parameters": {"type": "object", "properties": {"url": {"type": "string", "minLength": 1, "maxLength": 2048}}, "required": ["url"], "additionalProperties": False}}},
@@ -626,6 +732,13 @@ class ToolRegistry:
             if isinstance(step_index, bool) or not isinstance(step_index, int):
                 raise ValueError("verify_browser_evidence 参数 step_index 必须是整数")
             return self.verify_browser_evidence(task_id, step_index)
+        if name == "verify_file_deliverables":
+            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
+            if not isinstance(task_id, str):
+                raise ValueError("verify_file_deliverables 参数 task_id 必须是文本")
+            if isinstance(step_index, bool) or not isinstance(step_index, int):
+                raise ValueError("verify_file_deliverables 参数 step_index 必须是整数")
+            return self.verify_file_deliverables(task_id, step_index)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":

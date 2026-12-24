@@ -102,6 +102,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - `/repair-plan [测试目标]`：运行目标测试；若失败或超时，自动关联历史故障模式并生成只读修复调查计划；若通过则不生成修复计划，不会修改文件
 - `/approve-repair 授权码`：主人审阅单文件完整 diff 后的唯一写入入口；执行前重新检查文件 SHA-256 和拟议差异，授权失效或重复使用会拒绝，现有文件写入前自动备份，新文件独占创建且绝不覆盖；随后运行预先审阅的测试目标（单次硬超时 300 秒）
 - `/approve-repair-batch 授权码`：主人审阅同一开发任务的全部文件 diff 和统一测试目标后，一次性批准 1–20 个文件；执行前先预检全部目标，任一文件变化则全部不写入；预检通过后逐文件写入并记录生命周期，若中途失败则报告已写入和失败路径，不自动回滚或重试；全部写入后只运行一次指定测试
+- `verify_file_deliverables`：只读检查最近一次主人批准批次中的文件当前 SHA-256 是否仍与提案一致；区分文件匹配、内容变化、批次未完整写入和测试未通过。该核验不读取或返回文件正文，不判断语义正确性，也不确认任务完成；最终仍需主人使用 `/task-confirm`。
 - `prepare_repair_change`：生成单文件待审批提案；修改现有文件使用 `inspect_file` 返回的 SHA-256，新建文件使用 `NEW_FILE`。完整 unified diff 和一次性授权码只暂存、不写入。主人审阅后必须亲自在本地终端输入 `/approve-repair 授权码` 执行。
 - `prepare_repair_batch`：将同一开发任务的多个文件修改/新建合并为一个提案，每项包含 `path`、`content`、`expected_sha256`；最多 20 个文件、总内容最多 1 MB、路径不能重复。全部 diff 一次展示，统一绑定测试目标和一次性授权；只有主人在本地终端输入 `/approve-repair-batch 授权码` 才执行。模型工具不暴露直接写入接口。
 - 单文件和批次验证均区分 `verified`、`verification_failed`、`verification_timeout`、`verification_error`；指定测试通过只代表 targeted 验证，不代表完整回归通过；只有 `all` 全套测试通过才标记 `full_suite_verified=true`。当前未执行修改前基线测试，因此 `baseline_status=not_run`、`regression_assessment=not_assessed`；失败/超时保留现场和报告，不自动重试或回滚。

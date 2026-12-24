@@ -13,6 +13,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
+            {"type": "function", "function": {"name": "verify_file_deliverables", "description": "只读核验已批准的文件交付哈希"}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览文件变更"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
             {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
@@ -49,6 +50,12 @@ class CapabilityPlannerTests(unittest.TestCase):
         names = set(CapabilityPlanner.selected_tool_names(result))
         self.assertIn("repair", result["matched_categories"])
         self.assertIn("prepare_repair_batch", names)
+
+    def test_routes_file_deliverable_verification_to_read_only_tool(self):
+        result = self.planner.plan("核验文件哈希是否仍与批准版本一致")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("file_change", result["matched_categories"])
+        self.assertIn("verify_file_deliverables", names)
 
     def test_routes_multi_file_development_to_batch_approval_tool(self):
         result = self.planner.plan("请同时修改多个文件并创建文件")
