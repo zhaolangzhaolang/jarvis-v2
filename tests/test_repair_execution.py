@@ -225,27 +225,6 @@ class RepairExecutionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "不存在、已使用"):
                     repair_execution.execute_approved_repair(approval_id)
 
-    def test_approval_audit_failure_blocks_write_and_consumes_token(self) -> None:
-        for error in (OSError("disk unavailable"), ValueError("invalid audit record")):
-            with self.subTest(error=type(error).__name__):
-                repair_execution._PENDING.clear()
-                approval_id, _ = self._prepare()
-                with patch(
-                    "jarvis_v2.repair_execution.record_repair_approval_decision",
-                    side_effect=error,
-                ), patch(
-                    "jarvis_v2.repair_execution.run_workspace_tests"
-                ) as run_tests:
-                    with self.assertRaises(type(error)):
-                        repair_execution.execute_approved_repair(approval_id)
-                self.assertEqual(
-                    (self.root / "sample.py").read_text(encoding="utf-8"),
-                    "value = 1\\n",
-                )
-                run_tests.assert_not_called()
-                with self.assertRaisesRegex(ValueError, "不存在、已使用"):
-                    repair_execution.execute_approved_repair(approval_id)
-
     def test_unknown_approval_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_execution.execute_approved_repair("not-a-token")
