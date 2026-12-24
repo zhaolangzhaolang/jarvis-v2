@@ -80,9 +80,8 @@ class DocumentDeliveryTests(unittest.TestCase):
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
                 proposal = json.loads(prepare_document_delivery("notes.txt", "proposed\n", digest))
                 target.write_text("changed outside JARVIS\n", encoding="utf-8")
-                result = json.loads(execute_approved_document_delivery(proposal["approval_id"]))
-                self.assertEqual(result["status"], "preflight_failed")
-                self.assertFalse(result["write_performed"])
+                with self.assertRaisesRegex(ValueError, "预检失败；授权已消耗，未写入文件"):
+                    execute_approved_document_delivery(proposal["approval_id"])
                 self.assertEqual(target.read_text(encoding="utf-8"), "changed outside JARVIS\n")
                 with self.assertRaisesRegex(ValueError, "不存在、已使用或已过期"):
                     execute_approved_document_delivery(proposal["approval_id"])
