@@ -64,6 +64,12 @@ class BrainTaskReplannerTests(unittest.TestCase):
                         "kind": "test_report", "result_status": "failed", "target": "tests/test_x.py",
                     }},
                     {"tool_name": "inspect_file", "status": "failed", "error_type": "OSError"},
+                    {"tool_name": "verify_file_deliverables", "status": "success", "result_evidence": {
+                        "kind": "file_deliverable_verification", "result_status": "tests_not_passed",
+                    }},
+                    {"tool_name": "verify_file_deliverables", "status": "success", "result_evidence": {
+                        "kind": "file_deliverable_verification", "result_status": "incomplete_batch",
+                    }},
                 ],
             }
             current = store.get(task["id"])
@@ -78,6 +84,9 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"operation_status": "failed"', prompt)
             self.assertIn('"interpretation": "returned_failure"', prompt)
             self.assertIn('"interpretation": "call_failed"', prompt)
+            self.assertIn('"operation_status": "tests_not_passed"', prompt)
+            self.assertIn('"operation_status": "incomplete_batch"', prompt)
+            self.assertEqual(prompt.count('"interpretation": "returned_failure"'), 3)
             self.assertIn("call_status=success 只表示函数正常返回", prompt)
 
     def test_replanner_preserves_original_owner_context(self):
