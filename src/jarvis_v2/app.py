@@ -437,7 +437,8 @@ def format_task_step_context(step: dict) -> list[str]:
             details.append(
                 f"发现未结束的执行尝试 {attempt.get('id')}（开始于 {attempt.get('started_at')}）。"
                 "上次进程可能意外中断；先核对文件、网络请求等外部副作用，"
-                "确认后再用 /task-attempt-interrupt 显式结案，禁止直接重复执行。"
+                "先用 /task-attempt-interrupt 显式结案；随后必须核对外部状态并用 "
+                "/task-attempt-retry-authorize 记录一次性重试授权，禁止直接重复执行。"
             )
         elif attempt.get("summary"):
             details.append(
