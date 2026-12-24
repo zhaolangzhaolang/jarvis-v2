@@ -21,7 +21,10 @@ def _browser_cache_root() -> Path:
     if configured and configured != "0":
         return Path(configured).expanduser()
     if configured == "0":
-        return Path(__file__).resolve().parent / ".local-browsers"
+        spec = importlib.util.find_spec("playwright")
+        if spec and spec.origin:
+            return Path(spec.origin).resolve().parent / "driver" / "package" / ".local-browsers"
+        return Path(sys.prefix) / ".local-browsers"
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ms-playwright"
     if sys.platform == "darwin":
