@@ -1541,11 +1541,16 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             )
             store.update_step(task["id"], 1, "in_progress")
             attempt = store.start_step_attempt(task["id"], 1)
+            with self.assertRaisesRegex(ValueError, "尚未报告"):
+                store.validate_document_delivery_target(task["id"], 1, attempt["id"])
             store.finish_step_attempt(
                 task["id"], 1, attempt["id"], "reported", "文档提案已生成并等待主人审批",
                 tool_events=[{
                     "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
                 }],
+            )
+            self.assertTrue(
+                store.validate_document_delivery_target(task["id"], 1, attempt["id"])
             )
             digest = "a" * 64
             result = {

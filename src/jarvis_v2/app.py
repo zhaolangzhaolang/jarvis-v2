@@ -16,7 +16,9 @@ from .repair_log import read_repair_history, read_repair_recovery, read_repair_b
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
-from .document_delivery import execute_approved_document_delivery
+from .document_delivery import (
+    execute_approved_document_delivery, pending_document_delivery_task_context,
+)
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
@@ -700,7 +702,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         prompt += (
             "\n\n若本步骤需要交付文档，请调用 prepare_document_delivery，并同时传入当前任务 ID "
             f"{task_id} 和步骤编号 {step['index']}，将文档审批绑定到本次执行尝试。"
-            "提案阶段只代表等待主人审阅，不代表文档已交付；主人在本地终端执行 /approve-document 后，"
+            "提案阶段只代表等待主人审阅，不代表文档已交付；请等待本次任务执行尝试正常报告后再批准。主人在本地终端执行 /approve-document 后，"
             "JARVIS 才会把写入后哈希复查结果追加到本次任务尝试。"
         )
     else:
@@ -741,7 +743,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         if bounded_deliveries:
             prompt += (
                 "\n\n当前任务步骤历史文档交付记录（只证明当时获批写入且写入后哈希匹配；"
-                "不能证明文件现在仍相同，也不代表语义或事实准确性）。继续使用前请检查当前文件。\\n"
+                "不能证明文件现在仍相同，也不代表语义或事实准确性）。继续使用前请检查当前文件。\n"
                 + json.dumps(bounded_deliveries, ensure_ascii=False)
             )
     current_file_batches = _bounded_file_batch_records(
@@ -2268,6 +2270,13 @@ def main() -> None:
         if user_text.startswith("/approve-document "):
             approval_id = user_text[len("/approve-document "):].strip()
             try:
+                task_context = pending_document_delivery_task_context(approval_id)
+                if task_context:
+                    task_store.validate_document_delivery_target(
+                        task_context.get("task_id"),
+                        task_context.get("step_index"),
+                        task_context.get("attempt_id"),
+                    )
                 print("JARVIS: 执行主人明确批准的文档交付：")
                 raw_result = execute_approved_document_delivery(approval_id)
                 try:

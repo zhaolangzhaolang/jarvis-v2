@@ -1017,6 +1017,41 @@ class TaskStore:
             return expectation
         raise ValueError("没有找到该任务")
 
+    def validate_document_delivery_target(
+        self, task_id: str, step_index: int, attempt_id: str,
+    ) -> bool:
+        """Read-only preflight that an owner approval still targets the current reported attempt."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(attempt_id, str) or not attempt_id.strip():
+            raise ValueError("执行尝试 ID 必须是非空文本")
+        for task in self._read():
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None or step.get("status") != "in_progress":
+                raise ValueError("任务步骤已结束或离开 in_progress，不能批准旧文档提案")
+            attempts = step.get("execution_attempts", [])
+            if (
+                step.get("last_result_attempt_id") != attempt_id
+                or not attempts
+                or not isinstance(attempts[-1], dict)
+                or attempts[-1].get("id") != attempt_id
+                or attempts[-1].get("status") != "reported"
+            ):
+                raise ValueError("文档提案所属执行尝试尚未报告或已过期")
+            if not any(
+                isinstance(event, dict)
+                and event.get("tool_name") == "prepare_document_delivery"
+                and event.get("status") == "success"
+                for event in attempts[-1].get("tool_events", [])
+            ):
+                raise ValueError("原执行尝试中没有成功的文档提案工具事件")
+            return True
+        raise ValueError("没有找到该任务")
+
     def record_document_delivery_result(
         self, task_id: str, step_index: int, attempt_id: str, result: dict,
     ) -> dict:
