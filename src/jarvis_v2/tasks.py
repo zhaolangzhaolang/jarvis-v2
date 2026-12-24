@@ -1041,7 +1041,14 @@ class TaskStore:
                 raise ValueError("必需章节不能重复")
             seen.add(key)
             sections.append(normalized)
-        suffix = Path(path.strip()).suffix.lower()
+        raw_path = Path(path.strip())
+        if (
+            raw_path.is_absolute()
+            or any(part in {"", ".", ".."} for part in raw_path.parts)
+            or any(part.startswith(".") or part in {"node_modules", "dist", "build", "__pycache__"} for part in raw_path.parts)
+        ):
+            raise ValueError("文档结构验收路径必须是工作区内的规范相对路径")
+        suffix = raw_path.suffix.lower()
         if suffix not in {".md", ".markdown", ".txt", ".csv", ".json"}:
             raise ValueError("文档结构检查仅支持 Markdown、TXT、CSV 和 JSON 文件")
         tasks = self._read()
