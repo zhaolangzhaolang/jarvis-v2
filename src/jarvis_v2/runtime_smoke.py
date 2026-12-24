@@ -12,6 +12,7 @@ import json
 import os
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -212,14 +213,92 @@ label,input,button{display:block;margin:12px 0;padding:10px}</style></head>
         server_thread.join(timeout=2)
 
 
+
+def check_task_restart_recovery() -> dict[str, Any]:
+    """Verify persisted running attempts survive a real child-process restart."""
+    if sys.platform != "win32":
+        return {"name": "Task restart recovery", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
+    from .tasks import TaskStore
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="jarvis-task-restart-") as directory:
+            store = TaskStore(directory)
+            task = store.create(
+                "Windows restart recovery smoke fixture",
+                ["Inspect persisted attempt after process restart"],
+            )
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+
+            child_code = (
+                "import json, sys; "
+                "from jarvis_v2.tasks import TaskStore; "
+                "print(json.dumps(TaskStore(sys.argv[1]).list_unfinished_attempts(), ensure_ascii=False))"
+            )
+            child = subprocess.run(
+                [sys.executable, "-c", child_code, directory],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=20, check=False,
+            )
+            if child.returncode != 0:
+                raise RuntimeError(f"重启后的只读恢复进程退出码为 {child.returncode}：{child.stderr[-300:]}")
+            recovered = json.loads(child.stdout.strip().splitlines()[-1])
+            matching = next(
+                (item for item in recovered if item.get("id") == attempt["id"]),
+                None,
+            )
+            if not matching or matching.get("status") != "running":
+                raise RuntimeError("新进程未能读取原进程留下的 running 执行尝试")
+            if matching.get("task_id") != task["id"] or matching.get("step_index") != 1:
+                raise RuntimeError("恢复记录的任务或步骤关联发生变化")
+
+            reopened = TaskStore(directory)
+            still_running = reopened.list_unfinished_attempts(task["id"])
+            if len(still_running) != 1 or still_running[0].get("id") != attempt["id"]:
+                raise RuntimeError("只读恢复检查意外改变了未结束尝试")
+            reopened.interrupt_step_attempt(
+                task["id"], 1, attempt["id"],
+                "离线 smoke fixture 模拟主人核实原执行进程已退出；未执行外部操作。",
+            )
+            if reopened.list_unfinished_attempts(task["id"]):
+                raise RuntimeError("主人审阅标记 interrupted 后仍残留 running 记录")
+            reopened.authorize_interrupted_retry(
+                task["id"], 1, attempt["id"],
+                "离线 smoke fixture 已核对临时目录、网页和网络均无外部副作用；允许一次性重试。",
+            )
+            retry = reopened.start_step_attempt(task["id"], 1)
+            latest = reopened.get(task["id"])["steps"][0]["execution_attempts"]
+            authorization = latest[-2].get("retry_authorization", {})
+            if authorization.get("consumed_by_attempt_id") != retry["id"]:
+                raise RuntimeError("一次性重试授权未绑定到恢复后的新执行尝试")
+            reopened.finish_step_attempt(
+                task["id"], 1, retry["id"], "failed",
+                "Smoke cleanup：仅验证重启恢复流程，没有执行外部操作。",
+            )
+            if reopened.list_unfinished_attempts(task["id"]):
+                raise RuntimeError("恢复验收清理后仍存在未结束尝试")
+            return {
+                "name": "Task restart recovery",
+                "status": "ok",
+                "detail": "独立 Python 进程成功读取上次进程遗留的 running 尝试；只读检查未自动重试；模拟主人审阅、一次性授权消费和安全收尾均通过。",
+            }
+    except Exception as exc:
+        return {
+            "name": "Task restart recovery", "status": "error",
+            "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
+        }
+
 def run_smoke(
     *, include_browser: bool = False, include_desktop: bool = True,
+    include_recovery: bool = False,
 ) -> dict[str, Any]:
     checks = []
     if include_desktop:
         checks.append(check_desktop_shell())
     if include_browser:
         checks.append(check_browser())
+    if include_recovery:
+        checks.append(check_task_restart_recovery())
     errors = [item for item in checks if item["status"] == "error"]
     return {
         "status": "error" if errors else "ok",
@@ -259,10 +338,15 @@ def main() -> int:
         "--browser-only", action="store_true",
         help="run only the offline Chromium workflow in a separate process from Tk",
     )
+    parser.add_argument(
+        "--recovery-only", action="store_true",
+        help="run only the persisted task restart/recovery check",
+    )
     args = parser.parse_args()
     report = run_smoke(
         include_browser=args.browser or args.browser_only,
-        include_desktop=not args.browser_only,
+        include_desktop=not (args.browser_only or args.recovery_only),
+        include_recovery=args.recovery_only,
     )
     print(format_report(report))
     return 1 if report["status"] == "error" else 0
