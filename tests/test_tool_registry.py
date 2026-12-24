@@ -470,8 +470,7 @@ class ToolRegistryTests(unittest.TestCase):
                 "get_browser_task_context",
                 {"task_id": task["id"], "step_index": 1},
             ))
-            self.assertFalse(result["task_step_status_changed"])
-            self.assertFalse(result["browser_actions_performed"])
+            self.assertTrue(result["read_only"])
             self.assertFalse(result["execution_enabled"])
             self.assertTrue(result["step"]["browser_evidence"][0]["external_untrusted"])
             spec = next(
@@ -497,7 +496,8 @@ class ToolRegistryTests(unittest.TestCase):
                 "task_id": task["id"], "step_index": 1, "expected_text": "saved successfully",
             }))
             self.assertEqual(result["status"], "matched")
-            self.assertTrue(result["read_only"])
+            self.assertFalse(result["task_step_status_changed"])
+            self.assertFalse(result["browser_actions_performed"])
             self.assertTrue(result["owner_confirmation_required"])
             self.assertEqual(store.get(task["id"])["steps"][0]["status"], "pending")
             spec = next(item["function"] for item in tools.model_tool_specs()
