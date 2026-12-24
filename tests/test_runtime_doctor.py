@@ -21,9 +21,7 @@ class RuntimeDoctorTests(unittest.TestCase):
             self.assertFalse(home.exists())
 
     def test_missing_optional_browser_dependencies_are_warnings(self):
-        with patch.object(runtime_doctor, "_module_available", return_value=False), \\
-             patch.object(runtime_doctor, "_data_directory_check", return_value=("ok", "writable")), \\
-             patch.object(runtime_doctor.sys, "platform", "linux"):
+        with patch.object(runtime_doctor, "_module_available", return_value=False), patch.object(runtime_doctor, "_data_directory_check", return_value=("ok", "writable")), patch.object(runtime_doctor.sys, "platform", "linux"):
             report = runtime_doctor.runtime_diagnostics()
         statuses = {item["name"]: item["status"] for item in report["checks"]}
         self.assertEqual(statuses["Playwright"], "warning")
@@ -32,9 +30,7 @@ class RuntimeDoctorTests(unittest.TestCase):
         self.assertEqual(report["status"], "warning")
 
     def test_windows_without_tkinter_is_a_required_error(self):
-        with patch.object(runtime_doctor, "_module_available", return_value=False), \\
-             patch.object(runtime_doctor, "_data_directory_check", return_value=("ok", "writable")), \\
-             patch.object(runtime_doctor.sys, "platform", "win32"):
+        with patch.object(runtime_doctor, "_module_available", return_value=False), patch.object(runtime_doctor, "_data_directory_check", return_value=("ok", "writable")), patch.object(runtime_doctor.sys, "platform", "win32"):
             report = runtime_doctor.runtime_diagnostics()
         tkinter = next(item for item in report["checks"] if item["name"] == "Tkinter")
         self.assertEqual(tkinter["status"], "error")
