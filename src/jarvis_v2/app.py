@@ -182,6 +182,31 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 "result_status": "written",
             })
             return summary
+    if tool_name == "prepare_repair_batch":
+        try:
+            start = raw.index("{")
+            candidate, _end = json.JSONDecoder().raw_decode(raw[start:])
+        except (ValueError, json.JSONDecodeError):
+            candidate = None
+        if isinstance(candidate, dict):
+            files = candidate.get("files")
+            safe_files = []
+            if isinstance(files, list):
+                for item in files[:20]:
+                    if not isinstance(item, dict):
+                        continue
+                    path = item.get("path")
+                    operation = item.get("operation")
+                    if isinstance(path, str) and isinstance(operation, str):
+                        safe_files.append({"path": path[:240], "operation": operation[:20]})
+            summary.update({
+                "kind": "file_change_batch_preview",
+                "result_status": str(candidate.get("status", ""))[:40],
+                "file_count": len(safe_files),
+                "files": safe_files,
+                "write_performed": candidate.get("write_performed") is True,
+            })
+            return summary
     if tool_name in {"preview_file_change", "prepare_repair_change"}:
         try:
             start = raw.index("{")
