@@ -59,17 +59,17 @@ class ClipboardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不能超过"):
             clipboard.copy_to_clipboard("x" * (clipboard._MAX_CLIPBOARD_CHARS + 1))
 
-    def test_reports_missing_tk_support(self):
+    def test_missing_tk_support_is_reported_as_tool_failure(self):
         with patch.dict(sys.modules, {"tkinter": None}):
-            result = clipboard.copy_to_clipboard("copy me")
-        self.assertIn("未安装 Tk 支持", result)
+            with self.assertRaisesRegex(RuntimeError, "未安装 Tk 支持"):
+                clipboard.copy_to_clipboard("copy me")
 
-    def test_reports_clipboard_error_and_still_destroys_root(self):
+    def test_clipboard_error_is_reported_as_tool_failure_and_destroys_root(self):
         root = _FakeRoot(fail=True)
         fake_tkinter = types.SimpleNamespace(Tk=lambda **kwargs: root, TclError=_FakeTclError)
         with patch.dict(sys.modules, {"tkinter": fake_tkinter}):
-            result = clipboard.copy_to_clipboard("copy me")
-        self.assertIn("剪贴板写入失败", result)
+            with self.assertRaisesRegex(RuntimeError, "剪贴板写入失败"):
+                clipboard.copy_to_clipboard("copy me")
         self.assertTrue(root.destroyed)
 
 
