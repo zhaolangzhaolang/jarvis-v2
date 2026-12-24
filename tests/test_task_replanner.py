@@ -84,6 +84,8 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     }},
                     {"tool_name": "search_files", "status": "success", "result_evidence": {
                         "kind": "workspace_search", "result_status": "searched",
+                        "scanned_files": 17, "match_count": 3,
+                        "matched_paths": ["src/jarvis/core.py", "../outside.txt", "/etc/passwd", "src\\\\private.txt"],
                     }},
                     {"tool_name": "search_files", "status": "success", "result_evidence": {
                         "kind": "workspace_search", "result_status": "incomplete",
@@ -113,6 +115,15 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"operation_status": "no_page"', prompt)
             self.assertIn('"operation_status": "read"', prompt)
             self.assertIn('"operation_status": "searched"', prompt)
+            self.assertNotIn('"tool_events"', prompt)
+            self.assertIn('"scanned_files": 17', prompt)
+            self.assertIn('"match_count": 3', prompt)
+            self.assertIn('"matched_paths": ["src/jarvis/core.py"]', prompt)
+            self.assertIn("明确指向这些路径的只读文件读取步骤", prompt)
+            self.assertIn("搜索范围不完整", prompt)
+            self.assertNotIn("../outside.txt", prompt)
+            self.assertNotIn("/etc/passwd", prompt)
+            self.assertNotIn("src\\\\private.txt", prompt)
             self.assertIn('"operation_status": "incomplete"', prompt)
             self.assertIn('"operation_status": "incomplete_batch"', prompt)
             self.assertIn("call_status=success 只表示函数正常返回", prompt)

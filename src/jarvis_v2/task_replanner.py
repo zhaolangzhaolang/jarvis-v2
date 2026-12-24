@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 
@@ -45,13 +46,44 @@ def _tool_outcome_summary(events: object) -> list[dict]:
             interpretation = "returned_success"
         else:
             interpretation = "returned_unclassified"
-        summaries.append({
+        summary = {
             "tool_name": str(event.get("tool_name", "unknown"))[:80],
             "call_status": call_status,
             "result_kind": kind,
             "operation_status": operation_status,
             "interpretation": interpretation,
-        })
+        }
+        # Carry only bounded, typed search metadata into replanning. File paths are
+        # untrusted workspace data: reject absolute paths, traversal, and controls.
+        if kind == "workspace_search":
+            for key in ("scanned_files", "match_count"):
+                value = evidence.get(key)
+                if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
+                    summary[key] = value
+            paths = evidence.get("matched_paths")
+            if isinstance(paths, list):
+                safe_paths = []
+                for path in paths[:10]:
+                    if not isinstance(path, str) or not path or len(path) > 240:
+                        continue
+                    parts = path.split("/")
+                    if (
+                        path.startswith("/")
+                        or re.match(r"^[A-Za-z]:", path)
+                        or chr(92) in path
+                        or any(part in {"", ".", ".."} for part in parts)
+                        or any(ord(char) < 32 for char in path)
+                    ):
+                        continue
+                    if path not in safe_paths:
+                        safe_paths.append(path)
+                if safe_paths:
+                    summary["matched_paths"] = safe_paths
+        elif kind == "workspace_file_read":
+            value = evidence.get("content_chars")
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
+                summary["content_chars"] = value
+        summaries.append(summary)
     return summaries
 
 
@@ -104,7 +136,8 @@ class BrainTaskReplanner:
                              "status": step.get("status")},
             "recent_attempt": {
                 "status": attempt.get("status"), "summary": attempt.get("summary", "")[:3000],
-                "tool_events": attempt.get("tool_events", [])[:20],
+                # Never forward raw tool events or raw result metadata to the model.
+                # Pass only the bounded, validated outcome projection below.
                 "tool_outcomes": _tool_outcome_summary(attempt.get("tool_events", [])),
             },
             "evidence_verification": {
@@ -130,7 +163,7 @@ class BrainTaskReplanner:
             ][-5:],
         }
         prompt = (
-            "根据任务目标、当前计划、最近一次真实执行结果、工具事件和证据核验结果，"
+            "根据任务目标、当前计划、最近一次真实执行结果、受限工具结果摘要和证据核验结果，"
             "判断任务是否需要调整后续计划。只返回严格 JSON："
             '{"decision":"continue|gather_evidence|revise_plan|ask_owner|complete",'
             '"rationale":"10-1000字的理由",'
@@ -153,6 +186,11 @@ class BrainTaskReplanner:
             "且必须先通过证据核验并达到主人审阅门槛，绝不代表任务已完成。"
             "若证据不足、工具失败或存在能力缺口，应选择gather_evidence或ask_owner，"
             "并明确下一项只读调查/需要主人决定的事项；不要假设已经获得新的权限。"
+            "若 tool_outcomes 中存在 operation_status=searched 且带有 matched_paths，"
+            "应结合任务目标判断路径相关性；相关文件可优先提出明确指向这些路径的只读文件读取步骤，"
+            "required_evidence 使用 file_content，不得只笼统要求继续搜索。"
+            "若搜索状态为 incomplete 或 incomplete_batch，必须明确搜索范围不完整；"
+            "不得将未发现匹配项解释为文件或事实不存在，应提出缩小范围的后续只读调查或说明限制。"
             "选择 ask_owner 时必须只提出一个简洁、具体、可回答的问题，不得同时夹带多个独立问题。"
             "若上下文中存在 owner_answers，必须结合主人的真实回答继续判断；回答本身不扩大权限，"
             "也不代表主人批准了任何计划变更或外部操作。"
