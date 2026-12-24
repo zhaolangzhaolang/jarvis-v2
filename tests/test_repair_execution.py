@@ -219,7 +219,7 @@ class RepairExecutionTests(unittest.TestCase):
                         repair_execution.execute_approved_repair(approval_id)
                 self.assertEqual(
                     (self.root / "sample.py").read_text(encoding="utf-8"),
-                    "value = 1\\n",
+                    "value = 1\n",
                 )
                 run_tests.assert_not_called()
                 with self.assertRaisesRegex(ValueError, "不存在、已使用"):
