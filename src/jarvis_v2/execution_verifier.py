@@ -273,7 +273,7 @@ def verify_execution_evidence(step: dict) -> dict:
     if (
         not isinstance(required, list)
         or any(
-            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
+            not isinstance(item, str) or item not in {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
             for item in required
         )
         or len(set(required)) != len(required)
@@ -415,6 +415,13 @@ def verify_execution_evidence(step: dict) -> dict:
                 issues.append("文件检查记录缺少有效路径或 SHA-256。")
                 continue
             inspections.append((index, path, digest))
+            if "file_inspection" in required:
+                checks.append({
+                    "type": "file_inspection",
+                    "path": path[:240],
+                    "sha256": digest,
+                    "message": "已通过工作区只读工具读取文件，并记录本次读取快照的 SHA-256；不代表文件之后未发生变化。",
+                })
 
     checks.extend(webpage_reads)
     file_batch_check = _verified_file_batch_check(step)
@@ -465,6 +472,7 @@ def verify_execution_evidence(step: dict) -> dict:
             "缺少必需证据：" + (
                 "测试通过报告（test_report）。" if item == "test_report"
                 else "文件写入后哈希复核（file_write）。" if item == "file_write"
+                else "工作区只读文件读取及 SHA-256 快照（file_inspection）。" if item == "file_inspection"
                 else "成功的公开网页来源读取（webpage_read）。" if item == "webpage_read"
                 else "主人批准的完整文件批次哈希核验（file_batch）。" if item == "file_batch"
                 else "主人确认的文件字面内容核验（file_content）。"
@@ -474,7 +482,7 @@ def verify_execution_evidence(step: dict) -> dict:
         )
 
     if not checks and not issues:
-        issues.append("没有发现足以独立核验的测试报告、文件写入、公开网页来源、主人批准文件批次或文档交付证据。")
+        issues.append("没有发现足以独立核验的测试报告、文件读取快照、文件写入、公开网页来源、主人批准文件批次或文档交付证据。")
     requirements_met = not missing
 
     return {

@@ -671,5 +671,29 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                         "execution_attempts": [],
                     })
 
+
+    def test_read_only_file_inspection_is_accepted_as_snapshot_evidence(self):
+        result = verify_execution_evidence({
+            "required_evidence": ["file_inspection"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "inspect_file",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "file_inspection",
+                        "path": "README.md",
+                        "sha256": "a" * 64,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertEqual(result["verified_checks"][0]["type"], "file_inspection")
+        self.assertEqual(result["verified_checks"][0]["path"], "README.md")
+        self.assertIn("快照", result["verified_checks"][0]["message"])
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(result["goal_completed"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -186,7 +186,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 summary["duration_seconds"] = min(normalized_duration, 86400.0)
             return summary
     if tool_name == "inspect_file":
-        path_match = re.search(r"^文件：([^\\r\\n]+)", raw, re.MULTILINE)
+        path_match = re.search(r"^文件：([^\r\n]+)", raw, re.MULTILINE)
         digest_match = re.search(r"^SHA-256：([0-9a-fA-F]{64})$", raw, re.MULTILINE)
         if path_match and digest_match:
             summary.update({
