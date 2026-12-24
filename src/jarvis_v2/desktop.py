@@ -180,7 +180,7 @@ def execute_desktop_task_step(
                 f"（依赖：{proposed_step.get('depends_on', [])}）"
             )
         lines.append(
-            f"主人审阅后可在任务中心查看提案；批准前不会改变当前计划。"
+            f"该提案已持久化；批准前不会改变当前计划。"
             f"CLI 可使用 /task-proposals {task_id} 查看，"
             f"并通过 /task-proposal-approve {task_id} "
             f"{replan.get('proposal_id', '提案ID')} | <审阅说明> 批准追加。"
