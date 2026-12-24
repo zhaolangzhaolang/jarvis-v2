@@ -568,7 +568,8 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
 def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
     """Select one resumable task step without claiming it has been completed."""
     task = task_store.resume(task_id)
-    step = task["next_step"]
+    ready_steps = task.get("ready_steps", [])
+    step = next(iter(ready_steps), task["next_step"])
     if step is None:
         return {"status": "completed", "task": task, "step": None}
     if step["status"] == "blocked":
@@ -581,7 +582,10 @@ def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
     if step["status"] == "pending":
         task_store.update_step(task_id, step["index"], "in_progress")
         task = task_store.resume(task_id)
-        step = task["next_step"]
+        step = next(
+            (item for item in task.get("ready_steps", []) if item["index"] == step["index"]),
+            next((item for item in task["steps"] if item["index"] == step["index"]), None),
+        )
     return {"status": "ready", "task": task, "step": step}
 
 

@@ -144,6 +144,29 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(resumed["next_step"]["index"], 2)
         self.assertEqual(resumed["steps"][0]["status"], "completed")
 
+    def test_resume_exposes_independent_ready_steps_when_another_branch_is_blocked(self):
+        task = self.store.create(
+            "并行分支调度",
+            ["阻塞分支", "独立分支", "依赖阻塞分支"],
+            step_dependencies={3: [1]},
+        )
+        self.store.update_step(task["id"], 1, "blocked")
+
+        resumed = self.store.resume(task["id"])
+
+        self.assertEqual(resumed["next_step"]["index"], 1)
+        self.assertEqual([step["index"] for step in resumed["ready_steps"]], [2])
+        self.assertEqual(resumed["steps"][2]["status"], "pending")
+
+    def test_resume_keeps_blocked_step_visible_when_no_other_step_is_ready(self):
+        task = self.store.create("等待解除阻塞", ["唯一阻塞步骤"])
+        self.store.update_step(task["id"], 1, "blocked")
+
+        resumed = self.store.resume(task["id"])
+
+        self.assertEqual(resumed["next_step"]["index"], 1)
+        self.assertEqual(resumed["ready_steps"], [])
+
     def test_task_context_persists_across_restart_and_is_size_limited(self):
         context = {"type": "capability_proposal", "proposal_id": "proposal-123", "proposal_text": "目标：Windows 能力"}
         task = self.store.create("开发能力", ["检查提案"], context=context)
@@ -399,9 +422,11 @@ class TaskStoreTests(unittest.TestCase):
 
         prepared = prepare_task_step(self.store, task["id"])
 
-        self.assertEqual(prepared["status"], "blocked")
-        self.assertEqual(prepared["step"]["index"], 1)
-        self.assertEqual(self.store.get(task["id"])["steps"][1]["status"], "pending")
+        self.assertEqual(prepared["status"], "ready")
+        self.assertEqual(prepared["step"]["index"], 2)
+        current = self.store.get(task["id"])
+        self.assertEqual(current["steps"][0]["status"], "blocked")
+        self.assertEqual(current["steps"][1]["status"], "in_progress")
 
     def test_prepare_task_step_reports_fully_completed_task(self):
         task = self.store.create("已完成任务", ["唯一步骤"])
