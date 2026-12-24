@@ -413,14 +413,14 @@ class TaskStore:
         """Record explicit owner review and make an untouched plan eligible for scheduling."""
         if not isinstance(task_id, str) or not task_id.strip():
             raise ValueError("任务 ID 不能为空")
-        if not isinstance(review_note, str) or not 10 <= len(review_note.strip()) <= 1000:
-            raise ValueError("计划审阅说明必须为 10 到 1000 个字符")
         tasks = self._read()
         for task in tasks:
             if task.get("id") != task_id:
                 continue
             if task.get("plan_approval", {}).get("status") == "approved":
                 raise ValueError("该计划已经由主人批准")
+            if not isinstance(review_note, str) or not 10 <= len(review_note.strip()) <= 1000:
+                raise ValueError("计划审阅说明必须为 10 到 1000 个字符")
             steps = task.get("steps", [])
             if not isinstance(steps, list) or not steps:
                 raise ValueError("计划步骤无效，不能进行主人审阅")
