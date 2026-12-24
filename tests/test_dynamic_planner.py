@@ -87,6 +87,32 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
         self.assertEqual(result["decision"], "capability_gap")
         self.assertIn("browser", result["reason"])
 
+    def test_next_step_advice_respects_parallel_dependencies_not_numeric_order(self):
+        task = {"steps": [
+            {"index": 1, "description": "当前步骤", "status": "in_progress", "depends_on": []},
+            {"index": 2, "description": "依赖当前步骤", "status": "pending", "depends_on": [1]},
+            {"index": 3, "description": "独立调查", "status": "pending", "depends_on": []},
+            {"index": 4, "description": "汇总", "status": "pending", "depends_on": [2, 3]},
+        ]}
+        result = self.planner.review(
+            task, self.step,
+            {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []},
+        )
+        self.assertEqual(result["next_step_after_owner_confirmation"]["index"], 2)
+
+    def test_next_step_advice_skips_completed_and_unmet_dependencies(self):
+        task = {"steps": [
+            {"index": 1, "description": "当前步骤", "status": "in_progress", "depends_on": []},
+            {"index": 2, "description": "已完成", "status": "completed", "depends_on": []},
+            {"index": 3, "description": "等待未完成步骤", "status": "pending", "depends_on": [4]},
+            {"index": 4, "description": "可执行独立步骤", "status": "pending", "depends_on": []},
+        ]}
+        result = self.planner.review(
+            task, self.step,
+            {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []},
+        )
+        self.assertEqual(result["next_step_after_owner_confirmation"]["index"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()
