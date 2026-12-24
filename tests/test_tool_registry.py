@@ -904,5 +904,93 @@ class ToolRegistryTests(unittest.TestCase):
                     })
 
 
+    def test_verify_document_structure_checks_owner_sections_against_latest_delivery_hash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            store = TaskStore(home)
+            task = store.create("结构验收", ["生成报告"])
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "已准备文档",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
+            )
+            digest = "f" * 64
+            delivery = store.record_document_delivery_result(
+                task["id"], 1, attempt["id"], {
+                    "status": "delivered", "artifact_type": "document",
+                    "approval_id": "structure-tool-approval",
+                    "approval_consumed": True, "write_performed": True,
+                    "tests_scheduled": False, "verification_status": "matched",
+                    "proposed_sha256": digest, "verified_sha256": digest,
+                    "path": "reports/structure.md", "operation": "create",
+                    "task_context": {
+                        "task_id": task["id"], "step_index": 1, "attempt_id": attempt["id"],
+                    },
+                },
+            )
+            expectation = store.set_document_structure_expectation(
+                task["id"], 1, "reports/structure.md", ["Summary", "Findings"],
+            )
+            tools = ToolRegistry(task_store=store)
+            inspected = (
+                f"文件：reports/structure.md\\nSHA-256：{digest}\\n"
+                "--- 文件内容开始 ---\\n# Summary\\n\\n# Findings\\nDone.\\n"
+                "--- 文件内容结束 ---"
+            )
+            with patch.object(tools, "inspect_file", return_value=inspected):
+                result = json.loads(tools.call_from_model("verify_document_structure", {
+                    "task_id": task["id"], "step_index": 1,
+                }))
+            self.assertEqual(result["status"], "matched")
+            self.assertEqual(result["expectation_id"], expectation["id"])
+            self.assertEqual(result["delivery_id"], delivery["id"])
+            self.assertEqual(result["missing_sections"], [])
+            self.assertTrue(result["read_only"])
+            self.assertFalse(result["task_completion_authorized"])
+
+    def test_verify_document_structure_is_inconclusive_when_file_hash_is_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = TaskStore(Path(temp))
+            task = store.create("结构哈希过期", ["检查报告"])
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "文档提案",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
+            )
+            digest = "a" * 64
+            store.record_document_delivery_result(
+                task["id"], 1, attempt["id"], {
+                    "status": "delivered", "artifact_type": "document",
+                    "approval_id": "structure-stale-approval",
+                    "approval_consumed": True, "write_performed": True,
+                    "tests_scheduled": False, "verification_status": "matched",
+                    "proposed_sha256": digest, "verified_sha256": digest,
+                    "path": "reports/stale.md", "operation": "create",
+                    "task_context": {
+                        "task_id": task["id"], "step_index": 1, "attempt_id": attempt["id"],
+                    },
+                },
+            )
+            store.set_document_structure_expectation(
+                task["id"], 1, "reports/stale.md", ["Summary"],
+            )
+            tools = ToolRegistry(task_store=store)
+            inspected = (
+                "文件：reports/stale.md\\nSHA-256：" + "b" * 64
+                + "\\n--- 文件内容开始 ---\\n# Summary\\n--- 文件内容结束 ---"
+            )
+            with patch.object(tools, "inspect_file", return_value=inspected):
+                result = json.loads(tools.call_from_model("verify_document_structure", {
+                    "task_id": task["id"], "step_index": 1,
+                }))
+            self.assertEqual(result["status"], "inconclusive")
+            self.assertFalse(store.get(task["id"])["steps"][0].get("document_structure_verifications"))
+
 if __name__ == "__main__":
     unittest.main()
