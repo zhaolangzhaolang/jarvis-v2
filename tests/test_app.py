@@ -1679,6 +1679,94 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
         self.assertIn("/task-confirm", args[2])
         self.assertIn("步骤状态未更改", output.getvalue())
 
+    def test_failed_capability_verification_creates_owner_reviewable_investigation_task(self):
+        import json
+
+        output = io.StringIO()
+        task_store = Mock()
+        task_store.list_unfinished_attempts.return_value = []
+        task_store.list_tasks.return_value = []
+        task_store.get.return_value = {
+            "id": "task-123", "status": "in_progress",
+            "context": {"capability_verification_step_index": 6},
+            "steps": [{"index": 6, "status": "in_progress"}],
+        }
+        task_store.start_step_attempt.return_value = {"id": "attempt-123"}
+        task_store.finish_step_attempt.return_value = {
+            "id": "task-123",
+            "steps": [{
+                "index": 6, "status": "in_progress",
+                "execution_attempts": [{
+                    "id": "attempt-123", "status": "reported",
+                    "tool_events": [{
+                        "tool_name": "run_tests", "status": "success",
+                        "result_evidence": {
+                            "kind": "test_report", "result_status": "failed",
+                            "target": "tests/test_core.py", "exit_code": 1,
+                            "duration_seconds": 12,
+                        },
+                    }],
+                }],
+            }],
+        }
+        task_store.create.return_value = {"id": "investigation-123"}
+        registry = Mock()
+        registry.get.side_effect = [
+            {
+                "capability_id": "windows_core", "name": "Windows Core",
+                "version": "1.0", "development_task_id": "task-123",
+                "proposal_id": "proposal-123",
+                "acceptance_checks": ["tests/test_core.py"],
+            },
+            {"capability_id": "windows_core", "status": "degraded", "verification_status": "failed"},
+        ]
+        registry.record_verification.return_value = {
+            "verification_status": "failed",
+            "verification": {
+                "status": "failed", "duration_seconds": 12, "exit_code": 1,
+                "summary": "assertion failed near startup",
+                "follow_up": {"status": "investigation_required", "root_cause_verified": False},
+            },
+        }
+        tools = Mock()
+        tools.call.return_value = json.dumps({
+            "status": "failed", "target": "tests/test_core.py",
+            "exit_code": 1, "duration_seconds": 12,
+            "summary": "assertion failed near startup",
+        })
+        with (
+            patch.object(app, "Brain") as brain_cls,
+            patch.object(app, "Memory"),
+            patch.object(app, "TaskStore", return_value=task_store),
+            patch.object(app, "CapabilityRegistry", return_value=registry),
+            patch.object(app, "ToolRegistry", return_value=tools),
+            patch.object(app, "Evolution"),
+            patch.object(app, "ExperienceStore"),
+            patch.object(app, "KnowledgeReasoner"),
+            patch.object(app, "AgentOrchestrator"),
+            patch("builtins.input", side_effect=["/capability-verify windows_core", EOFError]),
+            redirect_stdout(output),
+        ):
+            brain = brain_cls.return_value
+            brain.status.return_value = "本地演示模式"
+            brain.is_configured = False
+            app.main()
+
+        task_store.create.assert_called_once()
+        args, kwargs = task_store.create.call_args
+        self.assertIn("调查能力验收失败", args[0])
+        self.assertEqual(kwargs["priority"], "high")
+        self.assertEqual(kwargs["context"]["execution_attempt_id"], "attempt-123")
+        self.assertEqual(kwargs["context"]["original_task_id"], "task-123")
+        self.assertFalse(kwargs["context"]["root_cause_verified"])
+        self.assertIn("只读检查", args[1][0])
+        registry.link_investigation_task.assert_called_once_with(
+            "windows_core", "1.0", target="tests/test_core.py",
+            execution_attempt_id="attempt-123",
+            investigation_task_id="investigation-123",
+        )
+        self.assertIn("不会自动修改代码", output.getvalue())
+
     def test_capability_verification_without_linked_task_does_not_write_task_report(self):
         import json
 
