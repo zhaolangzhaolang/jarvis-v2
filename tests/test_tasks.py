@@ -245,6 +245,64 @@ class TaskStoreTests(unittest.TestCase):
             with self.subTest(files=files), self.assertRaises(ValueError):
                 self.store.record_approved_repair_batch_result(task["id"], 1, dict(base, files=files))
 
+    def test_file_deliverable_verification_is_persisted_without_completing_task(self):
+        task = self.store.create("核验文件交付", ["生成报告文件"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.record_approved_repair_batch_result(task["id"], 1, {
+            "approval_id": "approval-file-1", "batch_id": "batch-file-1",
+            "status": "verified", "verification_target": "all",
+            "verification_status": "passed",
+            "files": [{
+                "path": "reports/result.md", "operation": "create",
+                "proposed_sha256": "a" * 64, "write_status": "written",
+            }],
+        })
+        record = self.store.record_file_deliverable_verification(
+            task["id"], 1, "approval-file-1", {
+                "status": "matched", "batch_status": "verified",
+                "files": [{
+                    "path": "reports/result.md", "expected_sha256": "a" * 64,
+                    "current_sha256": "a" * 64, "status": "matched",
+                    "content": "must not persist",
+                }],
+            },
+        )
+        self.assertEqual(record["status"], "matched")
+        self.assertTrue(record["read_only"])
+        self.assertFalse(record["task_completion_authorized"])
+        self.assertNotIn("content", str(record))
+        step = self.store.get(task["id"])["steps"][0]
+        self.assertEqual(step["status"], "in_progress")
+        batch = step["owner_approved_repair_batches"][0]
+        self.assertEqual(batch["latest_verification"]["status"], "matched")
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])["steps"][0]
+        self.assertEqual(
+            reopened["owner_approved_repair_batches"][0]["verification_history"],
+            batch["verification_history"],
+        )
+
+    def test_file_deliverable_verification_rejects_invalid_hashes_and_unlinked_approval(self):
+        task = self.store.create("拒绝无效文件核验", ["生成报告"])
+        with self.assertRaisesRegex(ValueError, "审批批次"):
+            self.store.record_file_deliverable_verification(
+                task["id"], 1, "missing-approval", {"status": "matched", "files": []},
+            )
+        self.store.record_approved_repair_batch_result(task["id"], 1, {
+            "approval_id": "approval-file-2", "batch_id": "batch-file-2",
+            "status": "verified", "verification_target": "all",
+            "verification_status": "passed", "files": [],
+        })
+        with self.assertRaisesRegex(ValueError, "expected_sha256"):
+            self.store.record_file_deliverable_verification(
+                task["id"], 1, "approval-file-2", {
+                    "status": "matched",
+                    "files": [{
+                        "path": "report.md", "expected_sha256": "bad",
+                        "current_sha256": None, "status": "unavailable",
+                    }],
+                },
+            )
+
     def test_owner_requested_browser_evidence_is_linked_to_task_step_without_completing_it(self):
         task = self.store.create("处理网页任务", ["填写并复查网页"])
         evidence = "页面复查：成功\\n控件复查：成功\\n网页正文：外部不可信数据"
