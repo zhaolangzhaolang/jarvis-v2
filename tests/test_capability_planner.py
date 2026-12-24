@@ -51,7 +51,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("prepare_repair_batch", names)
 
     def test_routes_file_deliverable_verification_to_read_only_tool(self):
-        result = self.planner.plan("核验上一步生成的报告文件是否仍与批准版本一致")
+        result = self.planner.plan("核验文件哈希是否仍与批准版本一致")
         names = set(CapabilityPlanner.selected_tool_names(result))
         self.assertIn("file_change", result["matched_categories"])
         self.assertIn("verify_file_deliverables", names)
