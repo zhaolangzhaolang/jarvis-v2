@@ -36,7 +36,7 @@ SYSTEM = (
     "prepare_repair_change 和 prepare_repair_batch 只预览并暂存，不会写入；绝不能调用 write_file，也不能把模型工具调用当作主人授权。"
     "必须把完整 diff、操作类型、授权码和批准后将运行的 test_target 清楚展示给主人；单文件只有主人亲自在本地终端输入 /approve-repair 授权码才执行，批次只有主人输入 /approve-repair-batch 授权码才执行。批次执行前会预检所有文件；中途失败会报告部分写入，不自动回滚或重试。没有对应命令就绝不写入。"
     "主人批准的多文件批次执行后，可调用 verify_file_deliverables 只读比对当前工作区文件 SHA-256 与获批提案；该核验只证明文件字节是否仍匹配，不判断报告内容是否正确，也不确认任务完成。必须如实区分 matched、mismatch、incomplete_batch 和 tests_not_passed；最终步骤仍需主人检查并使用 /task-confirm 确认。"
-    "主人可通过 /task-file-expect 为已批准交付文件设置字面内容验收文本；verify_file_content_expectation 只能检查当前哈希仍匹配的最新批准文件是否包含该主人文本，不得自行设置或更改标准。匹配仅证明字面文本存在，不代表语义、事实准确性或任务完成。"
+    "主人可通过 /task-file-expect 为已批准交付文件设置字面内容验收文本；verify_file_content_expectation 只能检查当前哈希仍匹配的最新批准文件是否包含该主人文本，不得自行设置或更改标准。若步骤需要此证据，可在 create_task 的 step_evidence_requirements 中声明 file_content；最终核验要求当前执行尝试包含对应成功工具事件，且记录仍绑定最新标准、批次和哈希。匹配仅证明字面文本存在，不代表语义、事实准确性或任务完成。"
     "默认优先指定最小精确测试目标 test_file.py::TestClass::test_method；无法准确定位时才选单个测试文件，最后才选 all。验证最多 300 秒；failed/timeout 都保留现场并如实报告，不自动回滚或重试。"
     "授权绑定精确路径、原文件 SHA-256 或目标不存在状态、拟议内容和 diff；文件状态变化、授权重复使用或授权无效均拒绝执行。现有文件替换前自动备份；新文件使用独占创建，绝不覆盖已有路径。"
     "不得越出工作区或绕过工作区保护。"
@@ -223,6 +223,25 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 ),
                 "read_only": verification.get("read_only") is True,
             })
+            return summary
+    if tool_name == "verify_file_content_expectation":
+        try:
+            verification = json.loads(raw)
+        except (TypeError, ValueError):
+            verification = None
+        if isinstance(verification, dict):
+            status = verification.get("status")
+            if status in {"matched", "not_matched"}:
+                summary.update({
+                    "kind": "file_content",
+                    "status": status,
+                    "verification_id": str(verification.get("id", ""))[:40],
+                    "expectation_id": str(verification.get("expectation_id", ""))[:40],
+                    "batch_id": str(verification.get("batch_id", ""))[:80],
+                    "path": str(verification.get("path", ""))[:300],
+                    "sha256": str(verification.get("current_sha256", ""))[:64],
+                    "read_only": verification.get("read_only") is True,
+                })
             return summary
     if tool_name == "prepare_repair_batch":
         try:
