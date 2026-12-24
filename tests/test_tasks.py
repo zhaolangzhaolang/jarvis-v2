@@ -1622,5 +1622,98 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
                 store.record_document_delivery_result(task["id"], 1, attempt["id"], result)
 
 
+    def test_owner_document_structure_check_is_current_and_satisfies_required_evidence(self):
+        from jarvis_v2.execution_verifier import verify_execution_evidence
+
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create(
+                "生成结构完整的研究报告", ["交付并检查 Markdown 报告"],
+                step_evidence_requirements={1: ["document_structure"]},
+            )
+            store.update_step(task["id"], 1, "in_progress")
+            delivery_attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, delivery_attempt["id"], "reported", "已生成待审批报告",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
+            )
+            digest = "e" * 64
+            delivery = store.record_document_delivery_result(
+                task["id"], 1, delivery_attempt["id"], {
+                    "status": "delivered", "artifact_type": "document",
+                    "approval_id": "document-structure-approval",
+                    "approval_consumed": True, "write_performed": True,
+                    "tests_scheduled": False, "verification_status": "matched",
+                    "proposed_sha256": digest, "verified_sha256": digest,
+                    "path": "reports/research.md", "operation": "create",
+                    "task_context": {
+                        "task_id": task["id"], "step_index": 1,
+                        "attempt_id": delivery_attempt["id"],
+                    },
+                },
+            )
+            expectation = store.set_document_structure_expectation(
+                task["id"], 1, "reports/research.md", ["Executive Summary", "Findings", "Conclusion"],
+            )
+            result = {
+                "status": "matched",
+                "path": "reports/research.md",
+                "expectation_id": expectation["id"],
+                "delivery_id": delivery["id"],
+                "current_sha256": digest,
+                "required_sections": ["Executive Summary", "Findings", "Conclusion"],
+                "missing_sections": [],
+                "owner_expectation_confirmed": True,
+                "read_only": True,
+                "task_completion_authorized": False,
+            }
+            verification = store.record_document_structure_verification(task["id"], 1, result)
+            self.assertEqual(verification["status"], "matched")
+            self.assertTrue(verification["owner_expectation_confirmed"])
+            self.assertTrue(verification["read_only"])
+            self.assertFalse(verification["task_completion_authorized"])
+
+            verify_attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, verify_attempt["id"], "reported", "结构核验通过",
+                tool_events=[{
+                    "tool_name": "verify_document_structure",
+                    "status": "success",
+                    "result_length": 180,
+                    "result_evidence": {
+                        "kind": "document_structure",
+                        "result_status": "matched",
+                        "verification_id": verification["id"],
+                        "expectation_id": expectation["id"],
+                        "delivery_id": delivery["id"],
+                        "path": "reports/research.md",
+                        "sha256": digest,
+                        "read_only": True,
+                        "owner_expectation_confirmed": True,
+                        "task_completion_authorized": False,
+                        "required_sections_count": 3,
+                        "missing_sections_count": 0,
+                    },
+                }],
+            )
+            step = store.get(task["id"])["steps"][0]
+            checked = verify_execution_evidence(step)
+            self.assertEqual(checked["status"], "evidence_verified")
+            self.assertTrue(checked["ready_for_owner_review"])
+            self.assertFalse(checked["goal_completed"])
+            self.assertIn("document_structure", {
+                item["type"] for item in checked["verified_checks"]
+            })
+            self.assertIn("document_delivery", {
+                item["type"] for item in checked["verified_checks"]
+            })
+
+            invalid = dict(result, delivery_id="stale-delivery")
+            with self.assertRaisesRegex(ValueError, "不匹配"):
+                store.record_document_structure_verification(task["id"], 1, invalid)
+
+
 if __name__ == "__main__":
     unittest.main()
