@@ -204,6 +204,7 @@ def _verified_file_content_check(step: dict, events: list) -> dict | None:
             and evidence.get("batch_id") == batch.get("batch_id")
             and evidence.get("path") == path
             and evidence.get("sha256") == digest.lower()
+            and evidence.get("read_only") is True
         ):
             matching_event = True
             break
