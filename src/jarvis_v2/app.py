@@ -201,6 +201,27 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 "result_status": "written",
             })
             return summary
+    if tool_name == "verify_file_deliverables":
+        try:
+            verification = json.loads(raw)
+        except (TypeError, ValueError):
+            verification = None
+        if isinstance(verification, dict):
+            files = verification.get("files")
+            safe_files = [item for item in files if isinstance(item, dict)] if isinstance(files, list) else []
+            matched = sum(1 for item in safe_files if item.get("status") == "matched")
+            summary.update({
+                "kind": "file_deliverable_verification",
+                "result_status": str(verification.get("status", ""))[:40],
+                "file_count": len(safe_files),
+                "matched_count": matched,
+                "mismatch_count": sum(
+                    1 for item in safe_files
+                    if item.get("status") in {"changed", "unavailable", "not_written"}
+                ),
+                "read_only": verification.get("read_only") is True,
+            })
+            return summary
     if tool_name == "prepare_repair_batch":
         try:
             start = raw.index("{")
@@ -474,6 +495,14 @@ def format_tool_result_evidence(event: dict) -> str | None:
             f"文件变更预览：{evidence.get('result_status', 'unknown')}；"
             f"目标：{evidence.get('path', 'unknown')}；"
             f"实际写入：{'是' if evidence.get('write_performed') else '否'}"
+        )
+    if kind == "file_deliverable_verification":
+        return (
+            f"文件交付哈希核验：{evidence.get('result_status', 'unknown')}；"
+            f"文件数：{evidence.get('file_count', 0)}；"
+            f"匹配：{evidence.get('matched_count', 0)}；"
+            f"不匹配/未写入：{evidence.get('mismatch_count', 0)}；"
+            "只读核验，不代表语义验收或任务完成"
         )
     if kind == "webpage_read":
         return (
@@ -811,6 +840,58 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                         safe_events.append(safe_event)
                 if safe_events:
                     handoff["tool_events"] = safe_events
+            batch_records = dependency.get("owner_approved_repair_batches", [])
+            safe_batches = []
+            if isinstance(batch_records, list):
+                for batch in batch_records[-3:]:
+                    if not isinstance(batch, dict):
+                        continue
+                    files = batch.get("files", [])
+                    safe_files = []
+                    if isinstance(files, list):
+                        for item in files[:20]:
+                            if not isinstance(item, dict):
+                                continue
+                            path, operation = item.get("path"), item.get("operation")
+                            digest, write_status = item.get("proposed_sha256"), item.get("write_status")
+                            if (
+                                isinstance(path, str) and isinstance(operation, str)
+                                and isinstance(digest, str) and re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+                                and write_status in {"written", "failed", "write_started_unconfirmed"}
+                            ):
+                                safe_files.append({
+                                    "path": path[:300], "operation": operation[:20],
+                                    "proposed_sha256": digest.lower(), "write_status": write_status,
+                                })
+                    safe_batch = {
+                        "batch_id": str(batch.get("batch_id", ""))[:80],
+                        "status": str(batch.get("status", "unknown"))[:80],
+                        "verification_target": str(batch.get("verification_target", "unknown"))[:240],
+                        "file_count": len(safe_files),
+                        "files": safe_files,
+                        "failed_path": str(batch.get("failed_path", ""))[:300],
+                    }
+                    latest = batch.get("latest_verification")
+                    if isinstance(latest, dict):
+                        verified_files = []
+                        for item in latest.get("files", [])[:20] if isinstance(latest.get("files"), list) else []:
+                            if not isinstance(item, dict):
+                                continue
+                            path, status = item.get("path"), item.get("status")
+                            current = item.get("current_sha256")
+                            if isinstance(path, str) and status in {"matched", "changed", "unavailable", "not_written"}:
+                                verified = {"path": path[:300], "status": status}
+                                if isinstance(current, str) and re.fullmatch(r"[0-9a-fA-F]{64}", current):
+                                    verified["current_sha256"] = current.lower()
+                                verified_files.append(verified)
+                        safe_batch["latest_verification"] = {
+                            "status": str(latest.get("status", "unknown"))[:40],
+                            "verified_at": str(latest.get("verified_at", ""))[:40],
+                            "files": verified_files,
+                        }
+                    safe_batches.append(safe_batch)
+            if safe_batches:
+                handoff["owner_approved_repair_batches"] = safe_batches
             dependency_handoffs.append(handoff)
         omitted_dependency_indexes = dependency_indexes[handoff_limit:]
         if dependency_handoffs or omitted_dependency_indexes:
