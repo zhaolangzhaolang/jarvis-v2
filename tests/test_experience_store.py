@@ -98,7 +98,7 @@ class ExperienceStoreTests(unittest.TestCase):
                     datetime.now(timezone.utc) - timedelta(days=181)
                 ).isoformat()
             entries.append(json.dumps(item, ensure_ascii=False))
-        self.store.path.write_text("\\n".join(entries) + "\\n", encoding="utf-8")
+        self.store.path.write_text("\n".join(entries) + "\n", encoding="utf-8")
 
         self.assertEqual(self.store.search("Windows", 1)[0]["status"], "stale")
         self.assertEqual(
