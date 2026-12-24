@@ -856,7 +856,7 @@ class ToolRegistryTests(unittest.TestCase):
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
                 proposal = json.loads(tools.call_from_model("prepare_document_delivery", {
                     "path": "research.md",
-                    "content": "# Research\\n\\n## Findings\\nVerified.\\n",
+                    "content": "# Research\n\n## Findings\nVerified.\n",
                     "task_id": task["id"],
                     "step_index": 1,
                 }))
