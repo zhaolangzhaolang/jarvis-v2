@@ -91,10 +91,12 @@ class DocumentDeliveryTests(unittest.TestCase):
                     prepare_document_delivery("artifact.exe", "content")
                 with self.assertRaisesRegex(ValueError, "JSON 文档格式无效"):
                     prepare_document_delivery("artifact.json", "{broken")
+                with self.assertRaisesRegex(ValueError, "CSV 文档格式无效"):
+                    prepare_document_delivery("artifact.csv", '"unclosed')
                 with self.assertRaisesRegex(ValueError, "不能为空"):
                     prepare_document_delivery("artifact.md", "   ")
                 with self.assertRaisesRegex(ValueError, "超过"):
-                    prepare_document_delivery("large.txt", "x" * 500_001)
+                    prepare_document_delivery("large.txt", "x" * 256_001)
 
 
 if __name__ == "__main__":
