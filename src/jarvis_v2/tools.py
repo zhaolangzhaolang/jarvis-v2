@@ -558,7 +558,9 @@ class ToolRegistry:
                 raise ValueError("verify_browser_evidence 参数 step_index 必须是整数")
             return self.verify_browser_evidence(task_id, step_index)
         if name == "verify_file_content_expectation":
-            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
+            if not isinstance(argument, dict):
+                raise ValueError("verify_file_content_expectation 必须提供参数对象")
+            task_id, step_index = argument.get("task_id"), argument.get("step_index")
             if not isinstance(task_id, str):
                 raise ValueError("verify_file_content_expectation 参数 task_id 必须是文本")
             if isinstance(step_index, bool) or not isinstance(step_index, int):
