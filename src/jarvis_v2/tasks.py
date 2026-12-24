@@ -453,6 +453,127 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def save_plan_proposal(self, task_id: str, proposal: dict) -> dict:
+        """Persist a model-authored plan revision proposal without changing the active plan."""
+        if not isinstance(proposal, dict):
+            raise ValueError("计划调整提案必须是对象")
+        decision = proposal.get("decision")
+        rationale = proposal.get("rationale")
+        steps = proposal.get("proposed_steps", [])
+        if decision not in {"continue", "gather_evidence", "revise_plan", "ask_owner", "complete"}:
+            raise ValueError("计划调整提案的 decision 无效")
+        if not isinstance(rationale, str) or not 10 <= len(rationale.strip()) <= 1000:
+            raise ValueError("计划调整理由必须为 10 到 1000 个字符")
+        if not isinstance(steps, list) or len(steps) > 10:
+            raise ValueError("新增步骤最多 10 个")
+        if decision == "revise_plan" and not steps:
+            raise ValueError("revise_plan 必须包含至少一个新增步骤")
+        if decision != "revise_plan" and steps:
+            raise ValueError("只有 revise_plan 可以包含新增步骤")
+        tasks = self._read()
+        task = next((item for item in tasks if item.get("id") == task_id), None)
+        if task is None:
+            raise ValueError("没有找到该任务")
+        if task.get("plan_approval", {}).get("status") != "approved":
+            raise ValueError("只有主人已批准的任务计划可以生成调整提案")
+        existing = task.get("plan_proposals", [])
+        proposal_id = uuid.uuid4().hex[:12]
+        saved_steps = []
+        base_index = len(task.get("steps", []))
+        allowed_evidence = {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
+        for offset, item in enumerate(steps, 1):
+            if not isinstance(item, dict):
+                raise ValueError("新增步骤格式必须是对象")
+            description = item.get("description")
+            dependencies = item.get("depends_on", [])
+            evidence = item.get("required_evidence", [])
+            new_index = base_index + offset
+            if not isinstance(description, str) or not description.strip() or len(description.strip()) > 500:
+                raise ValueError("新增步骤说明必须为 1 到 500 个字符")
+            if not isinstance(dependencies, list) or any(
+                isinstance(value, bool) or not isinstance(value, int)
+                or value < 1 or value >= new_index for value in dependencies
+            ) or len(set(dependencies)) != len(dependencies):
+                raise ValueError("新增步骤依赖必须引用已有步骤或更早的新增步骤")
+            if not isinstance(evidence, list) or any(
+                not isinstance(value, str) or value not in allowed_evidence for value in evidence
+            ) or len(set(evidence)) != len(evidence):
+                raise ValueError("新增步骤的必需证据类型无效")
+            saved_steps.append({
+                "index": new_index, "description": description.strip(),
+                "depends_on": sorted(dependencies), "required_evidence": list(evidence),
+            })
+        saved = {
+            "proposal_id": proposal_id, "status": "pending_review",
+            "decision": decision, "rationale": rationale.strip(),
+            "proposed_steps": saved_steps,
+            "questions": [str(item)[:300] for item in proposal.get("questions", [])[:5]]
+                if isinstance(proposal.get("questions", []), list) else [],
+            "created_at": self._now(),
+        }
+        task["plan_proposals"] = (existing + [saved])[-20:]
+        task["updated_at"] = self._now()
+        self._write(tasks)
+        return saved
+
+    def approve_plan_proposal(self, task_id: str, proposal_id: str, review_note: str) -> dict:
+        """Apply an owner-approved proposal by appending steps only; never rewrite prior steps."""
+        if not isinstance(review_note, str) or not 10 <= len(review_note.strip()) <= 1000:
+            raise ValueError("提案审阅说明必须为 10 到 1000 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            if task.get("plan_approval", {}).get("status") != "approved":
+                raise ValueError("任务计划尚未由主人批准")
+            proposals = task.get("plan_proposals", [])
+            proposal = next((item for item in proposals if item.get("proposal_id") == proposal_id), None)
+            if proposal is None:
+                raise ValueError("没有找到该计划调整提案")
+            if proposal.get("status") != "pending_review":
+                raise ValueError("该提案已处理，不能重复批准")
+            if proposal.get("decision") != "revise_plan" or not proposal.get("proposed_steps"):
+                raise ValueError("该提案不包含可追加的计划步骤")
+            current_steps = task.get("steps", [])
+            if len(current_steps) + len(proposal["proposed_steps"]) > 50:
+                raise ValueError("追加后步骤总数不能超过 50")
+            # Re-check all references against the current plan at approval time.
+            expected = len(current_steps) + 1
+            additions = []
+            for item in proposal["proposed_steps"]:
+                if item.get("index") != expected:
+                    raise ValueError("当前计划已变化；请重新生成提案，未应用任何步骤")
+                dependencies = item.get("depends_on", [])
+                if any(not isinstance(value, int) or value < 1 or value >= expected for value in dependencies):
+                    raise ValueError("提案依赖已失效；未应用任何步骤")
+                additions.append({
+                    "index": expected, "description": item["description"],
+                    "status": "pending", "depends_on": list(dependencies),
+                    **({"required_evidence": list(item["required_evidence"])}
+                       if item.get("required_evidence") else {}),
+                    "status_history": [{
+                        "type": "status", "from": None, "to": "pending", "at": self._now(),
+                    }],
+                })
+                expected += 1
+            # Existing step records are deliberately left byte-for-byte unchanged.
+            applied_at = self._now()
+            current_steps.extend(additions)
+            proposal["status"] = "approved_applied"
+            proposal["approved_at"] = applied_at
+            proposal["review_note"] = review_note.strip()[:1000]
+            task["updated_at"] = applied_at
+            task.setdefault("plan_revision_history", []).append({
+                "revision_id": uuid.uuid4().hex[:12], "at": applied_at,
+                "type": "owner_approved_append", "proposal_id": proposal_id,
+                "added_step_indices": [item["index"] for item in additions],
+                "review_note": review_note.strip()[:1000],
+            })
+            task["plan_revision_history"] = task["plan_revision_history"][-20:]
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def set_priority(self, task_id: str, priority: str) -> dict:
         """Change a task's scheduling priority with an auditable history event."""
         if not isinstance(priority, str) or priority not in {"urgent", "high", "normal", "low"}:
