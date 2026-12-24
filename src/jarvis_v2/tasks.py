@@ -519,9 +519,7 @@ class TaskStore:
                 ) or len(set(evidence)) != len(evidence):
                     raise ValueError(f"{label}的必需证据类型无效")
                 if label == "证据收集步骤" and (
-                    not evidence or not set(evidence).issubset({
-                        "file_inspection", "file_batch", "file_content",
-                    })
+                    not evidence or not set(evidence).issubset({"file_inspection"})
                 ):
                     raise ValueError("证据收集步骤目前仅支持本地只读文件证据类型")
                 normalized.append({
