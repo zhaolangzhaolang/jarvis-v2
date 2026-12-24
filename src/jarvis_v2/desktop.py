@@ -130,7 +130,9 @@ def execute_desktop_task_step(
     owner_review_artifacts: list[dict] = []
     outcome = agent.run_one_step(
         task_id,
-        prepare_step=prepare_task_step,
+        prepare_step=lambda store, current_task_id: prepare_task_step(
+            store, current_task_id, step["index"],
+        ),
         build_prompt=lambda current_task, current_step: build_task_step_prompt(
             current_task, current_step, memory,
         ),
