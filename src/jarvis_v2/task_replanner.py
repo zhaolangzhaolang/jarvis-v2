@@ -70,7 +70,7 @@ def _tool_outcome_summary(events: object) -> list[dict]:
                     if (
                         path.startswith("/")
                         or re.match(r"^[A-Za-z]:", path)
-                        or "\\\\" in path
+                        or chr(92) in path
                         or any(part in {"", ".", ".."} for part in parts)
                         or any(ord(char) < 32 for char in path)
                     ):
