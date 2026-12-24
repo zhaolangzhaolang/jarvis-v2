@@ -565,13 +565,13 @@ class TaskStore:
             )
             if proposal is None:
                 raise ValueError("没有找到该计划提案")
+            if isinstance(proposal.get("owner_response"), dict):
+                raise ValueError("该问题已经回答；请等待 Brain 根据答案重新判断")
             if proposal.get("decision") != "ask_owner" or proposal.get("status") != "advisory":
                 raise ValueError("该提案当前不接受主人问题回答")
             questions = proposal.get("questions", [])
             if not isinstance(questions, list) or len(questions) != 1:
                 raise ValueError("该提案没有一个可回答的明确问题")
-            if isinstance(proposal.get("owner_response"), dict):
-                raise ValueError("该问题已经回答；请等待 Brain 根据答案重新判断")
             answered_at = self._now()
             proposal["owner_response"] = {
                 "question": questions[0],
