@@ -534,6 +534,16 @@ class ToolRegistry:
             if isinstance(step_index, bool) or not isinstance(step_index, int):
                 raise ValueError("get_browser_task_context 参数 step_index 必须是整数")
             return self.get_browser_task_context(task_id, step_index)
+        if name == "verify_browser_evidence":
+            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
+            expected_text = arguments.get("expected_text")
+            if not isinstance(task_id, str):
+                raise ValueError("verify_browser_evidence 参数 task_id 必须是文本")
+            if isinstance(step_index, bool) or not isinstance(step_index, int):
+                raise ValueError("verify_browser_evidence 参数 step_index 必须是整数")
+            if not isinstance(expected_text, str):
+                raise ValueError("verify_browser_evidence 参数 expected_text 必须是文本")
+            return self.verify_browser_evidence(task_id, step_index, expected_text)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":
