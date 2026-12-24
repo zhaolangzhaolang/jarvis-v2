@@ -138,7 +138,7 @@ class ToolRegistry:
                 (item for item in task.get("steps", []) if item.get("index") == step_index),
                 None,
             )
-            if step is None or step.get("status") not in {"in_progress", "pending"}:
+            if step is None or step.get("status") != "in_progress":
                 raise ValueError("文档交付只能关联存在且尚未完成的任务步骤")
             attempts = step.get("execution_attempts", [])
             running = [
