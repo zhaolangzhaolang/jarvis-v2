@@ -98,6 +98,11 @@ class BrainTaskReplanner:
         questions = raw.get("questions", [])
         if decision not in _DECISIONS:
             raise ValueError("大脑返回了无效的动态规划 decision")
+        if decision == "revise_plan" and not (
+            verification.get("ready_for_owner_review")
+            and execution_review.get("decision") == "owner_review"
+        ):
+            raise ValueError("当前证据尚未达到主人审阅门槛；暂不接受计划结构调整")
         if not isinstance(rationale, str) or not 10 <= len(rationale.strip()) <= 1000:
             raise ValueError("大脑返回的动态规划理由长度无效")
         if not isinstance(proposed_steps, list) or len(proposed_steps) > 10:
