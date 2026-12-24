@@ -347,12 +347,14 @@ class TestBrainPlanProposalOwnerItems(unittest.TestCase):
             ]},
             {"id": "task-2", "goal": "其他任务", "plan_proposals": [
                 {"proposal_id": "advice-3", "status": "advisory", "decision": "ask_owner"},
+                {"proposal_id": "answered-1", "status": "owner_responded", "decision": "ask_owner",
+                 "owner_response": {"question": "范围？", "response": "只调查本地文件。"}},
             ]},
         ]
         items = desktop.brain_plan_proposal_owner_items(tasks)
         self.assertEqual(
             [item["proposal"]["proposal_id"] for item in items],
-            ["revise-1", "advice-1", "advice-2", "advice-3"],
+            ["revise-1", "advice-1", "advice-2", "advice-3", "answered-1"],
         )
 
     def test_advisory_snapshot_clearly_disclaims_approval_and_completion(self):
