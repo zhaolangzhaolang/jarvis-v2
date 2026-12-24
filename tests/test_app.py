@@ -772,6 +772,50 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn('"arguments"', prompt)
         self.assertNotIn('"result":', prompt)
 
+    def test_dependency_handoff_preserves_evidence_and_newest_events_in_order(self):
+        events = [
+            {"tool_name": "old_read", "status": "success", "result_length": 1},
+            {
+                "tool_name": "write_file", "status": "success", "result_length": 100,
+                "result_evidence": {
+                    "kind": "file_write", "path": "reports/research.md",
+                    "before_sha256": "a" * 64, "after_sha256": "b" * 64,
+                    "write_performed": True,
+                },
+            },
+            {"tool_name": "old_metadata", "status": "success", "result_length": 2},
+            {"tool_name": "read_metadata_2", "status": "success", "result_length": 3},
+            {"tool_name": "format_summary", "status": "success", "result_length": 4},
+            {"tool_name": "record_note", "status": "success", "result_length": 5},
+            {"tool_name": "final_check", "status": "success", "result_length": 6},
+        ]
+        task = {
+            "goal": "交付研究报告",
+            "steps": [
+                {
+                    "index": 1, "description": "生成研究报告", "status": "completed",
+                    "last_result": "报告已生成",
+                    "last_result_attempt_id": "attempt-report",
+                    "execution_attempts": [{
+                        "id": "attempt-report", "status": "reported", "tool_events": events,
+                    }],
+                },
+                {
+                    "index": 2, "description": "核验并交付", "status": "in_progress",
+                    "depends_on": [1], "execution_attempts": [],
+                },
+            ],
+        }
+        prompt = app.build_task_step_prompt(task, task["steps"][1])
+        self.assertIn("write_file", prompt)
+        self.assertIn("reports/research.md", prompt)
+        self.assertIn("final_check", prompt)
+        self.assertIn("record_note", prompt)
+        self.assertNotIn("old_read", prompt)
+        self.assertNotIn("old_metadata", prompt)
+        self.assertLess(prompt.index("write_file"), prompt.index("read_metadata_2"))
+        self.assertLess(prompt.index("read_metadata_2"), prompt.index("final_check"))
+
     def test_prompt_hands_off_only_completed_direct_dependency_attempt_evidence(self):
         task = {
             "goal": "跨步骤完成文件交付",
