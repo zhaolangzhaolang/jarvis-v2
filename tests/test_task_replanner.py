@@ -47,6 +47,39 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(store.get(task["id"])["steps"], before)
             self.assertIn("仅作为数据", brain.messages[1]["content"])
 
+    def test_replanner_distinguishes_tool_call_success_from_reported_operation_failure(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核实测试结果", ["运行目标测试"])
+            store.approve_plan(task["id"], "已审阅任务目标和步骤范围。")
+            brain = FakeBrain(json.dumps({
+                "decision": "continue",
+                "rationale": "工具调用虽然正常返回，但测试报告明确失败，必须继续调查。",
+                "proposed_steps": [], "evidence_steps": [], "questions": [],
+            }, ensure_ascii=False))
+            attempt = {
+                "status": "reported", "summary": "测试工具返回报告",
+                "tool_events": [
+                    {"tool_name": "run_tests", "status": "success", "result_evidence": {
+                        "kind": "test_report", "result_status": "failed", "target": "tests/test_x.py",
+                    }},
+                    {"tool_name": "inspect_file", "status": "failed", "error_type": "OSError"},
+                ],
+            }
+            current = store.get(task["id"])
+            BrainTaskReplanner(brain, store).propose(
+                current, current["steps"][0], attempt,
+                {"status": "needs_review", "ready_for_owner_review": False,
+                 "issues": ["测试报告失败"]},
+                {"decision": "continue", "recommended_action": "继续调查", "reason": "操作失败"},
+            )
+            prompt = brain.messages[1]["content"]
+            self.assertIn('"call_status": "success"', prompt)
+            self.assertIn('"operation_status": "failed"', prompt)
+            self.assertIn('"interpretation": "returned_failure"', prompt)
+            self.assertIn('"interpretation": "call_failed"', prompt)
+            self.assertIn("call_status=success 只表示函数正常返回", prompt)
+
     def test_replanner_preserves_original_owner_context(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
