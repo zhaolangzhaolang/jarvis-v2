@@ -359,7 +359,7 @@ class BrowserPanel:
                     step = argument["steps"][0]
                     fill_result = decode_browser_result(self.tools.browser_fill_text_approved(
                         argument["page_url"], step["control_index"],
-                        step["control"], step["proposed_value"],
+                        step["control"], step["proposed_value"], argument["snapshot_id"],
                     ))
                     if fill_result.get("status") == "text_filled":
                         # Re-read page structure after the approved action. These

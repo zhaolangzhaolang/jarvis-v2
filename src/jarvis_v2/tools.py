@@ -225,11 +225,11 @@ class ToolRegistry:
 
     def browser_fill_text_approved(
         self, page_url: str, control_index: int,
-        expected_control: dict[str, str], value: str,
+        expected_control: dict[str, str], value: str, snapshot_id: str,
     ) -> str:
         """Local desktop approval path; deliberately not exposed as a model tool."""
         result = self.browser.fill_text_approved(
-            page_url, control_index, expected_control, value,
+            page_url, control_index, expected_control, value, snapshot_id,
         )
         self._pending_browser_action_plan = None
         return result

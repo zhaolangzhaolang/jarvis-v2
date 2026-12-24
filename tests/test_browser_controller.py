@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from jarvis_v2 import browser_controller
+from jarvis_v2.browser_controller import compute_control_snapshot_id
 
 
 class FakeResponse:
@@ -151,6 +152,7 @@ class BrowserControllerTests(unittest.TestCase):
             result = json.loads(self.controller._dispatch(FakeContext(page), "fill_text", {
                 "page_url": page.url, "control_index": 1,
                 "expected_control": expected, "value": "owner@example.com",
+                "snapshot_id": compute_control_snapshot_id(page.url, page.controls),
             }))
         self.assertEqual(result["status"], "text_filled")
         self.assertEqual(page.controls[0]["value"], "owner@example.com")
@@ -170,12 +172,32 @@ class BrowserControllerTests(unittest.TestCase):
             self.controller._dispatch(FakeContext(page), "fill_text", {
                 "page_url": page.url, "control_index": 1,
                 "expected_control": expected, "value": "secret",
+                "snapshot_id": compute_control_snapshot_id(page.url, page.controls),
             })
         with self.assertRaisesRegex(ValueError, "网页已变化"):
             self.controller._dispatch(FakeContext(page), "fill_text", {
                 "page_url": "https://other.example", "control_index": 1,
                 "expected_control": expected, "value": "secret",
             })
+
+    def test_owner_approved_fill_rejects_stale_control_snapshot(self):
+        page = FakePage()
+        page.url = "https://example.com"
+        page.controls = [{
+            "tag": "input", "id": "email-field", "type": "email", "label": "Email",
+            "name": "email", "placeholder": "name@example.com", "disabled": False,
+        }]
+        expected = {key: page.controls[0][key] for key in
+                    ("tag", "id", "type", "label", "name", "placeholder")}
+        approved_snapshot = compute_control_snapshot_id(page.url, page.controls)
+        page.controls[0]["label"] = "Changed label"
+        with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=lambda u, **k: u):
+            with self.assertRaisesRegex(ValueError, "快照已过期"):
+                self.controller._dispatch(FakeContext(page), "fill_text", {
+                    "page_url": page.url, "control_index": 1, "expected_control": expected,
+                    "value": "owner@example.com", "snapshot_id": approved_snapshot,
+                })
+        self.assertNotIn("value", page.controls[0])
 
     def test_inspect_controls_without_page_returns_no_page(self):
         result = json.loads(

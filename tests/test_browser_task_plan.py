@@ -4,11 +4,13 @@ import unittest
 from jarvis_v2.tasks import TaskStore
 from jarvis_v2.tools import ToolRegistry
 from jarvis_v2.browser_task_plan import build_browser_action_plan
+from jarvis_v2.browser_controller import compute_control_snapshot_id
 
 
 def snapshot(controls, url="https://example.com", truncated=False):
     return json.dumps({"status":"controls_inspected","url":url,"controls":controls,
-                       "controls_truncated":truncated})
+                       "controls_truncated":truncated,
+                       "snapshot_id":compute_control_snapshot_id(url, controls, truncated)})
 
 
 class BrowserActionPlanTests(unittest.TestCase):
