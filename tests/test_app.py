@@ -772,6 +772,50 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn('"arguments"', prompt)
         self.assertNotIn('"result":', prompt)
 
+    def test_dependency_handoff_includes_bounded_approved_file_batch_verification(self):
+        digest = "b" * 64
+        task = {
+            "goal": "生成并交付报告",
+            "steps": [
+                {
+                    "index": 1, "description": "生成报告文件", "status": "completed",
+                    "last_result": "报告已写入并通过测试",
+                    "last_result_attempt_id": "attempt-write",
+                    "execution_attempts": [],
+                    "owner_approved_repair_batches": [{
+                        "batch_id": "batch-report-1",
+                        "approval_id": "must-not-leak",
+                        "status": "verified",
+                        "verification_target": "all",
+                        "files": [{
+                            "path": "reports/final.md", "operation": "create",
+                            "proposed_sha256": digest, "write_status": "written",
+                            "content": "must not be included",
+                        }],
+                        "latest_verification": {
+                            "status": "matched", "batch_status": "verified",
+                            "verified_at": "2026-12-24T04:00:00Z",
+                            "files": [{
+                                "path": "reports/final.md", "status": "matched",
+                                "current_sha256": digest,
+                            }],
+                        },
+                    }],
+                },
+                {
+                    "index": 2, "description": "汇总交付", "status": "in_progress",
+                    "depends_on": [1], "execution_attempts": [],
+                },
+            ],
+        }
+        prompt = app.build_task_step_prompt(task, task["steps"][1])
+        self.assertIn("reports/final.md", prompt)
+        self.assertIn(digest, prompt)
+        self.assertIn('"status": "matched"', prompt)
+        self.assertIn("历史写入和哈希核验", prompt)
+        self.assertNotIn("must-not-leak", prompt)
+        self.assertNotIn("must not be included", prompt)
+
     def test_dependency_handoff_preserves_evidence_and_newest_events_in_order(self):
         events = [
             {"tool_name": "old_read", "status": "success", "result_length": 1},
