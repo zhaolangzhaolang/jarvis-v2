@@ -291,6 +291,20 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "必须是文本"):
             tools.call_from_model("search_memory", {"query": 123})
 
+    def test_memory_tools_fail_explicitly_when_memory_is_unavailable(self) -> None:
+        tools = ToolRegistry()
+        calls = [
+            ("search_memory", {"query": "project goal"}),
+            ("remember_fact", {"key": "project_goal", "content": "Build JARVIS"}),
+            ("search_facts", {"query": "project goal"}),
+            ("related_facts", {"key": "project_goal"}),
+        ]
+
+        for name, arguments in calls:
+            with self.subTest(tool=name):
+                with self.assertRaisesRegex(RuntimeError, "持久化记忆当前不可用"):
+                    tools.call_from_model(name, arguments)
+
     def test_inspect_file_call_records_digest_metadata(self) -> None:
         result = f"文件：src/sample.py\nSHA-256：{'e' * 64}\n--- 文件内容开始 ---\nsource"
         with patch("jarvis_v2.tools.inspect_workspace_file", return_value=result):
