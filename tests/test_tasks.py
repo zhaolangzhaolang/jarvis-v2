@@ -1543,6 +1543,9 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             attempt = store.start_step_attempt(task["id"], 1)
             store.finish_step_attempt(
                 task["id"], 1, attempt["id"], "reported", "文档提案已生成并等待主人审批",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
             )
             digest = "a" * 64
             result = {
@@ -1594,7 +1597,12 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             task = store.create("生成报告", ["生成报告"])
             store.update_step(task["id"], 1, "in_progress")
             attempt = store.start_step_attempt(task["id"], 1)
-            store.finish_step_attempt(task["id"], 1, attempt["id"], "reported", "已准备报告")
+            store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "已准备报告",
+                tool_events=[{
+                    "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                }],
+            )
             result = {
                 "status": "delivered", "artifact_type": "document",
                 "approval_id": "owner-approval-2", "approval_consumed": True,
