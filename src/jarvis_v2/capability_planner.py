@@ -18,6 +18,32 @@ _RULES = {
     "application_control": (("打开应用", "启动应用", "打开软件", "启动软件", "打开计算器", "启动计算器", "打开记事本", "启动记事本", "启动 windows 记事本", "启动 windows 计算器", "打开资源管理器", "open application", "launch application", "open app", "launch app", "open notepad", "open calculator"), ("list_applications", "open_application")),
     "browser": (("浏览器", "网页", "上网", "网站", "调研", "网页资料", "公开资料", "搜索网页", "查资料", "网上查", "网上搜索", "搜索互联网", "网络搜索", "search the web", "web search", "browser", "web page"), ("browser_navigate", "browser_inspect", "browser_inspect_controls", "prepare_browser_action_plan", "browser_click_link", "read_webpage", "open_url", "close_browser")),
 }
+_APPLICATION_ALIASES = (
+    "记事本", "notepad", "计算器", "calculator", "资源管理器",
+    "文件资源管理器", "file explorer", "explorer", "画图", "paint",
+    "任务管理器", "task manager", "windows terminal",
+)
+
+
+def _is_application_launch_request(normalized_goal: str) -> bool:
+    """Recognize a launch verb paired with a supported Windows app alias."""
+    explicit_request = any(
+        phrase in normalized_goal
+        for phrase in (
+            "打开应用", "启动应用", "打开软件", "启动软件",
+            "open application", "launch application", "open app", "launch app",
+        )
+    )
+    if explicit_request:
+        return True
+    has_launch_verb = bool(re.search(
+        r"(打开|启动|运行|调出|唤起|开启|open|launch|start|run)",
+        normalized_goal,
+    ))
+    has_known_app = any(alias in normalized_goal for alias in _APPLICATION_ALIASES)
+    return has_launch_verb and has_known_app
+
+
 _UNAVAILABLE = {
     "email": ("邮件", "邮箱", "发邮件", "email", "gmail"),
     "calendar": ("日历", "会议", "日程", "calendar", "meeting"),
@@ -40,15 +66,7 @@ class CapabilityPlanner:
             and isinstance(item["function"].get("name"), str)
         }
         normalized = re.sub(r"\s+", " ", goal.casefold())
-        application_request = any(
-            phrase in normalized
-            for phrase in (
-                "打开应用", "启动应用", "打开软件", "启动软件",
-                "打开计算器", "启动计算器", "打开记事本", "启动记事本",
-                "启动 windows 记事本", "启动 windows 计算器", "打开资源管理器", "open application", "launch application",
-                "open app", "launch app", "open notepad", "open calculator",
-            )
-        )
+        application_request = _is_application_launch_request(normalized)
         ranked = []
         matched_categories = []
         for category, (keywords, tool_names) in _RULES.items():
@@ -56,6 +74,8 @@ class CapabilityPlanner:
             if category == "calculation" and application_request:
                 continue
             hits = [word for word in keywords if word.casefold() in normalized]
+            if category == "application_control" and application_request and not hits:
+                hits = ["应用启动意图"]
             if not hits:
                 continue
             candidates = [
