@@ -1039,6 +1039,33 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(step["required_evidence"], ["webpage_read"])
         self.assertEqual(step["status_history"][-1]["type"], "verification_requirements_updated")
 
+    def test_create_persists_step_evidence_requirements(self):
+        task = self.store.create(
+            "研究并汇总",
+            ["读取公开资料", "整理结论", "普通分析"],
+            step_evidence_requirements={1: ["webpage_read"], 2: ["test_report"]},
+        )
+        self.assertEqual(task["steps"][0]["required_evidence"], ["webpage_read"])
+        self.assertEqual(task["steps"][1]["required_evidence"], ["test_report"])
+        self.assertNotIn("required_evidence", task["steps"][2])
+
+    def test_create_rejects_invalid_step_evidence_requirements(self):
+        task_steps = ["读取来源", "生成报告"]
+        for requirements in (
+            {0: ["webpage_read"]},
+            {3: ["webpage_read"]},
+            {1: []},
+            {1: ["unknown"]},
+            {1: ["webpage_read", "webpage_read"]},
+            {True: ["webpage_read"]},
+        ):
+            with self.subTest(requirements=requirements):
+                with self.assertRaises(ValueError):
+                    self.store.create(
+                        "无效证据要求", task_steps,
+                        step_evidence_requirements=requirements,
+                    )
+
     def test_step_evidence_requirements_are_persisted_and_audited(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
