@@ -97,8 +97,9 @@ class ToolRegistryTests(unittest.TestCase):
             }]
             store._write(data)
             tools = ToolRegistry(task_store=store)
-            with patch.object(tools, "inspect_file", return_value=f"文件：reports/final.md\nSHA-256：{digest}"), patch.object(
-                tools, "read_file", return_value=content,
+            with patch.object(
+                tools, "inspect_file",
+                return_value=f"文件：reports/final.md\nSHA-256：{digest}\n--- 文件内容开始 ---\n{content}\n--- 文件内容结束 ---",
             ):
                 result = json.loads(tools.call_from_model(
                     "verify_file_content_expectation",
