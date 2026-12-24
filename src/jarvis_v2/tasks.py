@@ -154,7 +154,7 @@ class TaskStore:
         for index in range(1, len(steps) + 1):
             visit(index)
         evidence_requirements = {} if step_evidence_requirements is None else step_evidence_requirements
-        allowed_evidence = {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
+        allowed_evidence = {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
         if not isinstance(evidence_requirements, dict):
             raise ValueError("步骤证据要求必须是步骤编号到证据类型列表的对象")
         normalized_evidence_requirements = {}
@@ -166,7 +166,7 @@ class TaskStore:
                 or any(not isinstance(item, str) or item not in allowed_evidence for item in required)
                 or len(set(required)) != len(required)
             ):
-                raise ValueError("步骤证据要求必须是去重后的 test_report、file_write、webpage_read、file_batch、file_content、document_delivery 非空列表")
+                raise ValueError("步骤证据要求必须是去重后的 test_report、file_write、file_inspection、webpage_read、file_batch、file_content、document_delivery 非空列表")
             normalized_evidence_requirements[step_index] = list(required)
         tasks = self._read()
         task = {
@@ -373,7 +373,7 @@ class TaskStore:
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
-        allowed = {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
+        allowed = {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
         if (
             not isinstance(required_evidence, list)
             or not required_evidence
@@ -383,7 +383,7 @@ class TaskStore:
             )
             or len(set(required_evidence)) != len(required_evidence)
         ):
-            raise ValueError("证据要求只能是去重后的 test_report、file_write、webpage_read、file_batch、file_content、document_delivery 非空列表")
+            raise ValueError("证据要求只能是去重后的 test_report、file_write、file_inspection、webpage_read、file_batch、file_content、document_delivery 非空列表")
         tasks = self._read()
         task = next((item for item in tasks if item["id"] == task_id), None)
         if task is None:
