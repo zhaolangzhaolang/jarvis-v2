@@ -79,7 +79,7 @@ def format_startup_recovery_summary(attempts: list[dict]) -> str:
         )
     if len(attempts) > 20:
         lines.append(f"其余 {len(attempts) - 20} 条请在恢复中心查看。")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def execute_desktop_task_step(
     brain: Any, memory: Any, tools: Any, capabilities: Any,
@@ -1770,6 +1770,11 @@ class JarvisDesktop:
         self.tasks_value = ttk.Label(task_card, text="读取任务…", style="Jarvis.TLabel",
                                      justify="left", wraplength=460)
         self.tasks_value.pack(anchor="w", fill="x", pady=(5, 0))
+        self.recovery_summary_value = ttk.Label(
+            task_card, text="", style="Jarvis.TLabel",
+            justify="left", wraplength=460, font=("Consolas", 8),
+        )
+        self.recovery_summary_value.pack(anchor="w", fill="x", pady=(5, 0))
         self.operations_value = ttk.Label(
             task_card, text="", style="Jarvis.TLabel",
             justify="left", wraplength=460, font=("Consolas", 8),
@@ -1876,8 +1881,14 @@ class JarvisDesktop:
         except (ValueError, OSError, RuntimeError) as exc:
             self.recovery_button.configure(text="RECOVERY (?)")
             self.recovery_button.configure(state="normal")
+            self.recovery_summary_value.configure(
+                text="无法读取未结束执行记录；请打开恢复中心检查任务存储。"
+            )
             return []
         self.recovery_button.configure(text=f"RECOVERY ({len(attempts)})")
+        self.recovery_summary_value.configure(
+            text=format_startup_recovery_summary(attempts)
+        )
         return attempts
 
     def _show_startup_recovery_center(self) -> None:
@@ -1970,8 +1981,8 @@ class JarvisDesktop:
             item = attempts[selected[0]]
             if not messagebox.askyesno(
                 "确认中断执行记录",
-                f"任务：{item.get('goal', '')}\\n步骤：{item.get('step_index')} "
-                f"{item.get('step_description', '')}\\n尝试：{item.get('id')}\\n\\n"
+                f"任务：{item.get('goal', '')}\n步骤：{item.get('step_index')} "
+                f"{item.get('step_description', '')}\n尝试：{item.get('id')}\n\n"
                 "请确认原执行进程已经停止，并已核对相关外部状态。"
                 "确认后只会标记 interrupted，不会重试或完成任务。",
                 parent=popup,
@@ -2341,13 +2352,13 @@ class JarvisDesktop:
                 return
             item = visible[selection[0]]
             content = (
-                f"TASK  {item['task_goal']}\\n"
-                f"TASK ID  {item['task_id']}\\n"
-                f"EVENT TYPE  {item['event_type']}\\n"
-                f"TIMESTAMP  {item['timestamp']}\\n"
-                f"STEP  {item['step_index'] if item['step_index'] is not None else 'task-level'}\\n"
-                f"EVIDENCE HINTS  {', '.join(item['evidence_refs']) or 'none'}\\n\\n"
-                f"{item['detail']}\\n\\n"
+                f"TASK  {item['task_goal']}\n"
+                f"TASK ID  {item['task_id']}\n"
+                f"EVENT TYPE  {item['event_type']}\n"
+                f"TIMESTAMP  {item['timestamp']}\n"
+                f"STEP  {item['step_index'] if item['step_index'] is not None else 'task-level'}\n"
+                f"EVIDENCE HINTS  {', '.join(item['evidence_refs']) or 'none'}\n\n"
+                f"{item['detail']}\n\n"
                 "READ-ONLY FEED / event timestamps are shown only when persisted."
             )
             detail.configure(state="normal")
@@ -2575,7 +2586,7 @@ class JarvisDesktop:
                     render_task_workspace(current)
             set_workspace_text(timeline_detail, selected_event["detail"])
             if selected_event["event_type"] == "evidence":
-                evidence_content = "SELECTED TIMELINE EVENT\\n" + selected_event["timestamp"] + "  |  " + selected_event["detail"] + "\\n\\n" + state.get("evidence_snapshot", "")
+                evidence_content = "SELECTED TIMELINE EVENT\n" + selected_event["timestamp"] + "  |  " + selected_event["detail"] + "\n\n" + state.get("evidence_snapshot", "")
                 set_workspace_text(evidence_detail, evidence_content)
                 workspace.select(evidence_tab)
 
