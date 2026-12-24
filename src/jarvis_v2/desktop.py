@@ -748,10 +748,21 @@ def task_evidence_review_snapshot(task: dict) -> str:
                     lines.append(f"      ERROR TYPE  {error_type[:80]}")
                 if isinstance(evidence, dict):
                     details = []
-                    for key in ("result_status", "target", "path"):
+                    for key in ("result_status", "target", "path", "url", "final_url"):
                         value = evidence.get(key)
                         if isinstance(value, str) and value:
                             details.append(f"{key}={value[:180]}")
+                    title = evidence.get("title")
+                    if isinstance(title, str) and title:
+                        details.append(f"title_untrusted={title[:120]}")
+                    for key in ("content_chars", "link_count", "control_count", "http_status"):
+                        value = evidence.get(key)
+                        if isinstance(value, int) and not isinstance(value, bool):
+                            details.append(f"{key}={value}")
+                    for key in ("content_truncated", "controls_truncated"):
+                        value = evidence.get(key)
+                        if isinstance(value, bool):
+                            details.append(f"{key}={value}")
                     for key in ("sha256", "before_sha256", "after_sha256",
                                 "current_sha256", "proposed_sha256"):
                         value = evidence.get(key)
