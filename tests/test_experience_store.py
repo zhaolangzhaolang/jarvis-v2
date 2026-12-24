@@ -99,7 +99,6 @@ class ExperienceStoreTests(unittest.TestCase):
                 ).isoformat()
                 if "created_at" in item:
                     item["created_at"] = old_timestamp
-                item["timestamp"] = old_timestamp
             entries.append(json.dumps(item, ensure_ascii=False))
         self.store.path.write_text("\n".join(entries) + "\n", encoding="utf-8")
 
