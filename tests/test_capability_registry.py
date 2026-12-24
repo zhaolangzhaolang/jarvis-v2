@@ -26,7 +26,7 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
             "windows_core", "1.0", target="tests/test_core.py",
             status="timeout", exit_code=None, duration_seconds=301,
             summary="test stalled near integration setup",
-            task_id="task-123", step_index=4,
+            task_id="task-123", step_index=4, execution_attempt_id="attempt-123",
         )
         follow_up = result["verification"]["follow_up"]
         self.assertEqual(follow_up["status"], "investigation_required")
