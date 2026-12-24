@@ -170,10 +170,10 @@ class BrainTaskReplanner:
             '"proposed_steps":[{"description":"计划调整步骤","depends_on":[1],'
             '"required_evidence":["file_inspection"]}],'
             '"evidence_steps":[{"description":"只读证据收集步骤","depends_on":[1],'
-            '"required_evidence":["file_inspection"]}],"questions":[]}。'
+            '"required_evidence":["file_inspection"],"target_paths":["src/example.py"]}],"questions":[]}。'
             "只有确实需要改变后续计划时才选择 revise_plan，并提出最多10个 proposed_steps。"
             "当判断为 gather_evidence 时，可提出最多10个 evidence_steps，且目前仅限本地只读文件调查；"
-            "普通本地只读证据收集步骤的 required_evidence 只能使用 file_inspection；file_batch 仅适用于已有主人批准批次的核验，file_content 仅适用于主人明确确认的交付文本验收，不得用于通用文件调查。"
+            "普通本地只读证据收集步骤的 required_evidence 只能使用 file_inspection；每一步必须提供 target_paths，且只能列出本次搜索摘要中的相关 matched_paths，最多10个；系统会将其绑定为证据目标路径，只有 inspect_file 实际读取到其中一个目标路径才算满足证据要求。file_batch 仅适用于已有主人批准批次的核验，file_content 仅适用于主人明确确认的交付文本验收，不得用于通用文件调查。"
             "不得提出网页读取、网络访问、测试/命令执行、文件写入、应用启动或其他外部状态变更。"
             "这些步骤必须经主人单独审阅批准后才会追加到任务计划；批准后仍受只读工具白名单约束。"
             "其他 decision 不得包含步骤。"
