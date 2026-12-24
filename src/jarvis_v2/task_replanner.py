@@ -46,7 +46,7 @@ class BrainTaskReplanner:
             "current_plan": [
                 {"index": item.get("index"), "description": item.get("description"),
                  "status": item.get("status"), "depends_on": item.get("depends_on", [])}
-                for item in task.get("steps", [])[-30:]
+                for item in task.get("steps", [])[:50]
             ],
             "current_step": {"index": step.get("index"), "description": step.get("description"),
                              "status": step.get("status")},
