@@ -50,29 +50,31 @@ class DynamicExecutionPlanner:
             )
 
         current_index = step.get("index")
-        # Recommend the first step that would become dependency-ready after
-        # the owner confirms this step. Do not assume that index + 1 is next:
-        # task plans may contain parallel branches and non-linear dependencies.
-        completed_indices = {
-            item.get("index")
-            for item in task.get("steps", [])
-            if isinstance(item, dict) and item.get("status") == "completed"
-        }
-        if isinstance(current_index, int):
-            completed_indices.add(current_index)
-        next_step = next(
-            (
-                item for item in task.get("steps", [])
-                if isinstance(item, dict)
-                and item.get("index") != current_index
-                and item.get("status", "pending") == "pending"
-                and all(
-                    dependency in completed_indices
-                    for dependency in item.get("depends_on", [])
-                )
-            ),
-            None,
-        )
+        # Only expose a follow-up step when evidence is verified and the
+        # decision is explicitly awaiting owner review. A failed tool,
+        # capability gap, or missing evidence must not imply progression.
+        next_step = None
+        if decision == "owner_review":
+            completed_indices = {
+                item.get("index")
+                for item in task.get("steps", [])
+                if isinstance(item, dict) and item.get("status") == "completed"
+            }
+            if isinstance(current_index, int):
+                completed_indices.add(current_index)
+            next_step = next(
+                (
+                    item for item in task.get("steps", [])
+                    if isinstance(item, dict)
+                    and item.get("index") != current_index
+                    and item.get("status", "pending") == "pending"
+                    and all(
+                        dependency in completed_indices
+                        for dependency in item.get("depends_on", [])
+                    )
+                ),
+                None,
+            )
         knowledge_advisory = None
         if knowledge_analysis is not None:
             fact_conflicts = knowledge_analysis.get("fact_conflicts", [])
