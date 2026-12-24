@@ -1,6 +1,8 @@
 import os
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1008,6 +1010,29 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             self.assertEqual(saved["text"], "页面 显示成功")
             self.assertEqual(saved["source"], "owner_desktop_confirmation")
             self.assertTrue(saved["owner_confirmed"])
+
+    def test_concurrent_attempt_starts_across_store_instances_are_serialized(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("避免重复并发执行", ["执行一个步骤"])
+            store.update_step(task["id"], 1, "in_progress")
+            second_store = TaskStore(home)
+            barrier = threading.Barrier(2)
+
+            def start(candidate):
+                barrier.wait()
+                try:
+                    return ("started", candidate.start_step_attempt(task["id"], 1))
+                except ValueError as exc:
+                    return ("rejected", str(exc))
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = list(executor.map(start, (store, second_store)))
+
+            self.assertEqual(sorted(result[0] for result in results), ["rejected", "started"])
+            attempts = store.get(task["id"])["steps"][0]["execution_attempts"]
+            self.assertEqual(len(attempts), 1)
+            self.assertEqual(attempts[0]["status"], "running")
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,12 +5,26 @@ import json
 import math
 import os
 import tempfile
+import threading
 import uuid
+from functools import wraps
 from datetime import datetime, timezone
 from pathlib import Path
 
 
 STATUSES = {"pending", "in_progress", "completed", "blocked"}
+
+
+_ATTEMPT_START_LOCK = threading.Lock()
+
+
+def _serialize_attempt_start(method):
+    """Prevent concurrent attempt starts from racing within one JARVIS process."""
+    @wraps(method)
+    def wrapped(*args, **kwargs):
+        with _ATTEMPT_START_LOCK:
+            return method(*args, **kwargs)
+    return wrapped
 
 
 class TaskStore:
@@ -833,6 +847,7 @@ class TaskStore:
             return result
         raise ValueError("没有找到该任务")
 
+    @_serialize_attempt_start
     def start_step_attempt(
         self, task_id: str, step_index: int, input_summary: str | None = None,
     ) -> dict:
