@@ -119,6 +119,8 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"scanned_files": 17', prompt)
             self.assertIn('"match_count": 3', prompt)
             self.assertIn('"matched_paths": ["src/jarvis/core.py"]', prompt)
+            self.assertIn("明确指向这些路径的只读文件读取步骤", prompt)
+            self.assertIn("搜索范围不完整", prompt)
             self.assertNotIn("../outside.txt", prompt)
             self.assertNotIn("/etc/passwd", prompt)
             self.assertNotIn("src\\\\private.txt", prompt)
