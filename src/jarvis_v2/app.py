@@ -581,6 +581,8 @@ def prepare_task_step(
         step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
         if step is None:
             raise ValueError("步骤编号不存在")
+        if step.get("status") == "completed":
+            return {"status": "step_completed", "task": task, "step": step}
         if step not in ready_steps:
             return {"status": "blocked", "task": task, "step": step}
     if step is None:
