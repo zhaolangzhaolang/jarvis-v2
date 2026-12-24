@@ -1827,6 +1827,20 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         self.assertIn("不得尝试其他工具", prompt)
         self.assertNotIn("prepare_document_delivery", prompt)
 
+    def test_task_prompt_includes_saved_owner_answers_without_granting_authority(self):
+        prompt = app.build_task_step_prompt(
+            {"id": "task-1", "goal": "调查资料", "plan_proposals": [{
+                "proposal_id": "proposal-1", "decision": "ask_owner",
+                "owner_response": {
+                    "question": "本次是否只调查本地文件？",
+                    "response": "是，仅调查本地文件。",
+                },
+            }]},
+            {"index": 2, "description": "检查下一项本地文件"},
+        )
+        self.assertIn("是，仅调查本地文件。", prompt)
+        self.assertIn("不构成额外授权", prompt)
+
     def test_task_prompt_includes_proposal_as_untrusted_reference_not_write_authorization(self):
         task = {
             "id": "task123", "goal": "开发 Windows 能力",
