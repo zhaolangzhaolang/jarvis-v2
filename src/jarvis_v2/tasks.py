@@ -558,6 +558,10 @@ class TaskStore:
         for task in tasks:
             if task.get("id") != task_id:
                 continue
+            if task.get("plan_approval", {}).get("status") != "approved":
+                raise ValueError("任务计划尚未由主人批准")
+            if task.get("status") == "completed":
+                raise ValueError("已完成任务不能再回答动态规划问题")
             proposal = next(
                 (item for item in task.get("plan_proposals", [])
                  if item.get("proposal_id") == proposal_id),
