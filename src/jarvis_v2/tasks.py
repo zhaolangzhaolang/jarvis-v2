@@ -426,6 +426,13 @@ class TaskStore:
             "task_status": task.get("status", "unknown"),
             "step": {
                 "index": step_index,
+                "browser_expectation": {
+                    "id": step.get("browser_expectation", {}).get("id"),
+                    "text": step.get("browser_expectation", {}).get("text", "")[:300],
+                    "source": step.get("browser_expectation", {}).get("source"),
+                    "owner_confirmed": step.get("browser_expectation", {}).get("owner_confirmed") is True,
+                    "recorded_at": step.get("browser_expectation", {}).get("recorded_at"),
+                } if isinstance(step.get("browser_expectation"), dict) else None,
                 "description": step.get("description", ""),
                 "status": step.get("status", "unknown"),
                 "depends_on": list(step.get("depends_on", [])),
@@ -435,6 +442,8 @@ class TaskStore:
                     {
                         "id": item.get("id"), "status": item.get("status"),
                         "expected_text": item.get("expected_text", "")[:300],
+                        "expectation_id": item.get("expectation_id"),
+                        "expectation_owner_confirmed": item.get("expectation_owner_confirmed") is True,
                         "evidence_id": item.get("evidence_id"),
                         "evidence_truncated": bool(item.get("evidence_truncated")),
                         "reason": item.get("reason", "")[:300],
@@ -651,10 +660,46 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
-    def verify_browser_evidence(
+    def set_browser_expectation(
         self, task_id: str, step_index: int, expected_text: str,
     ) -> dict:
-        """Compare an owner-specified text expectation with latest browser evidence."""
+        """Persist a criterion explicitly supplied and confirmed by the owner UI."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            recorded_at = self._now()
+            expectation = {
+                "id": uuid.uuid4().hex[:12],
+                "text": " ".join(expected_text.split()),
+                "source": "owner_desktop_confirmation",
+                "owner_confirmed": True,
+                "recorded_at": recorded_at,
+            }
+            step["browser_expectation"] = expectation
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "browser_expectation_owner_confirmed",
+                "expectation_id": expectation["id"],
+                "at": recorded_at,
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return expectation
+        raise ValueError("没有找到该任务")
+
+    def verify_browser_evidence(
+        self, task_id: str, step_index: int,
+    ) -> dict:
+        """Compare latest browser evidence with a criterion confirmed through the owner UI."""
         if not isinstance(task_id, str) or not task_id.strip():
             raise ValueError("任务 ID 必须是非空文本")
         if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
@@ -671,8 +716,19 @@ class TaskStore:
             records = step.get("browser_evidence", [])
             latest = records[-1] if records and isinstance(records[-1], dict) else None
             recorded_at = self._now()
-            expected = " ".join(expected_text.split())
-            if latest is None or not isinstance(latest.get("evidence"), str):
+            expectation = step.get("browser_expectation")
+            owner_confirmed = (
+                isinstance(expectation, dict)
+                and expectation.get("source") == "owner_desktop_confirmation"
+                and expectation.get("owner_confirmed") is True
+                and isinstance(expectation.get("text"), str)
+                and bool(expectation.get("text").strip())
+            )
+            expected = expectation["text"] if owner_confirmed else ""
+            if not owner_confirmed:
+                status, evidence_id, truncated = "inconclusive", None, False
+                reason = "尚无主人在桌面任务中心明确确认的验收文本"
+            elif latest is None or not isinstance(latest.get("evidence"), str):
                 status, evidence_id, truncated = "inconclusive", None, False
                 reason = "没有可供核验的浏览器复查证据"
             else:
@@ -692,11 +748,14 @@ class TaskStore:
             result = {
                 "id": uuid.uuid4().hex[:12], "status": status,
                 "method": "case_insensitive_whitespace_normalized_substring",
-                "expected_text": expected, "evidence_id": evidence_id,
+                "expected_text": expected, "expectation_id": expectation.get("id") if owner_confirmed else None,
+                "expectation_source": expectation.get("source") if owner_confirmed else None,
+                "evidence_id": evidence_id,
                 "evidence_truncated": truncated, "reason": reason,
                 "recorded_at": recorded_at,
                 "task_step_status_changed": False, "browser_actions_performed": False,
                 "external_evidence_untrusted": True, "owner_confirmation_required": True,
+                "expectation_owner_confirmed": owner_confirmed,
             }
             verifications = step.setdefault("browser_verifications", [])
             verifications.append(result)
