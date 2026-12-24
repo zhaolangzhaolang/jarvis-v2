@@ -143,13 +143,15 @@ def read_webpage(url: str) -> str:
             final_url = _validate_public_url(response.geturl())
             content_type = response.headers.get_content_type().lower()
             if content_type not in {"text/html", "application/xhtml+xml"}:
-                return f"该地址返回的不是 HTML 网页（Content-Type: {content_type}），未读取内容。"
+                raise RuntimeError(f"该地址返回的不是 HTML 网页（Content-Type: {content_type}），未读取内容。")
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
             if len(raw) > _MAX_RESPONSE_BYTES:
-                return f"网页内容超过 {_MAX_RESPONSE_BYTES} 字节上限，已停止读取。"
+                raise RuntimeError(f"网页内容超过 {_MAX_RESPONSE_BYTES} 字节上限，已停止读取。")
             charset = response.headers.get_content_charset() or "utf-8"
+    except RuntimeError:
+        raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        return f"网页读取失败：{type(exc).__name__}: {exc}"
+        raise RuntimeError(f"网页读取失败：{type(exc).__name__}: {exc}") from exc
     try:
         html = raw.decode(charset, errors="replace")
     except LookupError:
@@ -159,7 +161,7 @@ def read_webpage(url: str) -> str:
         parser.feed(html)
         parser.close()
     except Exception as exc:
-        return f"网页 HTML 解析失败：{type(exc).__name__}: {exc}"
+        raise RuntimeError(f"网页 HTML 解析失败：{type(exc).__name__}: {exc}") from exc
     text = re.sub(r"[ \t\f\v]+", " ", "".join(parser.parts))
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
