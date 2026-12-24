@@ -40,14 +40,16 @@ import json
 
 def execute_desktop_task_step(
     brain: Any, memory: Any, tools: Any, capabilities: Any,
-    evolution: Any, task_id: str,
+    evolution: Any, task_id: str, step_index: int | None = None,
 ) -> str:
-    """Execute at most one explicitly selected task step using the CLI agent path."""
-    prepared = prepare_task_step(tools.task_store, task_id)
+    """Execute at most one owner-selected task step using the CLI agent path."""
+    prepared = prepare_task_step(tools.task_store, task_id, step_index)
     status = prepared.get("status")
     step = prepared.get("step")
     if status == "completed":
         return f"任务 {task_id} 已全部完成。"
+    if status == "step_completed":
+        return f"所选任务步骤 {step.get('index')} 已完成，无需重复执行。"
     if status == "blocked":
         return (
             f"任务当前被阻塞，不能越过第 {step.get('index')} 步："
@@ -2518,7 +2520,13 @@ class JarvisDesktop:
             if task is None:
                 show_content("请先选择一个任务。")
                 return
-            self._execute_task(task["id"])
+            selected_scope = step_filter_var.get()
+            try:
+                selected_index = None if selected_scope == "all" else int(selected_scope)
+            except (TypeError, ValueError):
+                show_content("所选步骤编号无效。")
+                return
+            self._execute_task(task["id"], selected_index)
         ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
                    command=execute_selected_task).pack(side="left", padx=8)
         def set_selected_browser_expectation() -> None:
@@ -2684,7 +2692,7 @@ class JarvisDesktop:
         ttk.Button(actions, text="刷新", command=refresh).pack(side="right")
         refresh()
 
-    def _execute_task(self, task_id: str) -> None:
+    def _execute_task(self, task_id: str, step_index: int | None = None) -> None:
         """Run one owner-selected task step off the Tk event loop."""
         from tkinter import messagebox
 
@@ -2713,7 +2721,7 @@ class JarvisDesktop:
             try:
                 result = execute_desktop_task_step(
                     self.brain, self.memory, self.tools,
-                    self.capabilities, self.evolution, task_id,
+                    self.capabilities, self.evolution, task_id, step_index,
                 )
                 self._queue.put(("task_work", result))
             except Exception as exc:
