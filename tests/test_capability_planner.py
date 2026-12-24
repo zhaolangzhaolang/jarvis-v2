@@ -27,6 +27,8 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "read_webpage", "description": "读取公开网页"}},
             {"type": "function", "function": {"name": "open_url", "description": "打开网页"}},
             {"type": "function", "function": {"name": "close_browser", "description": "关闭浏览器"}},
+            {"type": "function", "function": {"name": "list_applications", "description": "列出允许启动的 Windows 应用"}},
+            {"type": "function", "function": {"name": "open_application", "description": "启动允许的 Windows 应用"}},
         ]
         self.planner = CapabilityPlanner(self.registry)
 
@@ -176,6 +178,27 @@ class CapabilityPlannerTests(unittest.TestCase):
     def test_empty_goal_is_rejected(self):
         with self.assertRaises(ValueError):
             self.planner.plan("  ")
+
+
+    def test_routes_windows_application_launch_requests_to_allowlisted_tools(self):
+        for goal in (
+            "请打开计算器",
+            "启动 Windows 记事本",
+            "帮我打开应用程序",
+            "launch app",
+        ):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("application_control", result["matched_categories"])
+                self.assertTrue({"list_applications", "open_application"}.issubset(names))
+
+    def test_application_route_exposes_only_registered_application_tools(self):
+        self.registry.model_tool_specs.return_value = [
+            {"type": "function", "function": {"name": "open_application", "description": "启动允许的 Windows 应用"}},
+        ]
+        result = self.planner.plan("请打开计算器")
+        self.assertEqual(CapabilityPlanner.selected_tool_names(result), ["open_application"])
 
 
 if __name__ == "__main__":

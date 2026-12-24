@@ -14,6 +14,7 @@ _RULES = {
     "task_management": (("任务", "步骤", "继续执行", "task", "step"), ("create_task", "list_tasks", "update_task_step")),
     "calculation": (("计算", "算一下", "求和", "乘以", "除以", "calculate"), ("calc",)),
     "time": (("现在几点", "当前时间", "今天日期", "时间", "time"), ("time",)),
+    "application_control": (("打开应用", "启动应用", "打开软件", "启动软件", "打开计算器", "启动计算器", "打开记事本", "启动记事本", "启动 windows 记事本", "启动 windows 计算器", "打开资源管理器", "open application", "launch application", "open app", "launch app", "open notepad", "open calculator"), ("list_applications", "open_application")),
     "browser": (("浏览器", "网页", "上网", "网站", "调研", "网页资料", "公开资料", "搜索网页", "查资料", "网上查", "网上搜索", "搜索互联网", "网络搜索", "search the web", "web search", "browser", "web page"), ("browser_navigate", "browser_inspect", "browser_inspect_controls", "prepare_browser_action_plan", "browser_click_link", "read_webpage", "open_url", "close_browser")),
 }
 _UNAVAILABLE = {
@@ -38,9 +39,21 @@ class CapabilityPlanner:
             and isinstance(item["function"].get("name"), str)
         }
         normalized = re.sub(r"\s+", " ", goal.casefold())
+        application_request = any(
+            phrase in normalized
+            for phrase in (
+                "打开应用", "启动应用", "打开软件", "启动软件",
+                "打开计算器", "启动计算器", "打开记事本", "启动记事本",
+                "启动 windows 记事本", "启动 windows 计算器", "打开资源管理器", "open application", "launch application",
+                "open app", "launch app", "open notepad", "open calculator",
+            )
+        )
         ranked = []
         matched_categories = []
         for category, (keywords, tool_names) in _RULES.items():
+            # "计算器" contains "计算"; don't misroute app-launch requests to calc.
+            if category == "calculation" and application_request:
+                continue
             hits = [word for word in keywords if word.casefold() in normalized]
             if not hits:
                 continue
