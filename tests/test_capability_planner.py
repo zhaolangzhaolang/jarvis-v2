@@ -10,6 +10,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.registry.model_tool_specs.return_value = [
             {"type": "function", "function": {"name": "read_file", "description": "读取文件"}},
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
+            {"type": "function", "function": {"name": "calc", "description": "计算数学表达式"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
@@ -124,7 +125,13 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertEqual(result["status"], "no_match")
         self.assertEqual(set(result["capability_gaps"]), {"email", "calendar"})
         self.assertEqual(result["routes"], [])
-        self.assertIsNone(CapabilityPlanner.selected_tool_names(result))
+        self.assertEqual(CapabilityPlanner.selected_tool_names(result), [])
+
+    def test_mixed_supported_and_unsupported_goal_keeps_only_supported_route(self):
+        result = self.planner.plan("请帮我发一封邮件，再计算 2+2")
+        selected = CapabilityPlanner.selected_tool_names(result)
+        self.assertIn("email", result["capability_gaps"])
+        self.assertEqual(selected, ["calc"])
 
     def test_unknown_goal_returns_no_match_and_prompt_explains_gap(self):
         result = self.planner.plan("帮我设计一个全新的实体机器人动作")
