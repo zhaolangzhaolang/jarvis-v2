@@ -1017,19 +1017,32 @@ class TaskStore:
             if attempt.get("status") != "running":
                 raise ValueError("执行尝试已经结束")
             ended_at = self._now()
+            safe_summary = summary.strip()[:1000]
             attempt.update({
                 "ended_at": ended_at,
                 "status": outcome,
-                "summary": summary.strip()[:1000],
+                "summary": safe_summary,
                 "tool_events": safe_events,
                 "tool_call_assessment": tool_call_assessment,
             })
+            if outcome == "reported":
+                # Persist the step report in the same write that closes its
+                # attempt, so a late/duplicate attempt cannot overwrite a newer result.
+                step["last_result"] = safe_summary[:4000]
+                step["result_updated_at"] = ended_at
+                step["last_result_attempt_id"] = attempt_id
             history = step.setdefault("status_history", [])
             history.append({
                 "type": "attempt_finished", "attempt_id": attempt_id,
-                "outcome": outcome, "summary": summary.strip()[:1000],
+                "outcome": outcome, "summary": safe_summary,
                 "at": ended_at,
             })
+            if outcome == "reported":
+                history.append({
+                    "type": "execution_report", "attempt_id": attempt_id,
+                    "at": ended_at,
+                })
+            step["status_history"] = history[-100:]
             step["status_history"] = history[-100:]
             task["updated_at"] = ended_at
             self._write(tasks)
