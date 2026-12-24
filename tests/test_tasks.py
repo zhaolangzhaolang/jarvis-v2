@@ -82,7 +82,6 @@ class TaskStoreTests(unittest.TestCase):
         )
         self.store.update_step(task["id"], 1, "blocked", reason="等待主人")
         self.store.update_step(task["id"], 2, "in_progress")
-        self.store.update_step(task["id"], 3, "in_progress")
         review = self.store.create("等待审阅", ["检查结果"])
         self.store.update_step(review["id"], 1, "in_progress")
         attempt = self.store.start_step_attempt(review["id"], 1)
