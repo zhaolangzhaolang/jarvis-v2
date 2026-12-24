@@ -812,5 +812,33 @@ class ToolRegistryTests(unittest.TestCase):
             self.assertNotIn("expected_text", spec["parameters"]["properties"])
             self.assertFalse(spec["parameters"]["additionalProperties"])
 
+    def test_model_can_prepare_document_delivery_without_direct_write(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            tools = ToolRegistry()
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                result = json.loads(tools.call_from_model("prepare_document_delivery", {
+                    "path": "research.md",
+                    "content": "# Research\\n\\n## Findings\\nA sourced summary.\\n",
+                }))
+                self.assertEqual(result["status"], "awaiting_owner_approval")
+                self.assertFalse(result["write_performed"])
+                self.assertFalse(result["tests_scheduled"])
+                self.assertFalse((workspace / "research.md").exists())
+            spec = next(
+                item["function"] for item in tools.model_tool_specs()
+                if item["function"]["name"] == "prepare_document_delivery"
+            )
+            self.assertEqual(spec["parameters"]["required"], ["path", "content"])
+            self.assertFalse(spec["parameters"]["additionalProperties"])
+            self.assertNotIn("write_file", spec["parameters"]["properties"])
+
+    def test_document_delivery_model_tool_rejects_unknown_arguments(self):
+        with self.assertRaises(ValueError):
+            self.tools.call_from_model("prepare_document_delivery", {
+                "path": "report.md", "content": "# Report", "execute_now": True,
+            })
+
+
 if __name__ == "__main__":
     unittest.main()
