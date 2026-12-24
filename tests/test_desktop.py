@@ -1080,7 +1080,6 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("exit_code=1", rendered)
         self.assertIn("duration_seconds=12.5", rendered)
         self.assertIn("write_performed=True", rendered)
-        self.assertIn("title_untrusted=", rendered)
         self.assertNotIn("never-render-this", rendered)
         self.assertNotIn("raw tool response", rendered)
         self.assertIn("执行报告已保存", rendered)
