@@ -28,6 +28,7 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
         )
         self.assertEqual(result["decision"], "gather_evidence")
         self.assertFalse(result["may_advance"])
+        self.assertIsNone(result["next_step_after_owner_confirmation"])
 
     def test_failed_tool_takes_priority_over_evidence_state(self):
         step = {"index": 1, "execution_attempts": [{
@@ -38,6 +39,7 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
             {"status": "needs_review", "ready_for_owner_review": False, "issues": []},
         )
         self.assertEqual(result["decision"], "investigate_tool_failure")
+        self.assertIsNone(result["next_step_after_owner_confirmation"])
 
     def test_knowledge_conflicts_are_advisory_only(self):
         result = self.planner.review(
@@ -86,6 +88,7 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
         )
         self.assertEqual(result["decision"], "capability_gap")
         self.assertIn("browser", result["reason"])
+        self.assertIsNone(result["next_step_after_owner_confirmation"])
 
     def test_next_step_advice_respects_parallel_dependencies_not_numeric_order(self):
         task = {"steps": [
@@ -112,6 +115,23 @@ class DynamicExecutionPlannerTests(unittest.TestCase):
             {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []},
         )
         self.assertEqual(result["next_step_after_owner_confirmation"]["index"], 4)
+
+    def test_verified_but_not_ready_for_owner_review_does_not_recommend_next_step(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "evidence_verified", "ready_for_owner_review": False, "issues": ["验收条件未满足"]},
+        )
+        self.assertEqual(result["decision"], "gather_evidence")
+        self.assertIsNone(result["next_step_after_owner_confirmation"])
+
+    def test_capability_gap_blocks_next_step_even_if_evidence_is_verified(self):
+        result = self.planner.review(
+            self.task, self.step,
+            {"status": "evidence_verified", "ready_for_owner_review": True, "issues": []},
+            {"capability_gaps": ["browser"]},
+        )
+        self.assertEqual(result["decision"], "capability_gap")
+        self.assertIsNone(result["next_step_after_owner_confirmation"])
 
 
 if __name__ == "__main__":
