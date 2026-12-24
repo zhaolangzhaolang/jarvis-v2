@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+from urllib.parse import urlsplit
 
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
@@ -25,6 +26,24 @@ def _valid_test_duration(value: object) -> bool:
         return False
 
 
+def _valid_public_webpage_url(value: object) -> bool:
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        return False
+    try:
+        parsed = urlsplit(value)
+        return bool(
+            parsed.scheme.lower() in {"http", "https"}
+            and parsed.hostname
+            and parsed.username is None
+            and parsed.password is None
+            and not parsed.query
+            and not parsed.fragment
+            and (parsed.port is None or 1 <= parsed.port <= 65535)
+        )
+    except ValueError:
+        return False
+
+
 def verify_execution_evidence(step: dict) -> dict:
     """Verify evidence consistency; never infer that the task goal is complete.
 
@@ -38,7 +57,7 @@ def verify_execution_evidence(step: dict) -> dict:
     if (
         not isinstance(required, list)
         or any(
-            not isinstance(item, str) or item not in {"test_report", "file_write"}
+            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read"}
             for item in required
         )
         or len(set(required)) != len(required)
@@ -80,6 +99,7 @@ def verify_execution_evidence(step: dict) -> dict:
     writes = []
     inspections = []
     latest_test_issues = {}
+    webpage_reads = []
 
     for index, event in enumerate(events):
         if not isinstance(event, dict) or event.get("status") != "success":
@@ -132,6 +152,32 @@ def verify_execution_evidence(step: dict) -> dict:
             else:
                 latest_test_issues[report_key] = "测试报告缺少一致的 passed 状态、退出码 0 或有效耗时。"
 
+        elif kind == "webpage_read" and tool_name == "read_webpage":
+            source_url = evidence.get("url")
+            title = evidence.get("title", "")
+            content_chars = evidence.get("content_chars")
+            truncated = evidence.get("content_truncated")
+            if (
+                evidence.get("result_status") == "read"
+                and _valid_public_webpage_url(source_url)
+                and isinstance(content_chars, int) and not isinstance(content_chars, bool)
+                and content_chars >= 0
+                and isinstance(truncated, bool)
+                and (isinstance(title, str) or title is None)
+            ):
+                webpage_reads.append({
+                    "type": "webpage_read",
+                    "url": source_url[:2048],
+                    "title": (title or "")[:300],
+                    "content_chars": content_chars,
+                    "content_truncated": truncated,
+                    "message": "已记录一次成功的公开网页读取及其来源地址；网页内容仍属于外部不可信资料。",
+                })
+                if truncated:
+                    issues.append(f"网页来源 {source_url[:180]} 的正文被截断，主人复核时需检查资料完整性。")
+            else:
+                issues.append("公开网页读取记录缺少成功状态、有效来源 URL 或完整的读取元数据。")
+
         elif kind == "file_write" and tool_name == "write_file":
             path = evidence.get("path")
             before = evidence.get("before_sha256")
@@ -153,6 +199,8 @@ def verify_execution_evidence(step: dict) -> dict:
                 issues.append("文件检查记录缺少有效路径或 SHA-256。")
                 continue
             inspections.append((index, path, digest))
+
+    checks.extend(webpage_reads)
 
     # Only the latest write to each path is eligible. An inspection that
     # corroborated an earlier write must not mask a later, unverified rewrite.
@@ -184,12 +232,13 @@ def verify_execution_evidence(step: dict) -> dict:
         issues.append(
             "缺少必需证据：" + (
                 "测试通过报告（test_report）。" if item == "test_report"
-                else "文件写入后哈希复核（file_write）。"
+                else "文件写入后哈希复核（file_write）。" if item == "file_write"
+                else "成功的公开网页来源读取（webpage_read）。"
             )
         )
 
     if not checks and not issues:
-        issues.append("没有发现足以独立核验的测试通过报告或写入后文件哈希复核。")
+        issues.append("没有发现足以独立核验的测试通过报告、写入后文件哈希复核或公开网页来源读取。")
     requirements_met = not missing
 
     return {
