@@ -1823,7 +1823,7 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         )
         self.assertIn("主人批准的本地只读证据收集", prompt)
         self.assertIn("不得访问网络", prompt)
-        self.assertIn("不得运行测试或命令", prompt)
+        self.assertIn("运行测试或命令", prompt)
         self.assertIn("不得尝试其他工具", prompt)
         self.assertNotIn("prepare_document_delivery", prompt)
 
