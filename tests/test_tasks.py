@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tasks import TaskStore
-from jarvis_v2.app import format_task_step_context, prepare_task_step
+from jarvis_v2.app import format_task_queue, format_task_step_context, prepare_task_step
 from jarvis_v2.tools import ToolRegistry
 
 
@@ -1606,6 +1606,31 @@ class TaskStoreTests(unittest.TestCase):
                         store.set_step_requirements(task["id"], 1, requirements)
             with self.assertRaises(ValueError):
                 store.set_step_requirements(task["id"], 2, ["test_report"])
+
+
+class TaskQueueFormattingTests(unittest.TestCase):
+    def test_empty_queue_explains_owner_review_and_retry_gates(self):
+        lines = format_task_queue([])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("待主人审阅", lines[0])
+        self.assertIn("未授权重试", lines[0])
+
+    def test_queue_formats_priority_dependencies_and_authorized_retry(self):
+        lines = format_task_queue([{
+            "task_id": "task-123",
+            "goal": "整理项目文档",
+            "task_priority": "high",
+            "step_index": 3,
+            "step_status": "pending",
+            "step_description": "汇总已完成的调查结果",
+            "depends_on": [1, 2],
+            "retry_authorized": True,
+        }])
+        self.assertEqual(len(lines), 1)
+        self.assertIn("[high]", lines[0])
+        self.assertIn("task-123", lines[0])
+        self.assertIn("依赖步骤 1、2", lines[0])
+        self.assertIn("一次性重试授权", lines[0])
 
 
 class TestTaskPriorityAndDependencies(unittest.TestCase):
