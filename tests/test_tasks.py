@@ -81,7 +81,8 @@ class TaskStoreTests(unittest.TestCase):
         self.store.update_step(task["id"], 1, "in_progress")
         self.store.confirm_step(task["id"], 1, "检查完成")
         self.store.update_step(task["id"], 2, "in_progress")
-        self.store.confirm_step(task["id"], 2, "没有报告的文字说明")
+        with self.assertRaisesRegex(ValueError, "步骤执行证据未通过核验"):
+            self.store.confirm_step(task["id"], 2, "没有报告的文字说明")
         diagnosis = {
             "root_cause": "原因", "reproduction_summary": "复现", "impact": "影响",
             "evidence": ["证据"], "uncertainties": [],
