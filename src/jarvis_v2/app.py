@@ -23,6 +23,7 @@ from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
 from .agent import AgentOrchestrator
+from .task_replanner import BrainTaskReplanner
 from .capability_planner import CapabilityPlanner
 from .dynamic_planner import DynamicExecutionPlanner
 from .capability_growth import CapabilityGrowthEngine
@@ -49,7 +50,7 @@ SYSTEM = (
     "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
     "可调用 create_repair_plan 生成只读调查计划；计划不等于根因确认或修复执行。修改后优先运行精确测试，失败或 timeout 时先分析，不得无限重跑。 失败或超时后自动生成只读 follow_up_plan 并关联历史故障模式；该计划仅供调查，不授权也不执行下一次写入。每次获批修复还应展示 repair_execution_completed 汇总记录，包括修复 ID、前后文件 SHA-256、备份、验证目标和测试状态；记录保存失败必须如实报告。"
     "长期记忆分为原始对话记录和结构化事实。主人明确表达稳定目标、长期偏好、项目经验或重要人物/关系事实时，可调用 remember_fact 保存；分类使用 goal、preference、experience、person、other，使用稳定且简洁的 key，同一事实变化时更新原 key。事实被更新时旧版本会归档；历史版本仅供追溯，不代表当前状态。不要保存临时安排、密码、API Key 或不必要的敏感信息。回答涉及已保存事实时先调用 search_facts；需要原话或上下文时再调用 search_memory。不要声称已保存，除非工具成功返回。"
-    "主人提出需要多步骤完成的目标时，先用 create_task 将目标拆成有序、可验收步骤并保存；先展示任务计划，等待主人使用 /task-approve <任务ID> | <审阅说明> 明确批准后才进入全局调度，再逐步推进。计划批准只允许该计划进入调度，不授予写入、外部副作用或权限提升授权。规划时应区分真实前置依赖与仅仅排列顺序：互不依赖的调查/读取步骤应保持独立，汇总或综合步骤应依赖其确实需要的前置结果；通过 step_dependencies 对象声明依赖，键为步骤编号字符串、值为前置步骤编号数组，不要为了整齐把所有步骤串行化，也不要遗漏真实的数据依赖；对确实需要验收的步骤，可通过 step_evidence_requirements 声明 test_report、file_write、webpage_read、file_batch、file_content 或 document_delivery 必需证据，不要给普通分析步骤添加无关要求。依赖只表示调度前置条件，不代表步骤已执行或已验收。仅在有真实执行证据时调用 update_task_step 标记完成；遇到阻塞标记 blocked。可用 list_tasks 恢复任务。创建任务只保存计划，不代表已执行。简单问答不要创建任务。"
+    "主人提出需要多步骤完成的目标时，先用 create_task 将目标拆成有序、可验收步骤并保存；先展示任务计划，等待主人使用 /task-approve <任务ID> | <审阅说明>  /task-proposals <任务ID>  /task-proposal-approve <任务ID> <提案ID> | <审阅说明> 明确批准后才进入全局调度，再逐步推进。计划批准只允许该计划进入调度，不授予写入、外部副作用或权限提升授权。规划时应区分真实前置依赖与仅仅排列顺序：互不依赖的调查/读取步骤应保持独立，汇总或综合步骤应依赖其确实需要的前置结果；通过 step_dependencies 对象声明依赖，键为步骤编号字符串、值为前置步骤编号数组，不要为了整齐把所有步骤串行化，也不要遗漏真实的数据依赖；对确实需要验收的步骤，可通过 step_evidence_requirements 声明 test_report、file_write、webpage_read、file_batch、file_content 或 document_delivery 必需证据，不要给普通分析步骤添加无关要求。依赖只表示调度前置条件，不代表步骤已执行或已验收。仅在有真实执行证据时调用 update_task_step 标记完成；遇到阻塞标记 blocked。可用 list_tasks 恢复任务。创建任务只保存计划，不代表已执行。简单问答不要创建任务。"
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
@@ -1228,7 +1229,7 @@ def main() -> None:
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
     experience_store = ExperienceStore()
     knowledge_reasoner = KnowledgeReasoner(memory, experience_store, pattern_search=find_repair_patterns)
-    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution, capability_registry=capability_registry), experience_store=experience_store, knowledge_reasoner=knowledge_reasoner)
+    agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution, capability_registry=capability_registry), experience_store=experience_store, knowledge_reasoner=knowledge_reasoner, task_replanner=BrainTaskReplanner(brain, task_store))
     unfinished_attempts = task_store.list_unfinished_attempts()
     if unfinished_attempts:
         print(f"JARVIS: 检测到 {len(unfinished_attempts)} 个上次运行遗留的执行尝试，尚未自动重试。")
@@ -2060,6 +2061,45 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务计划批准失败：{exc}")
             continue
+        if user_text.startswith("/task-proposals "):
+            task_id = user_text[len("/task-proposals "):].strip()
+            try:
+                task = task_store.get(task_id)
+                proposals = task.get("plan_proposals", [])
+                if not proposals:
+                    print("JARVIS: 当前任务还没有动态计划调整提案。")
+                for item in proposals:
+                    print(f"JARVIS: 提案 {item['proposal_id']} [{item['status']}] decision={item['decision']}：{item['rationale']}")
+                    for step in item.get("proposed_steps", []):
+                        print(f"  + 第 {step['index']} 步：{step['description']}（依赖：{step.get('depends_on', [])}）")
+                    for question in item.get("questions", []):
+                        print(f"  需要主人决定：{question}")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"读取计划调整提案失败：{exc}")
+            continue
+        if user_text.startswith("/task-proposal-approve "):
+            payload = user_text[len("/task-proposal-approve "):]
+            parts = payload.split("|", 1)
+            identifiers = parts[0].split()
+            if len(identifiers) != 2 or len(parts) != 2 or not parts[1].strip():
+                print("用法：/task-proposal-approve <任务ID> <提案ID> | <主人审阅说明（10-1000字符）>")
+                continue
+            try:
+                task = task_store.approve_plan_proposal(
+                    identifiers[0], identifiers[1], parts[1].strip()
+                )
+                added = [
+                    step for step in task["steps"]
+                    if step.get("status") == "pending"
+                    and step.get("index") > len(task["steps"]) - len(
+                        next(item for item in task["plan_proposals"] if item["proposal_id"] == identifiers[1])["proposed_steps"]
+                    )
+                ]
+                print(f"JARVIS: 已按主人批准追加计划步骤；现有步骤未被修改。当前任务共 {len(task['steps'])} 步。")
+                print("JARVIS: 新增步骤仍需满足依赖、证据核验和逐项执行授权；没有自动执行。")
+            except (ValueError, OSError, RuntimeError, StopIteration) as exc:
+                print(f"计划调整提案批准失败：{exc}")
+            continue
         if user_text.startswith("/task-create "):
             parts = user_text[len("/task-create "):].split("|")
             if len(parts) < 2:
@@ -2310,6 +2350,16 @@ def main() -> None:
                     next_step = review.get("next_step_after_owner_confirmation")
                     if next_step:
                         print(f"JARVIS: 主人确认当前步骤后，可进入第 {next_step['index']} 步：{next_step['description']}。")
+                    replan = outcome.get("replanning_proposal")
+                    if replan:
+                        print(f"JARVIS: 大脑已根据本次执行证据生成动态计划提案 {replan['proposal_id']} [{replan['status']}]，决策：{replan['decision']}。")
+                        print(f"JARVIS: 调整理由：{replan['rationale']}")
+                        if replan.get("proposed_steps"):
+                            for proposed_step in replan["proposed_steps"]:
+                                print(f"  建议追加第 {proposed_step['index']} 步：{proposed_step['description']}（依赖：{proposed_step.get('depends_on', [])}）")
+                        print(f"JARVIS: 使用 /task-proposals {task_id} 查看；主人审阅后用 /task-proposal-approve {task_id} {replan['proposal_id']} | <审阅说明> 才会追加步骤。")
+                    elif outcome.get("replanning_error"):
+                        print(f"JARVIS: 动态重规划暂不可用，本次执行结果已保留：{outcome['replanning_error']}")
                     proposal = outcome.get("growth_proposal")
                     if proposal:
                         print(f"JARVIS: 已生成能力成长提案：{proposal['path']}。")
