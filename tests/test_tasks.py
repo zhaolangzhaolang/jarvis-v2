@@ -1032,6 +1032,13 @@ class TaskStoreTests(unittest.TestCase):
             )
 
 
+    def test_webpage_read_is_an_allowed_step_evidence_requirement(self):
+        task = self.store.create("研究公开资料", ["读取并记录来源"])
+        updated = self.store.set_step_requirements(task["id"], 1, ["webpage_read"])
+        step = updated["steps"][0]
+        self.assertEqual(step["required_evidence"], ["webpage_read"])
+        self.assertEqual(step["status_history"][-1]["type"], "verification_requirements_updated")
+
     def test_step_evidence_requirements_are_persisted_and_audited(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
