@@ -1078,6 +1078,16 @@ class TaskStore:
             )
             if attempt is None or attempt.get("status") != "reported":
                 raise ValueError("文档交付必须关联已正常报告的原始执行尝试")
+            if step.get("last_result_attempt_id") != attempt_id:
+                raise ValueError("文档交付与当前步骤报告记录不匹配")
+            original_proposal_event = any(
+                isinstance(event, dict)
+                and event.get("tool_name") == "prepare_document_delivery"
+                and event.get("status") == "success"
+                for event in attempt.get("tool_events", [])
+            )
+            if not original_proposal_event:
+                raise ValueError("原执行尝试中没有成功的文档提案工具事件")
             if not attempts or not isinstance(attempts[-1], dict) or attempts[-1].get("id") != attempt_id:
                 raise ValueError("已有更新的执行尝试；拒绝把旧文档交付证据关联到新尝试")
             events = attempt.setdefault("tool_events", [])
