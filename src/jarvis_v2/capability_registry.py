@@ -193,6 +193,8 @@ class CapabilityRegistry:
         ):
             raise ValueError("验收关联的开发任务步骤编号无效")
         item = self.get(capability_id)
+        if task_id is not None and item.get("development_task_id") != task_id.strip():
+            raise ValueError("验收任务必须与当前能力关联的开发任务一致")
         if version != item.get("version"):
             raise ValueError("验证版本与当前能力版本不一致；拒绝记录旧版本结果")
         if target not in item.get("acceptance_checks", []):
