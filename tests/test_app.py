@@ -698,7 +698,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("reports/old-6.md", prompt)
         self.assertNotIn("reports/old-0.md", prompt)
         self.assertIn("不能证明文件现在仍相同", prompt)
-        self.assertIn("检查当前文件。\\n[", prompt)
+        self.assertIn("检查当前文件。\n[", prompt)
 
 class TestTaskRecoveryPrompt(unittest.TestCase):
     def test_document_delivery_prompt_binds_approval_to_current_task_step(self):
