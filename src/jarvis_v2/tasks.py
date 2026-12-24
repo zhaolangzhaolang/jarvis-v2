@@ -668,6 +668,8 @@ class TaskStore:
             raise ValueError("任务 ID 必须是非空文本")
         if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
             raise ValueError("步骤编号必须是正整数")
+        if not isinstance(expected_text, str) or not expected_text.strip() or len(expected_text.strip()) > 300:
+            raise ValueError("预期文本必须为 1 到 300 个字符")
         tasks = self._read()
         for task in tasks:
             if task.get("id") != task_id:
@@ -704,8 +706,6 @@ class TaskStore:
             raise ValueError("任务 ID 必须是非空文本")
         if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
             raise ValueError("步骤编号必须是正整数")
-        if not isinstance(expected_text, str) or not expected_text.strip() or len(expected_text.strip()) > 300:
-            raise ValueError("预期文本必须为 1 到 300 个字符")
         tasks = self._read()
         for task in tasks:
             if task.get("id") != task_id:
