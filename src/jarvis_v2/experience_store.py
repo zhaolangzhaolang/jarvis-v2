@@ -245,7 +245,21 @@ class ExperienceStore:
         for item in matches:
             latest_feedback = item["feedback"][-1]["result"] if item["feedback"] else "尚无主人反馈"
             evidence_kinds = ",".join(item["evidence_kinds"]) or "无"
-            lines.append(f"- [{item['status']}] ID={item['experience_id']} {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}；工具证据类型={evidence_kinds}；失败类别={','.join(item['failure_categories']) or '无'}；应用反馈={latest_feedback}")
+            failed_tools = []
+            for event in item["tool_events"]:
+                if not isinstance(event, dict) or event.get("status") != "failed":
+                    continue
+                tool_name = event.get("tool", "unknown")
+                if not isinstance(tool_name, str):
+                    tool_name = "unknown"
+                tool_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", tool_name)[:80] or "unknown"
+                error_type = event.get("error_type", "")
+                if not isinstance(error_type, str):
+                    error_type = ""
+                error_type = re.sub(r"[^a-zA-Z0-9_.-]", "_", error_type)[:80]
+                failed_tools.append(f"{tool_name}({error_type or 'tool_failure'})")
+            failed_tool_summary = ",".join(dict.fromkeys(failed_tools)) or "无"
+            lines.append(f"- [{item['status']}] ID={item['experience_id']} {item['goal']} / {item['step']}；结果={item['outcome']}；核验={item['verification_status']}；失败工具={failed_tool_summary}；工具证据类型={evidence_kinds}；失败类别={','.join(item['failure_categories']) or '无'}；应用反馈={latest_feedback}")
         lines.append("只有 [verified] 表示主人曾确认该次任务；[unverified] 和 [stale] 不得作为已验证方案。")
         return "\n".join(lines)
 
