@@ -27,6 +27,8 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "read_webpage", "description": "读取公开网页"}},
             {"type": "function", "function": {"name": "open_url", "description": "打开网页"}},
             {"type": "function", "function": {"name": "close_browser", "description": "关闭浏览器"}},
+            {"type": "function", "function": {"name": "list_applications", "description": "列出允许启动的 Windows 应用"}},
+            {"type": "function", "function": {"name": "open_application", "description": "启动允许的 Windows 应用"}},
         ]
         self.planner = CapabilityPlanner(self.registry)
 
