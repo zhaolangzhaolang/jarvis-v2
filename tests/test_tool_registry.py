@@ -1,6 +1,9 @@
 """Tests for model-facing tool registry argument routing."""
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +12,7 @@ from unittest.mock import patch
 from jarvis_v2.tools import ToolRegistry
 from jarvis_v2.browser_controller import compute_control_snapshot_id
 from jarvis_v2.memory import Memory
+from jarvis_v2.tasks import TaskStore
 
 
 class ToolRegistryTests(unittest.TestCase):
@@ -592,6 +596,76 @@ class ToolRegistryTests(unittest.TestCase):
                     "task_id": task["id"], "step_index": 1, "expected_text": "模型指定",
                 })
             self.assertIsNone(store.get(task["id"])["steps"][0].get("browser_expectation"))
+
+    def test_model_can_verify_approved_file_deliverables_without_completing_task(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            workspace.mkdir()
+            report = workspace / "report.md"
+            report.write_text("# Approved report\\n", encoding="utf-8")
+            digest = hashlib.sha256(report.read_bytes()).hexdigest()
+            store = TaskStore(Path(temp) / "home")
+            task = store.create("核验报告交付", ["生成并核验报告"])
+            store.update_step(task["id"], 1, "in_progress")
+            store.record_approved_repair_batch_result(task["id"], 1, {
+                "approval_id": "approval-verify-1", "batch_id": "batch-verify-1",
+                "status": "verified", "verification_target": "all",
+                "verification_status": "passed",
+                "files": [{
+                    "path": "report.md", "operation": "create",
+                    "proposed_sha256": digest, "write_status": "written",
+                }],
+            })
+            tools = ToolRegistry(task_store=store)
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                result = json.loads(tools.call_from_model(
+                    "verify_file_deliverables",
+                    {"task_id": task["id"], "step_index": 1},
+                ))
+                self.assertEqual(result["status"], "matched")
+                self.assertTrue(result["read_only"])
+                self.assertFalse(result["task_completion_authorized"])
+                report.write_text("# Changed report\\n", encoding="utf-8")
+                changed = json.loads(tools.call_from_model(
+                    "verify_file_deliverables",
+                    {"task_id": task["id"], "step_index": 1},
+                ))
+            self.assertEqual(changed["status"], "mismatch")
+            self.assertEqual(changed["files"][0]["status"], "changed")
+            self.assertEqual(store.get(task["id"])["steps"][0]["status"], "in_progress")
+            spec = next(
+                item["function"] for item in tools.model_tool_specs()
+                if item["function"]["name"] == "verify_file_deliverables"
+            )
+            self.assertEqual(
+                spec["parameters"]["required"], ["task_id", "step_index"],
+            )
+            self.assertIn("不改变步骤状态", spec["description"])
+
+    def test_file_deliverable_verification_does_not_hide_partial_batch_or_failed_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            workspace.mkdir()
+            report = workspace / "report.md"
+            report.write_text("report", encoding="utf-8")
+            digest = hashlib.sha256(report.read_bytes()).hexdigest()
+            store = TaskStore(Path(temp) / "home")
+            task = store.create("核验不完整批次", ["生成报告"])
+            store.record_approved_repair_batch_result(task["id"], 1, {
+                "approval_id": "approval-partial", "batch_id": "batch-partial",
+                "status": "partial_write_failure", "verification_target": "all",
+                "verification_status": "not_run", "failed_path": "other.md",
+                "files": [{
+                    "path": "report.md", "operation": "create",
+                    "proposed_sha256": digest, "write_status": "written",
+                }],
+            })
+            tools = ToolRegistry(task_store=store)
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                result = json.loads(tools.call_from_model(
+                    "verify_file_deliverables", {"task_id": task["id"], "step_index": 1},
+                ))
+            self.assertEqual(result["status"], "incomplete_batch")
 
     def test_model_can_verify_browser_evidence_without_changing_task_status(self):
         import json
