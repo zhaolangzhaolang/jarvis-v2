@@ -12,7 +12,7 @@ from .brain import Brain
 from .evolution import Evolution
 from .memory import Memory
 from .tools import ToolRegistry
-from .repair_log import read_repair_history, read_repair_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
+from .repair_log import read_repair_history, read_repair_recovery, read_repair_batch_recovery, find_repair_experience, find_repair_patterns, record_experience_feedback, read_experience_feedback_stats
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
@@ -1254,8 +1254,12 @@ def main() -> None:
         if user_text == "/recovery" or user_text.startswith("/recovery "):
             raw_limit = user_text[10:].strip() if user_text.startswith("/recovery ") else "10"
             try:
+                recovery_limit = int(raw_limit)
                 print("JARVIS: 从持久化日志恢复未完成的问题和最近修复结果（只读）：")
-                print(read_repair_recovery(int(raw_limit)))
+                print(read_repair_recovery(recovery_limit))
+                batch_recoveries = read_repair_batch_recovery(min(recovery_limit, 100))
+                print("JARVIS: 未完成的多文件修复批次及逐文件当前状态（只读；不会自动重试或回滚）：")
+                print(json.dumps(batch_recoveries, ensure_ascii=False, indent=2))
             except (ValueError, OSError) as exc:
                 print(f"修复任务恢复失败：{exc}")
             continue
