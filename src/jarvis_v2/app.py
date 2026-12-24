@@ -1497,6 +1497,61 @@ def main() -> None:
                         step_index=verification_step_index if linked_task_id else None,
                         execution_attempt_id=attempt_id if linked_task_id else None,
                     )
+                    if recorded["verification_status"] in {"failed", "timeout"} and linked_task_id:
+                        follow_up = (recorded.get("verification") or {}).get("follow_up") or {}
+                        investigation_task_id = follow_up.get("investigation_task_id")
+                        investigation_task = None
+                        if investigation_task_id:
+                            try:
+                                investigation_task = task_store.get(investigation_task_id)
+                            except ValueError:
+                                investigation_task = None
+                        if investigation_task is None:
+                            # Recover a task created before a process interruption but not yet linked.
+                            for candidate in task_store.list_tasks(limit=100):
+                                context = candidate.get("context") or {}
+                                if (context.get("type") == "capability_investigation"
+                                        and context.get("capability_id") == capability_id
+                                        and context.get("execution_attempt_id") == attempt_id
+                                        and context.get("target") == result["target"]):
+                                    investigation_task = candidate
+                                    break
+                        if investigation_task is None:
+                            verification = recorded.get("verification") or {}
+                            timeout = recorded["verification_status"] == "timeout"
+                            investigation_task = task_store.create(
+                                f"调查能力验收{'超时' if timeout else '失败'}：{capability_id} / {result['target']}",
+                                [
+                                    "只读检查失败验收的原始任务、执行尝试和结构化测试证据，确认最后进度与可复现条件。",
+                                    "在不修改代码的前提下复现问题并定位根因；记录证据、影响范围和仍不确定之处。",
+                                    "提出最小修复方案与针对性验收目标，等待主人审阅；未经主人批准不得修改代码或执行外部操作。",
+                                ],
+                                context={
+                                    "type": "capability_investigation",
+                                    "capability_id": capability_id,
+                                    "capability_version": item["version"],
+                                    "proposal_id": item.get("proposal_id"),
+                                    "original_task_id": linked_task_id,
+                                    "original_step_index": verification_step_index,
+                                    "execution_attempt_id": attempt_id,
+                                    "target": result["target"],
+                                    "verification_status": recorded["verification_status"],
+                                    "exit_code": result.get("exit_code"),
+                                    "duration_seconds": result.get("duration_seconds"),
+                                    "summary": str(result.get("summary", ""))[:1000],
+                                    "root_cause_verified": False,
+                                },
+                                priority="high",
+                            )
+                        capability_registry.link_investigation_task(
+                            capability_id, item["version"], target=result["target"],
+                            execution_attempt_id=attempt_id,
+                            investigation_task_id=investigation_task["id"],
+                        )
+                        print(
+                            f"JARVIS: 已创建/恢复待主人审阅的调查任务 {investigation_task['id']}；"
+                            "仅保存调查计划，不会自动修改代码或确认根因。"
+                        )
                     verification_records.append({
                         "target": result["target"],
                         "status": recorded["verification_status"],
