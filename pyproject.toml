@@ -16,6 +16,7 @@ browser = ["playwright>=1.50,<2"]
 jarvis = "jarvis_v2.app:main"
 jarvis-desktop = "jarvis_v2.desktop:main"
 jarvis-doctor = "jarvis_v2.runtime_doctor:main"
+jarvis-smoke = "jarvis_v2.runtime_smoke:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
