@@ -876,12 +876,20 @@ class TaskStore:
             attempts = step.setdefault("execution_attempts", [])
             if any(item.get("status") == "running" for item in attempts):
                 raise ValueError("该步骤已有未结束的执行尝试")
+            previous = attempts[-1] if attempts else None
+            if previous and previous.get("status") == "interrupted":
+                authorization = previous.get("retry_authorization")
+                if not isinstance(authorization, dict) or authorization.get("consumed_at"):
+                    raise ValueError("中断后的重试必须先由主人记录外部状态核对并明确授权")
             attempt = {
                 "id": uuid.uuid4().hex[:12],
                 "started_at": self._now(),
                 "status": "running",
                 "input_summary": safe_input_summary,
             }
+            if previous and previous.get("status") == "interrupted":
+                authorization["consumed_at"] = attempt["started_at"]
+                authorization["consumed_by_attempt_id"] = attempt["id"]
             attempts.append(attempt)
             step["execution_attempts"] = attempts[-50:]
             history = step.setdefault("status_history", [])
@@ -1054,6 +1062,51 @@ class TaskStore:
         return self.finish_step_attempt(
             task_id, step_index, attempt_id, "interrupted", summary
         )
+
+    @_serialize_attempt_start
+    def authorize_interrupted_retry(
+        self, task_id: str, step_index: int, attempt_id: str, reconciliation: str,
+    ) -> dict:
+        """Record owner reconciliation of external effects and authorize one retry."""
+        if not isinstance(reconciliation, str) or not 20 <= len(reconciliation.strip()) <= 1000:
+            raise ValueError("重试前外部状态核对说明必须为 20 到 1000 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task["id"] != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            if step.get("status") != "in_progress":
+                raise ValueError("只有 in_progress 步骤才能授权重试")
+            attempts = step.get("execution_attempts", [])
+            if any(item.get("status") == "running" for item in attempts):
+                raise ValueError("仍有执行尝试处于 running，不能授权重试")
+            latest = attempts[-1] if attempts else None
+            if not latest or latest.get("id") != attempt_id or latest.get("status") != "interrupted":
+                raise ValueError("只能为最近一次 interrupted 尝试授权重试")
+            if isinstance(latest.get("retry_authorization"), dict):
+                raise ValueError("该中断尝试已经获得过重试授权")
+            authorized_at = self._now()
+            authorization = {
+                "authorized_at": authorized_at,
+                "reconciliation": reconciliation.strip()[:1000],
+                "consumed_at": None,
+                "consumed_by_attempt_id": None,
+            }
+            latest["retry_authorization"] = authorization
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "interrupted_retry_authorized",
+                "attempt_id": attempt_id,
+                "at": authorized_at,
+                "reconciliation": reconciliation.strip()[:1000],
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = authorized_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
 
     def resume(self, task_id: str) -> dict:
         """Return the next actionable step while exposing independent ready work."""
