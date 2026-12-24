@@ -88,9 +88,9 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 若上次步骤已有 `reported` 或 `failed` 尝试但尚未核验，JARVIS 会停止自动重试；若遗留尝试仍为 `running`，必须先确认原进程已停止，再用 `/task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <结案说明>` 结案。对于 `interrupted` 尝试，必须进一步核对文件、网页、网络请求等外部状态，并用 `/task-attempt-retry-authorize <任务ID> <步骤编号> <尝试ID> | <20-1000字核对说明>` 生成一次性重试授权；下一次明确启动时才消费授权，后续再次中断必须重新核对。`reported` / `failed` 尝试仍需按原流程审阅并显式重置步骤
 - Windows HUD 启动时会只读扫描遗留 `running` 执行记录，并在顶部 `RECOVERY (数量)` 和任务面板显示摘要；点击进入 `STARTUP RECOVERY CENTER` 可逐条审阅。扫描不会自动认定进程死亡、标记中断、授权重试或执行任务；只有主人确认原进程已停止并再次确认后，才会把所选尝试标记为 `interrupted`。重试仍须单独核对外部状态并授权一次。
 - `/task-confirm <任务ID> <步骤编号> | <完成证据>`：主人核验真实执行证据后确认步骤完成
-- `/task-require <任务ID> <步骤编号> | test_report,file_write`：为步骤指定必需证据类型；可单独指定其中一种，也可同时指定两种
+- `/task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read`：为步骤指定必需证据类型；可单独指定其中一种，也可组合指定
 - `/task-verify <任务ID> [步骤编号]`：只读核验最近一次执行尝试；配置了必需证据时，必须逐项满足后才允许进入主人复核
-- 自动核验仅确认测试报告与文件哈希等证据的一致性，不判断任务目标是否完成；最终仍由主人检查并使用 `/task-confirm` 确认
+- 自动核验仅确认测试报告、文件哈希和公开网页来源等证据的一致性，不判断任务目标是否完成；最终仍由主人检查并使用 `/task-confirm` 确认
 - `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；同时逐文件重建未完成多文件批次的写入状态，并只读比对当前 SHA-256 与预期/拟议哈希；`write_started_unconfirmed`、冲突或缺失文件需要主人检查，绝不自动重试、回滚或确认任务完成；可用 `/recovery 20` 指定展示数量（1–50）
 - `/repairs`：查看最近 20 条修复证据记录；可用 `/repairs 50` 指定 1–100 条
 - `/experience AssertionError`：检索历史相似故障和解决状态；只有匹配目标复测通过的历史记录才提供 `verified_solution` 修复步骤，同时保留 `verification_scope`、`full_suite_verified`、`baseline_status` 和 `regression_assessment`，避免把局部测试通过说成完整回归通过；复用前仍须检查当前代码并重新测试

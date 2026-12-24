@@ -101,6 +101,81 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                 self.assertEqual(result["status"], "needs_review")
                 self.assertFalse(result["goal_completed"])
 
+    def test_public_webpage_read_is_verified_with_source_provenance(self):
+        result = verify_execution_evidence({
+            "required_evidence": ["webpage_read"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "read_webpage",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "webpage_read",
+                        "result_status": "read",
+                        "url": "https://example.com/research",
+                        "final_url": "https://example.com/research",
+                        "title": "Public source",
+                        "content_chars": 3200,
+                        "link_count": 5,
+                        "content_truncated": False,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(result["goal_completed"])
+        self.assertEqual(result["verified_checks"][0]["type"], "webpage_read")
+        self.assertEqual(result["verified_checks"][0]["url"], "https://example.com/research")
+
+    def test_webpage_read_requires_valid_source_and_expected_tool(self):
+        base_event = {
+            "tool_name": "read_webpage",
+            "status": "success",
+            "result_evidence": {
+                "kind": "webpage_read",
+                "result_status": "read",
+                "url": "https://example.com/source",
+                "content_chars": 100,
+                "content_truncated": False,
+            },
+        }
+        for event in (
+            {**base_event, "tool_name": "untrusted_tool"},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "file:///etc/passwd"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "https://user:pass@example.com/"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "https://example.com/source?token=secret"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "http://127.0.0.1/private"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "http://localhost/private"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "content_chars": True}},
+        ):
+            with self.subTest(event=event):
+                result = verify_execution_evidence({
+                    "required_evidence": ["webpage_read"],
+                    "execution_attempts": [{"status": "reported", "tool_events": [event]}],
+                })
+                self.assertEqual(result["status"], "needs_review")
+                self.assertFalse(result["ready_for_owner_review"])
+
+    def test_truncated_webpage_read_is_visible_as_owner_review_warning(self):
+        result = verify_execution_evidence({
+            "required_evidence": ["webpage_read"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "read_webpage", "status": "success",
+                    "result_evidence": {
+                        "kind": "webpage_read", "result_status": "read",
+                        "url": "https://example.com/source",
+                        "content_chars": 12000, "content_truncated": True,
+                    },
+                }],
+            }],
+        })
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertTrue(any("正文被截断" in issue for issue in result["issues"]))
+
     def test_file_write_requires_later_matching_inspection(self):
         before, after = "a" * 64, "b" * 64
         result = verify_execution_evidence({

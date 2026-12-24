@@ -351,7 +351,7 @@ class TaskStore:
     def set_step_requirements(
         self, task_id: str, step_index: int, required_evidence: list[str],
     ) -> dict:
-        allowed = {"test_report", "file_write"}
+        allowed = {"test_report", "file_write", "webpage_read"}
         if (
             not isinstance(required_evidence, list)
             or not required_evidence
@@ -361,7 +361,7 @@ class TaskStore:
             )
             or len(set(required_evidence)) != len(required_evidence)
         ):
-            raise ValueError("证据要求只能是去重后的 test_report、file_write 非空列表")
+            raise ValueError("证据要求只能是去重后的 test_report、file_write、webpage_read 非空列表")
         tasks = self._read()
         task = next((item for item in tasks if item["id"] == task_id), None)
         if task is None:

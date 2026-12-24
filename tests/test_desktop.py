@@ -1095,6 +1095,36 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("尚未核验必需证据：test_report", rendered)
         self.assertIn("不会执行工具", rendered)
 
+    def test_evidence_review_displays_public_webpage_provenance(self):
+        task = {
+            "id": "web-task", "goal": "研究网页并形成报告", "status": "in_progress",
+            "steps": [{
+                "index": 1, "description": "读取公开资料", "status": "in_progress",
+                "required_evidence": ["webpage_read"],
+                "execution_attempts": [{
+                    "id": "attempt-web", "status": "reported",
+                    "tool_events": [{
+                        "tool_name": "read_webpage", "status": "success", "result_length": 500,
+                        "result_evidence": {
+                            "kind": "webpage_read", "result_status": "read",
+                            "url": "https://example.com/research",
+                            "final_url": "https://example.com/research",
+                            "title": "External research page",
+                            "content_chars": 2500, "link_count": 3,
+                            "content_truncated": False,
+                        },
+                    }],
+                }],
+            }],
+        }
+        rendered = desktop.task_evidence_review_snapshot(task)
+        self.assertIn("REQUIRED EVIDENCE  webpage_read", rendered)
+        self.assertIn("url=https://example.com/research", rendered)
+        self.assertIn("title_untrusted=External research page", rendered)
+        self.assertIn("content_chars=2500", rendered)
+        self.assertIn("link_count=3", rendered)
+        self.assertIn("EVIDENCE STATUS  evidence_verified", rendered)
+
     def test_evidence_review_handles_empty_task(self):
         rendered = desktop.task_evidence_review_snapshot({"id": "empty", "steps": []})
         self.assertIn("暂无任务步骤", rendered)
