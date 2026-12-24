@@ -282,7 +282,7 @@ def search_workspace(keyword: str) -> str:
                             f"搜索已达到 {MAX_RESULTS} 条结果上限，后续文件未继续扫描；"
                             "当前结果不完整。"
                         )
-                        return summary + "\\n" + "\\n".join(matches)
+                        return summary + "\n" + "\n".join(matches)
 
     incomplete = unreadable_files > 0 or bool(traversal_errors)
     if incomplete:
@@ -294,4 +294,4 @@ def search_workspace(keyword: str) -> str:
         summary = f"搜索完成，检查文本文件 {scanned} 个。"
     if non_utf8_files:
         summary += f" 跳过非 UTF-8/二进制文件 {non_utf8_files} 个。"
-    return summary + "\\n" + ("\\n".join(matches) if matches else "没有找到匹配内容。")
+    return summary + "\n" + ("\n".join(matches) if matches else "没有找到匹配内容。")
