@@ -75,6 +75,18 @@ class TaskStoreTests(unittest.TestCase):
             [(urgent["id"], 1), (older["id"], 1), (newer["id"], 1)],
         )
 
+    def test_global_ready_queue_preserves_per_task_round_robin_order(self):
+        task = self.store.create("分支轮询", ["步骤一", "步骤二", "步骤三"])
+        for index in (1, 2, 3):
+            self.store.update_step(task["id"], index, "in_progress")
+        tasks = self.store._read()
+        next(item for item in tasks if item["id"] == task["id"])["scheduler_cursor"] = 2
+        self.store._write(tasks)
+
+        queue = self.store.global_ready_steps()
+
+        self.assertEqual([item["step_index"] for item in queue], [3, 1, 2])
+
     def test_global_ready_queue_surfaces_independent_branch_and_skips_owner_review(self):
         task = self.store.create(
             "独立分支", ["被阻塞前置", "独立可执行", "依赖前置"],
