@@ -2736,7 +2736,7 @@ class JarvisDesktop:
         ).pack(anchor="w")
         ttk.Label(
             shell,
-            text="展示 Brain 的计划调整提案和执行后判断。revise_plan 可追加计划步骤；带有 evidence_steps 的 gather_evidence 可追加只读证据收集步骤。两者均须主人明确批准，批准不会自动执行。其他判断仅供参考。",
+            text="展示 Brain 的计划调整提案和执行后判断。revise_plan 可追加计划步骤；带有 evidence_steps 的 gather_evidence 可追加只读证据收集步骤，均须主人明确批准且不会自动执行。ask_owner 可由主人提交一个明确回答，保存后供 Brain 后续判断参考，不会改变计划或授予额外权限。",
             style="Jarvis.TLabel",
         ).pack(anchor="w", pady=(4, 10))
         body = ttk.Frame(shell, style="Jarvis.TFrame")
