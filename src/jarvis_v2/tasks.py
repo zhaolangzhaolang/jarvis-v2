@@ -695,6 +695,80 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_approved_repair_batch_result(
+        self, task_id: str, step_index: int, result: dict,
+    ) -> dict:
+        """Link a bounded multi-file repair outcome without completing its task step."""
+        if not isinstance(result, dict):
+            raise ValueError("批次修复结果必须是对象")
+        required = ("approval_id", "batch_id", "status", "verification_target", "verification_status")
+        safe = {}
+        for key in required:
+            value = result.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"批次修复结果缺少有效字段：{key}")
+            safe[key] = value.strip()[:240]
+        allowed_statuses = {
+            "verified", "verification_failed", "verification_timeout", "verification_error",
+            "preflight_failed", "write_failed", "partial_write_failure", "audit_log_failed",
+        }
+        if safe["status"] not in allowed_statuses:
+            raise ValueError("批次修复结果状态无效")
+        files = result.get("files", [])
+        if not isinstance(files, list) or len(files) > 20:
+            raise ValueError("批次文件摘要必须是最多20项的数组")
+        safe_files = []
+        seen = set()
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError("批次文件摘要格式无效")
+            path, operation, digest, write_status = (
+                item.get("path"), item.get("operation"), item.get("proposed_sha256"),
+                item.get("write_status"),
+            )
+            if (not isinstance(path, str) or not path.strip() or path in seen
+                    or operation not in {"create", "replace"}
+                    or write_status not in {"written", "failed", "write_started_unconfirmed"}):
+                raise ValueError("批次文件摘要字段无效")
+            if not isinstance(digest, str) or len(digest) != 64 or any(
+                char not in "0123456789abcdef" for char in digest.lower()
+            ):
+                raise ValueError("批次文件 proposed_sha256 无效")
+            seen.add(path)
+            safe_files.append({
+                "path": path.strip()[:300], "operation": operation,
+                "proposed_sha256": digest.lower(), "write_status": write_status,
+            })
+        failed_path = result.get("failed_path")
+        if failed_path is not None and (not isinstance(failed_path, str) or len(failed_path) > 300):
+            raise ValueError("批次 failed_path 无效")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            records = step.setdefault("owner_approved_repair_batches", [])
+            if any(item.get("approval_id") == safe["approval_id"] for item in records):
+                raise ValueError("该批次审批结果已关联，拒绝重复记录")
+            safe["files"] = safe_files
+            safe["failed_path"] = failed_path
+            safe["file_count"] = len(safe_files)
+            safe["recorded_at"] = self._now()
+            records.append(safe)
+            step["owner_approved_repair_batches"] = records[-20:]
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "owner_approved_repair_batch_linked",
+                "approval_id": safe["approval_id"], "at": safe["recorded_at"],
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = safe["recorded_at"]
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def record_browser_evidence(
         self, task_id: str, step_index: int, evidence: str,
     ) -> dict:
