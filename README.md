@@ -25,6 +25,7 @@ py -3.11 -m jarvis_v2
 
 ```powershell
 jarvis
+jarvis-doctor
 ```
 
 如果电脑只有一个 Python 版本，也可以把 `py -3.11` 换成 `python`。
@@ -77,6 +78,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 例如：“帮我算一下 125 乘以 36”——模型可调用计算器
 - `/help`：查看命令
 - `/status`：查看模型配置、记忆路径和工具列表
+- `/doctor` 或独立命令 `jarvis-doctor`：只读检查 Python、Tkinter、Playwright、Chromium 和 JARVIS 数据目录；不会自动安装依赖、创建目录、启动浏览器或修改系统设置。浏览器依赖是可选项，缺失时只给出安装建议
 - `/model-test`：由主人主动发起一次最小模型请求，验证连接和响应；未配置模型时不会发送网络请求，启动时也不会自动探测
 - `/tasks`、`/task-show <任务ID>`、`/task-resume <任务ID>`：查看和恢复本地持久化任务
 - Windows HUD 任务中心的“全局可执行队列”会跨任务列出依赖已满足、无需额外审阅的步骤；先按任务优先级排序，同优先级优先考虑较久未启动的任务，并继续沿用任务内独立分支轮询。队列只提供只读快照；主人选择步骤后，仍会重新检查状态并经过原有确认流程，每次只执行一步
