@@ -772,20 +772,22 @@ class TaskStore:
             diagnosis = context.get("root_cause_diagnosis")
             if not isinstance(diagnosis, dict):
                 raise ValueError("没有可供主人确认的结构化根因诊断")
-            if diagnosis.get("status") == "owner_confirmed_pending_registry_sync":
-                # A retry must preserve the original owner decision and its evidence.
-                pass
-            elif diagnosis.get("status") == "awaiting_owner_review":
-                step = next((item for item in task.get("steps", []) if item.get("index") == 2), None)
-                if step is None or step.get("status") != "completed":
-                    raise ValueError("复现诊断步骤尚未由主人确认完成")
-                attempts = step.get("execution_attempts", [])
-                latest_id = attempts[-1].get("id") if attempts else None
-                binding = diagnosis.get("evidence_binding") or {}
-                if (not latest_id or binding.get("reproduction_execution_attempt_id") != latest_id
-                        or binding.get("original_execution_attempt_id") != context.get("execution_attempt_id")
-                        or binding.get("target") != context.get("target")):
-                    raise ValueError("根因诊断证据已过期或与原始失败记录不匹配")
+            if diagnosis.get("status") not in {
+                "awaiting_owner_review", "owner_confirmed_pending_registry_sync",
+            }:
+                raise ValueError("没有可供主人确认的结构化根因诊断，或该诊断已完成同步")
+            # Re-check freshness on every retry; a later reproduction attempt invalidates approval.
+            step = next((item for item in task.get("steps", []) if item.get("index") == 2), None)
+            if step is None or step.get("status") != "completed":
+                raise ValueError("复现诊断步骤尚未由主人确认完成")
+            attempts = step.get("execution_attempts", [])
+            latest_id = attempts[-1].get("id") if attempts else None
+            binding = diagnosis.get("evidence_binding") or {}
+            if (not latest_id or binding.get("reproduction_execution_attempt_id") != latest_id
+                    or binding.get("original_execution_attempt_id") != context.get("execution_attempt_id")
+                    or binding.get("target") != context.get("target")):
+                raise ValueError("根因诊断证据已过期或与原始失败记录不匹配")
+            if diagnosis.get("status") == "awaiting_owner_review":
                 diagnosis["status"] = "owner_confirmed_pending_registry_sync"
                 diagnosis["owner_review"] = {
                     "status": "approved",
@@ -799,6 +801,8 @@ class TaskStore:
                 task["updated_at"] = self._now()
                 self._write(tasks)
             else:
+                # Preserve the original owner decision while allowing idempotent registry retries.
+                pass
                 raise ValueError("没有可供主人确认的结构化根因诊断，或该诊断已完成同步")
             return task
         raise ValueError("没有找到该调查任务")
