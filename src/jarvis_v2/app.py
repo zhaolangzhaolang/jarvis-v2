@@ -695,6 +695,12 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    prompt += (
+        "\\n\\n若本步骤需要交付文档，请调用 prepare_document_delivery，并同时传入当前任务 ID "
+        f"{task['id']} 和步骤编号 {step['index']}，将文档审批绑定到本次执行尝试。"
+        "提案阶段只代表等待主人审阅，不代表文档已交付；主人在本地终端执行 /approve-document 后，"
+        "JARVIS 才会把写入后哈希复查结果追加到本次任务尝试。"
+    )
     file_content_expectation = step.get("file_content_expectation")
     if (
         isinstance(file_content_expectation, dict)
