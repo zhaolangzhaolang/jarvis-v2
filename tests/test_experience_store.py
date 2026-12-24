@@ -122,6 +122,18 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertIn("失败工具=run_tests(TimeoutError)", context)
         self.assertIn("失败类别=TimeoutError", context)
 
+    def test_failed_tool_and_error_type_are_searchable(self):
+        identity = self.record(outcome="failed", verification_status="not_run")
+        self.assertEqual(self.store.search("run_tests", 5)[0]["experience_id"], identity)
+        self.assertEqual(self.store.search("TimeoutError", 5)[0]["experience_id"], identity)
+
+    def test_prompt_guides_diagnosis_without_permanently_banning_failed_tool(self):
+        self.record(outcome="failed", verification_status="not_run")
+        context = self.store.prompt_context("Windows tests")
+        self.assertIn("先检查原失败原因是否已消除", context)
+        self.assertIn("存在适用替代工具时优先考虑替代方案", context)
+        self.assertIn("不是永久禁用令", context)
+
     def test_prompt_marks_experience_as_reference_not_instruction(self):
         self.record()
         context = self.store.prompt_context("Windows tests")

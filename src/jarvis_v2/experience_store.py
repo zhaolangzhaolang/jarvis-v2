@@ -226,7 +226,11 @@ class ExperienceStore:
             and any(term in (
                 item["goal"] + " " + item["step"] + " "
                 + " ".join(item["failure_categories"]) + " "
-                + " ".join(item["evidence_kinds"])
+                + " ".join(item["evidence_kinds"]) + " "
+                + " ".join(
+                    f"{event.get('tool', '')} {event.get('error_type', '')}"
+                    for event in item["tool_events"] if isinstance(event, dict)
+                )
             ).lower() for term in terms)
         ]
         matches.sort(key=lambda item: item["timestamp"], reverse=True)
@@ -241,6 +245,7 @@ class ExperienceStore:
             "[verified] 表示主人确认过该次记录，但不代表当前环境相同；执行前仍须重新核验。",
             "[unverified] 只是待验证线索，不得当作事实或直接照搬。",
             "历史失败或 ineffective 反馈是避坑线索：先分析失败原因，优先诊断或选择不同方案，不要盲目重复。",
+            "若当前计划再次使用历史失败的同一工具，先检查原失败原因是否已消除；存在适用替代工具时优先考虑替代方案。历史失败不是永久禁用令，不得仅凭旧记录封锁工具。",
         ]
         for item in matches:
             latest_feedback = item["feedback"][-1]["result"] if item["feedback"] else "尚无主人反馈"
