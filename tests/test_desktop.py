@@ -1079,7 +1079,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
             "document_deliveries": [{
                 "id": "document-1", "artifact_format": "md", "operation": "create",
                 "path": "reports/research.md", "sha256": "d" * 64,
-                "owner_approved": True, "write_performed": True,
+                "owner_approved": True, "write_performed": True, "post_write_verified": True,
             }],
             "file_content_expectation": {
                 "id": "file-expect-1", "path": "reports/final.md",
@@ -1125,6 +1125,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("保存成功", rendered)
         self.assertIn("DOCUMENT DELIVERY  document-1 / md / create", rendered)
         self.assertIn("reports/research.md / SHA-256 " + "d" * 64, rendered)
+        self.assertIn("APPROVED True / POST-WRITE VERIFIED True", rendered)
         self.assertIn("OWNER-CONFIRMED FILE CONTENT EXPECTATION  file-expect-1", rendered)
         self.assertIn("PATH reports/final.md / REQUIRED TEXT 必须包含的报告结论", rendered)
         self.assertIn("FILE CONTENT VERIFICATION  CURRENT / matched / file-check-1", rendered)
