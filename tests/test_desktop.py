@@ -1070,6 +1070,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
             "owner_approved_repair_batches": [{
                 "batch_id": "file-batch-1", "status": "verified",
                 "latest_verification": {"status": "matched"},
+                "verification_history": [{"status": "matched"}],
                 "files": [{
                     "path": "reports/final.md", "proposed_sha256": "c" * 64,
                     "write_status": "written",
