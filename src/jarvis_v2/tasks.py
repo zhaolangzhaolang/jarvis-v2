@@ -1021,6 +1021,12 @@ class TaskStore:
         self, task_id: str, step_index: int, attempt_id: str, result: dict,
     ) -> dict:
         """Attach a separately owner-approved document write to its originating reported attempt."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(attempt_id, str) or not attempt_id.strip():
+            raise ValueError("执行尝试 ID 必须是非空文本")
         if not isinstance(result, dict):
             raise ValueError("文档交付结果必须是对象")
         approval_id = result.get("approval_id")
