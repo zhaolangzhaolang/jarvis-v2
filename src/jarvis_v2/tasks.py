@@ -1071,6 +1071,8 @@ class TaskStore:
             step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            if step.get("status") != "in_progress":
+                raise ValueError("只有仍处于 in_progress 的步骤才能追加文档交付证据")
             attempts = step.get("execution_attempts", [])
             attempt = next(
                 (item for item in attempts if isinstance(item, dict) and item.get("id") == attempt_id),
