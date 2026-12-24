@@ -191,12 +191,27 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "安全的仓库相对路径"):
             self.store.record_minimal_repair_proposal(task_id, unsafe)
         safe = dict(unsafe, files=["src/jarvis_v2/bootstrap.py"])
-        saved = self.store.record_minimal_repair_proposal(task_id, safe)
+        self.store.record_minimal_repair_proposal(task_id, safe)
         self.store.approve_minimal_repair_proposal(task_id, "已审阅。")
-        # Re-opening the reproduction step invalidates the proposal's evidence chain.
+        # A newer successful reproduction still makes the old proposal stale.
         self.store.update_step(task_id, 2, "pending")
-        with self.assertRaisesRegex(ValueError, "前置步骤"):
-            self.store.update_step(task_id, 3, "completed", completion_evidence="不应通过")
+        self.store.update_step(task_id, 2, "in_progress")
+        newer = self.store.start_step_attempt(task_id, 2)
+        self.store.finish_step_attempt(
+            task_id, 2, newer["id"], "reported", "新复现通过",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 30,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "passed",
+                    "target": "tests/test_core.py", "exit_code": 0,
+                    "duration_seconds": 2.0,
+                },
+            }],
+        )
+        self.store.confirm_step(task_id, 2, "新复现报告通过。")
+        self.store.update_step(task_id, 3, "in_progress")
+        with self.assertRaisesRegex(ValueError, "最新复现证据"):
+            self.store.confirm_step(task_id, 3, "过期提案不得完成。")
 
     def test_investigation_diagnosis_rejects_missing_or_unverified_evidence(self):
         task = self.store.create(
