@@ -7,6 +7,7 @@ _RULES = {
     "memory": (("记忆", "回忆", "之前", "历史对话", "长期事实", "remember", "memory"), ("search_memory", "search_facts", "related_facts")),
     "file_read": (("读取文件", "查看文件", "检查文件", "读文件", "文件内容", "read file", "inspect file"), ("read_file", "inspect_file")),
     "file_search": (("搜索文件", "查找文件", "文件中", "代码中", "search files"), ("search_files",)),
+    "file_change": (("创建文件", "新建文件", "写入文件", "修改文件", "保存文件", "保存到文件", "生成文件", "输出文件", "写报告", "保存报告", "导出文件", "create file", "write file", "save to file", "write report", "export file"), ("inspect_file", "read_file", "preview_file_change", "prepare_repair_change")),
     "project_analysis": (("分析项目", "项目结构", "代码结构", "静态分析", "analyze project"), ("analyze_project", "workspace")),
     "testing": (("测试", "运行测试", "单元测试", "test", "pytest", "unittest"), ("run_tests",)),
     "repair": (("修复", "修改代码", "改代码", "修复代码", "代码变更", "代码修改", "开发能力", "能力开发", "实现能力", "bug", "故障"), ("inspect_file", "read_file", "analyze_project", "run_tests", "find_repair_experience", "find_repair_patterns", "create_repair_plan", "prepare_repair_change")),
