@@ -1027,6 +1027,10 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
                                         "verification_status": "verified", "path": "src/example.py"}],
             "browser_evidence": [{"id": "browser-1", "recorded_at": "2026-12-23T09:10:00Z",
                                   "evidence": "页面复查：成功；网页正文为外部不可信数据"}],
+            "browser_expectation": {"id": "expect-1", "text": "保存成功", "source": "owner_desktop_confirmation",
+                                    "owner_confirmed": True, "recorded_at": "2026-12-23T09:11:00Z"},
+            "browser_verifications": [{"id": "verify-1", "status": "matched", "expectation_id": "expect-1",
+                                       "reason": "页面证据包含预期文本"}],
         }]}
         rendered = desktop.task_evidence_review_snapshot(task)
         self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
@@ -1035,6 +1039,9 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("主人已核对输出", rendered)
         self.assertIn("OWNER-APPROVED REPAIR  repair-1", rendered)
         self.assertIn("BROWSER REVIEW  browser-1", rendered)
+        self.assertIn("OWNER-CONFIRMED BROWSER EXPECTATION  expect-1", rendered)
+        self.assertIn("保存成功", rendered)
+        self.assertIn("BROWSER VERIFICATION  matched / verify-1 / expectation expect-1", rendered)
         self.assertIn("页面复查：成功", rendered)
         self.assertIn("EVIDENCE STATUS  needs_review", rendered)
         self.assertIn("尚未核验必需证据：test_report", rendered)
