@@ -247,6 +247,29 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                     "read_only": verification.get("read_only") is True,
                 })
             return summary
+    if tool_name == "verify_document_structure":
+        try:
+            verification = json.loads(raw)
+        except (TypeError, ValueError):
+            verification = None
+        if isinstance(verification, dict):
+            summary.update({
+                "kind": "document_structure",
+                "result_status": str(verification.get("status", ""))[:40],
+                "verification_id": str(verification.get("id", ""))[:80],
+                "expectation_id": str(verification.get("expectation_id", ""))[:80],
+                "delivery_id": str(verification.get("delivery_id", ""))[:80],
+                "path": str(verification.get("path", ""))[:240],
+                "sha256": str(verification.get("current_sha256", ""))[:64],
+                "required_sections_count": len(verification.get("required_sections", []))
+                if isinstance(verification.get("required_sections"), list) else 0,
+                "missing_sections_count": len(verification.get("missing_sections", []))
+                if isinstance(verification.get("missing_sections"), list) else 0,
+                "read_only": verification.get("read_only") is True,
+                "owner_expectation_confirmed": verification.get("owner_expectation_confirmed") is True,
+                "task_completion_authorized": verification.get("task_completion_authorized") is True,
+            })
+            return summary
     if tool_name == "prepare_repair_batch":
         try:
             start = raw.index("{")
