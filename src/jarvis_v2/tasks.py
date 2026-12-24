@@ -439,7 +439,7 @@ class TaskStore:
                         "evidence_truncated": bool(item.get("evidence_truncated")),
                         "reason": item.get("reason", "")[:300],
                         "recorded_at": item.get("recorded_at"),
-                        "read_only": True, "owner_confirmation_required": True,
+                        "task_step_status_changed": False, "browser_actions_performed": False,\n                        "owner_confirmation_required": True,
                     }
                     for item in step.get("browser_verifications", [])[-5:]
                     if isinstance(item, dict)
