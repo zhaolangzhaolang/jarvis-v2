@@ -99,6 +99,11 @@ class ExperienceStoreTests(unittest.TestCase):
                 ).isoformat()
                 if "created_at" in item:
                     item["created_at"] = old_timestamp
+                # Keep the stale records newer in event order so the test
+                # deterministically exercises filtering before the result limit.
+                item["timestamp"] = (
+                    datetime.now(timezone.utc) + timedelta(seconds=10)
+                ).isoformat(timespec="seconds")
             entries.append(json.dumps(item, ensure_ascii=False))
         self.store.path.write_text("\n".join(entries) + "\n", encoding="utf-8")
 
