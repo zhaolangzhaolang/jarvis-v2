@@ -32,7 +32,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("run_tests", names)
         self.assertIn("inspect_file", names)
         self.assertNotIn("write_file", names)
-        self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "read_file", "run_tests", "preview_file_change", "prepare_repair_change", "prepare_repair_batch", "verify_file_deliverables"})
+        self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "read_file", "run_tests"})
 
     def test_capability_development_routes_to_approval_based_repair_tools(self):
         result = self.planner.plan(
