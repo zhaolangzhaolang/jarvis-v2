@@ -1146,7 +1146,10 @@ class TaskStore:
                     if not isinstance(title, str):
                         raise ValueError("工具结果证据 title 必须是文本")
                     safe_evidence["title"] = title[:300]
-                for key in ("content_chars", "link_count", "control_count", "http_status"):
+                for key in (
+                    "content_chars", "link_count", "control_count", "http_status",
+                    "file_count", "matched_count", "mismatch_count",
+                ):
                     value = evidence.get(key)
                     if value is not None:
                         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
