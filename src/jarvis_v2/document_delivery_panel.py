@@ -213,6 +213,20 @@ class DocumentDeliveryPanel:
             parent=self.window,
         ):
             return
+        task_context = item.get("task_context")
+        if isinstance(task_context, dict):
+            try:
+                self.tools.task_store.validate_document_delivery_target(
+                    task_context.get("task_id"),
+                    task_context.get("step_index"),
+                    task_context.get("attempt_id"),
+                )
+            except (ValueError, OSError) as exc:
+                self._set_preview(
+                    f"当前任务执行尝试尚不能接收文档交付：{type(exc).__name__}: {exc}\n"
+                    "审批未消费，文件未写入。请等待当前尝试报告，或检查任务是否已重置。"
+                )
+                return
         try:
             result = json.loads(execute_approved_document_delivery(item["approval_id"]))
         except (ValueError, OSError, json.JSONDecodeError) as exc:
