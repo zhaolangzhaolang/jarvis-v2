@@ -79,6 +79,18 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     {"tool_name": "browser_inspect", "status": "success", "result_evidence": {
                         "kind": "browser_inspection", "result_status": "no_page",
                     }},
+                    {"tool_name": "read_file", "status": "success", "result_evidence": {
+                        "kind": "workspace_file_read", "result_status": "read",
+                    }},
+                    {"tool_name": "search_files", "status": "success", "result_evidence": {
+                        "kind": "workspace_search", "result_status": "searched",
+                    }},
+                    {"tool_name": "search_files", "status": "success", "result_evidence": {
+                        "kind": "workspace_search", "result_status": "incomplete",
+                    }},
+                    {"tool_name": "search_files", "status": "success", "result_evidence": {
+                        "kind": "workspace_search", "result_status": "incomplete_batch",
+                    }},
                 ],
             }
             current = store.get(task["id"])
@@ -95,10 +107,14 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"interpretation": "call_failed"', prompt)
             self.assertIn('"operation_status": "tests_not_passed"', prompt)
             self.assertIn('"operation_status": "incomplete_batch"', prompt)
-            self.assertEqual(prompt.count('"interpretation": "returned_failure"'), 4)
-            self.assertEqual(prompt.count('"interpretation": "returned_success"'), 2)
+            self.assertEqual(prompt.count('"interpretation": "returned_failure"'), 6)
+            self.assertEqual(prompt.count('"interpretation": "returned_success"'), 4)
             self.assertIn('"operation_status": "inspected"', prompt)
             self.assertIn('"operation_status": "no_page"', prompt)
+            self.assertIn('"operation_status": "read"', prompt)
+            self.assertIn('"operation_status": "searched"', prompt)
+            self.assertIn('"operation_status": "incomplete"', prompt)
+            self.assertIn('"operation_status": "incomplete_batch"', prompt)
             self.assertIn("call_status=success 只表示函数正常返回", prompt)
 
     def test_replanner_preserves_original_owner_context(self):
