@@ -506,7 +506,7 @@ class TaskStore:
                 "depends_on": sorted(dependencies), "required_evidence": list(evidence),
             })
         saved = {
-            "proposal_id": proposal_id, "status": "pending_review",
+            "proposal_id": proposal_id, "status": "pending_review" if decision == "revise_plan" else "advisory",
             "decision": decision, "rationale": rationale.strip(),
             "proposed_steps": saved_steps,
             "questions": [str(item)[:300] for item in proposal.get("questions", [])[:5]]
