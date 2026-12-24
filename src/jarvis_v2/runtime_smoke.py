@@ -113,8 +113,12 @@ def check_browser() -> dict[str, Any]:
                 pass
 
 
-def run_smoke(*, include_browser: bool = False) -> dict[str, Any]:
-    checks = [check_desktop_shell()]
+def run_smoke(
+    *, include_browser: bool = False, include_desktop: bool = True,
+) -> dict[str, Any]:
+    checks = []
+    if include_desktop:
+        checks.append(check_desktop_shell())
     if include_browser:
         checks.append(check_browser())
     errors = [item for item in checks if item["status"] == "error"]
@@ -152,8 +156,15 @@ def main() -> int:
         "--browser", action="store_true",
         help="also launch the installed Playwright Chromium and inspect its blank page",
     )
+    parser.add_argument(
+        "--browser-only", action="store_true",
+        help="run only the isolated Chromium check (useful in a separate process from Tk)",
+    )
     args = parser.parse_args()
-    report = run_smoke(include_browser=args.browser)
+    report = run_smoke(
+        include_browser=args.browser or args.browser_only,
+        include_desktop=not args.browser_only,
+    )
     print(format_report(report))
     return 1 if report["status"] == "error" else 0
 
