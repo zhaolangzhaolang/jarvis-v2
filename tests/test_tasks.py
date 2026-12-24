@@ -1369,7 +1369,11 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             )
             data = store._read()
             data[0]["steps"][0]["owner_approved_repair_batches"] = [{
-                "batch_id": "batch-current", "status": "verified", "files": [],
+                "batch_id": "batch-current", "status": "verified",
+                "files": [{
+                    "path": "report.md", "proposed_sha256": "a" * 64,
+                    "write_status": "written",
+                }],
             }]
             store._write(data)
             result = store.record_file_content_verification(task["id"], 1, {
