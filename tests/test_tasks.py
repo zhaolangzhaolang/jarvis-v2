@@ -1108,7 +1108,8 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(task["steps"][0]["required_evidence"], ["webpage_read"])
         self.assertEqual(task["steps"][1]["required_evidence"], ["test_report"])
         self.assertEqual(task["steps"][2]["required_evidence"], ["file_batch"])
-        self.assertEqual(task["steps"][3]["required_evidence"], ["file_content"])\n        self.assertNotIn("required_evidence", task["steps"][4])
+        self.assertEqual(task["steps"][3]["required_evidence"], ["file_content"])
+        self.assertNotIn("required_evidence", task["steps"][4])
 
     def test_create_rejects_invalid_step_evidence_requirements(self):
         task_steps = ["读取来源", "生成报告"]
