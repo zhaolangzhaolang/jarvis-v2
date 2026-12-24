@@ -92,7 +92,7 @@ class DocumentDeliveryTests(unittest.TestCase):
             workspace = Path(temp)
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
                 proposal = json.loads(
-                    prepare_document_delivery("review.md", "# Review\\n\\nApproved text.\\n")
+                    prepare_document_delivery("review.md", "# Review\n\nApproved text.\n")
                 )
                 pending = next(
                     item for item in list_pending_document_deliveries()
