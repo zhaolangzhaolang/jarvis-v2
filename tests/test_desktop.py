@@ -1081,6 +1081,18 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
                 "path": "reports/research.md", "sha256": "d" * 64,
                 "owner_approved": True, "write_performed": True, "post_write_verified": True,
             }],
+            "document_structure_expectation": {
+                "id": "structure-expect-1", "path": "reports/research.md",
+                "required_sections": ["Executive Summary", "Findings"],
+                "source": "owner_confirmation", "owner_confirmed": True,
+            },
+            "document_structure_verifications": [{
+                "id": "structure-check-1", "status": "matched",
+                "expectation_id": "structure-expect-1", "delivery_id": "document-1",
+                "path": "reports/research.md", "current_sha256": "d" * 64,
+                "missing_sections": [], "owner_expectation_confirmed": True,
+                "read_only": True, "task_completion_authorized": False,
+            }],
             "file_content_expectation": {
                 "id": "file-expect-1", "path": "reports/final.md",
                 "text": "必须包含的报告结论", "owner_confirmed": True,
@@ -1124,6 +1136,8 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("OWNER-CONFIRMED BROWSER EXPECTATION  expect-1", rendered)
         self.assertIn("保存成功", rendered)
         self.assertIn("DOCUMENT DELIVERY  document-1 / md / create", rendered)
+        self.assertIn("OWNER-CONFIRMED DOCUMENT STRUCTURE  structure-expect-1", rendered)
+        self.assertIn("DOCUMENT STRUCTURE VERIFICATION  CURRENT / matched / structure-check-1", rendered)
         self.assertIn("reports/research.md / SHA-256 " + "d" * 64, rendered)
         self.assertIn("APPROVED True / POST-WRITE VERIFIED True", rendered)
         self.assertIn("OWNER-CONFIRMED FILE CONTENT EXPECTATION  file-expect-1", rendered)
