@@ -70,6 +70,15 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     {"tool_name": "verify_file_deliverables", "status": "success", "result_evidence": {
                         "kind": "file_deliverable_verification", "result_status": "incomplete_batch",
                     }},
+                    {"tool_name": "inspect_file", "status": "success", "result_evidence": {
+                        "kind": "file_inspection", "result_status": "inspected",
+                    }},
+                    {"tool_name": "browser_inspect", "status": "success", "result_evidence": {
+                        "kind": "browser_inspection", "result_status": "inspected",
+                    }},
+                    {"tool_name": "browser_inspect", "status": "success", "result_evidence": {
+                        "kind": "browser_inspection", "result_status": "no_page",
+                    }},
                 ],
             }
             current = store.get(task["id"])
@@ -86,7 +95,10 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"interpretation": "call_failed"', prompt)
             self.assertIn('"operation_status": "tests_not_passed"', prompt)
             self.assertIn('"operation_status": "incomplete_batch"', prompt)
-            self.assertEqual(prompt.count('"interpretation": "returned_failure"'), 3)
+            self.assertEqual(prompt.count('"interpretation": "returned_failure"'), 4)
+            self.assertEqual(prompt.count('"interpretation": "returned_success"'), 2)
+            self.assertIn('"operation_status": "inspected"', prompt)
+            self.assertIn('"operation_status": "no_page"', prompt)
             self.assertIn("call_status=success 只表示函数正常返回", prompt)
 
     def test_replanner_preserves_original_owner_context(self):
