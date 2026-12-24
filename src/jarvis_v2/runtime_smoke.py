@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import sys
 import tempfile
@@ -21,14 +22,15 @@ def check_desktop_shell() -> dict[str, Any]:
         return {"name": "Desktop HUD", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
     root = None
     app = None
+    previous_home = os.environ.get("JARVIS_HOME")
     try:
         import tkinter as tk
-        from unittest.mock import patch
 
         from .desktop import JarvisDesktop, create_runtime
 
         with tempfile.TemporaryDirectory(prefix="jarvis-desktop-smoke-") as directory:
-            with patch.dict("os.environ", {"JARVIS_HOME": directory}):
+            os.environ["JARVIS_HOME"] = directory
+            try:
                 brain, memory, tools = create_runtime()
                 root = tk.Tk()
                 app = JarvisDesktop(root, brain, memory, tools)
@@ -36,11 +38,19 @@ def check_desktop_shell() -> dict[str, Any]:
                 root.update()
                 if not root.winfo_exists():
                     raise RuntimeError("JARVIS 桌面窗口初始化后未保持有效")
+                app.close()
+                app = None
+                root = None
                 return {
                     "name": "Desktop HUD",
                     "status": "ok",
-                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板和聊天输入区已初始化并完成 Tk 事件刷新。",
+                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板和聊天输入区已初始化、完成事件刷新并正常关闭。",
                 }
+            finally:
+                if previous_home is None:
+                    os.environ.pop("JARVIS_HOME", None)
+                else:
+                    os.environ["JARVIS_HOME"] = previous_home
     except Exception as exc:
         return {
             "name": "Desktop HUD", "status": "error",
