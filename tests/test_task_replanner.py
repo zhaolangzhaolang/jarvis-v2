@@ -291,6 +291,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     "description": "只读检查项目配置文件",
                     "depends_on": [1],
                     "required_evidence": ["file_inspection"],
+                    "target_paths": ["config/settings.json"],
                 }],
                 "questions": [],
             }, ensure_ascii=False))
