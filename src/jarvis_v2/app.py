@@ -16,6 +16,7 @@ from .repair_log import read_repair_history, read_repair_recovery, read_repair_b
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
+from .document_delivery import execute_approved_document_delivery
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
@@ -40,6 +41,7 @@ SYSTEM = (
     "默认优先指定最小精确测试目标 test_file.py::TestClass::test_method；无法准确定位时才选单个测试文件，最后才选 all。验证最多 300 秒；failed/timeout 都保留现场并如实报告，不自动回滚或重试。"
     "授权绑定精确路径、原文件 SHA-256 或目标不存在状态、拟议内容和 diff；文件状态变化、授权重复使用或授权无效均拒绝执行。现有文件替换前自动备份；新文件使用独占创建，绝不覆盖已有路径。"
     "不得越出工作区或绕过工作区保护。"
+    "独立文档交付（Markdown、TXT、CSV、JSON）使用 prepare_document_delivery，不要套用代码修复批次；先展示完整 diff，只有主人在本地终端输入 /approve-document 授权码才写入。文档交付不自动运行代码测试，写入后可用 inspect_file 复查；不得把写入成功说成语义或事实验收通过。"
 
     "处理故障时可先调用 find_repair_patterns 和 find_repair_experience；历史经验不能代替当前源码和测试证据。"
     "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
@@ -2222,6 +2224,14 @@ def main() -> None:
                 print(find_repair_patterns(user_text[11:]))
             except (ValueError, OSError) as exc:
                 print(f"工程知识检索失败：{exc}")
+            continue
+        if user_text.startswith("/approve-document "):
+            approval_id = user_text[len("/approve-document "):].strip()
+            try:
+                print("JARVIS: 执行主人明确批准的文档交付：")
+                print(execute_approved_document_delivery(approval_id))
+            except (ValueError, OSError) as exc:
+                print(f"文档交付失败：{exc}")
             continue
         if user_text.startswith("/approve-repair-batch "):
             approval_id = user_text[len("/approve-repair-batch "):].strip()
