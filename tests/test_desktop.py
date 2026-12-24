@@ -1290,7 +1290,7 @@ class TestDesktopTaskExecution(unittest.TestCase):
 
     def test_reported_step_is_presented_without_auto_confirmation(self):
         task = {"id": "task-1", "goal": "完成一项工作"}
-        step = {"index": 1, "description": "检查工作区"}
+        step = {"index": 2, "description": "检查第二条独立分支"}
         attempt = {
             "tool_call_assessment": {
                 "call_count": 1, "successful_returns": 1, "failed_calls": 0,
@@ -1310,11 +1310,10 @@ class TestDesktopTaskExecution(unittest.TestCase):
             "experience_id": None,
             "result": "已完成只读检查。",
         }
+        tools = Mock()
+        prepare = Mock(return_value={"status": "ready", "task": task, "step": step})
         with (
-            patch.object(
-                desktop, "prepare_task_step",
-                return_value={"status": "ready", "task": task, "step": step},
-            ),
+            patch.object(desktop, "prepare_task_step", prepare),
             patch.object(desktop, "ExperienceStore"),
             patch.object(desktop, "KnowledgeReasoner"),
             patch.object(desktop, "CapabilityPlanner"),
@@ -1324,12 +1323,21 @@ class TestDesktopTaskExecution(unittest.TestCase):
         ):
             orchestrator.return_value.run_one_step.return_value = outcome
             result = desktop.execute_desktop_task_step(
-                Mock(), Mock(), Mock(), Mock(), Mock(), "task-1",
+                Mock(), Mock(), tools, Mock(), Mock(), "task-1", step_index=2,
             )
+            prepare_step = orchestrator.return_value.run_one_step.call_args.kwargs["prepare_step"]
+            prepare_step(tools.task_store, "task-1")
         self.assertIn("已完成只读检查", result)
         self.assertIn("needs_review", result)
         self.assertIn("不会自动进入下一步或宣告任务完成", result)
-        orchestrator.return_value.run_one_step.assert_called_once()
+        self.assertEqual(
+            prepare.call_args_list,
+            [
+                unittest.mock.call(tools.task_store, "task-1", 2),
+                unittest.mock.call(tools.task_store, "task-1", 2),
+            ],
+        )
+
 
 
 class TestUnfinishedAttemptReviewFormatting(unittest.TestCase):
