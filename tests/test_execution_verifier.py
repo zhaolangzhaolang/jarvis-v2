@@ -310,7 +310,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                 "owner_confirmed": True,
             },
             "owner_approved_repair_batches": [{
-                "batch_id": "batch-1", "status": "verified",
+                "approval_id": "approval-1", "batch_id": "batch-1", "status": "verified",
                 "files": [{
                     "path": "reports/final.md", "proposed_sha256": digest,
                     "write_status": "written",
