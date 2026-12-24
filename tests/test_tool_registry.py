@@ -470,7 +470,8 @@ class ToolRegistryTests(unittest.TestCase):
                 "get_browser_task_context",
                 {"task_id": task["id"], "step_index": 1},
             ))
-            self.assertFalse(result["task_step_status_changed"])\n            self.assertFalse(result["browser_actions_performed"])
+            self.assertFalse(result["task_step_status_changed"])
+            self.assertFalse(result["browser_actions_performed"])
             self.assertFalse(result["execution_enabled"])
             self.assertTrue(result["step"]["browser_evidence"][0]["external_untrusted"])
             spec = next(
