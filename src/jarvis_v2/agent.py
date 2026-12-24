@@ -65,7 +65,7 @@ class AgentOrchestrator:
                 related_experience_ids = [
                     item["experience_id"]
                     for item in self.experience_store.search(experience_query, 5)
-                    if item["status"] != "revoked"
+                    if item["status"] in {"verified", "unverified"}
                 ]
                 context = self.experience_store.prompt_context(experience_query)
                 if context:
