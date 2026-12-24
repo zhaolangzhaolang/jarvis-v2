@@ -10,6 +10,7 @@ import uuid
 from functools import wraps
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 
 STATUSES = {"pending", "in_progress", "completed", "blocked"}
@@ -25,6 +26,26 @@ def _serialize_attempt_start(method):
         with _ATTEMPT_START_LOCK:
             return method(*args, **kwargs)
     return wrapped
+
+
+def _safe_evidence_url(value: object) -> str | None:
+    """Keep only credential-free HTTP(S) provenance without query or fragment."""
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        return None
+    if any(ord(char) < 32 or char.isspace() for char in value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.netloc or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None
+            or parsed.port is not None and not 1 <= parsed.port <= 65535
+        ):
+            return None
+    except ValueError:
+        return None
+    return urlunsplit((parsed.scheme.lower(), parsed.netloc, parsed.path, "", ""))[:2048]
 
 
 class TaskStore:
@@ -1029,6 +1050,29 @@ class TaskStore:
                         if not isinstance(value, str):
                             raise ValueError(f"工具结果证据 {key} 必须是文本")
                         safe_evidence[key] = value[:240]
+                for key in ("url", "final_url", "requested_destination"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        safe_url = _safe_evidence_url(value)
+                        if safe_url is not None:
+                            safe_evidence[key] = safe_url
+                title = evidence.get("title")
+                if title is not None:
+                    if not isinstance(title, str):
+                        raise ValueError("工具结果证据 title 必须是文本")
+                    safe_evidence["title"] = title[:300]
+                for key in ("content_chars", "link_count", "control_count", "http_status"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                            raise ValueError(f"工具结果证据 {key} 必须是非负整数")
+                        safe_evidence[key] = value
+                for key in ("content_truncated", "controls_truncated"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if not isinstance(value, bool):
+                            raise ValueError(f"工具结果证据 {key} 必须是布尔值")
+                        safe_evidence[key] = value
                 for key in ("sha256", "before_sha256", "after_sha256",
                             "current_sha256", "proposed_sha256"):
                     value = evidence.get(key)
