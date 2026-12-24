@@ -437,7 +437,8 @@ def format_task_step_context(step: dict) -> list[str]:
             details.append(
                 f"发现未结束的执行尝试 {attempt.get('id')}（开始于 {attempt.get('started_at')}）。"
                 "上次进程可能意外中断；先核对文件、网络请求等外部副作用，"
-                "确认后再用 /task-attempt-interrupt 显式结案，禁止直接重复执行。"
+                "先用 /task-attempt-interrupt 显式结案；随后必须核对外部状态并用 "
+                "/task-attempt-retry-authorize 记录一次性重试授权，禁止直接重复执行。"
             )
         elif attempt.get("summary"):
             details.append(
@@ -592,6 +593,10 @@ def prepare_task_step(
     attempts = step.get("execution_attempts", [])
     if any(item.get("status") == "running" for item in attempts):
         return {"status": "needs_review", "task": task, "step": step}
+    if step["status"] == "in_progress" and attempts and attempts[-1].get("status") == "interrupted":
+        authorization = attempts[-1].get("retry_authorization")
+        if not isinstance(authorization, dict) or authorization.get("consumed_at"):
+            return {"status": "needs_review", "task": task, "step": step}
     if step["status"] == "in_progress" and attempts and attempts[-1].get("status") in {"reported", "failed"}:
         return {"status": "needs_review", "task": task, "step": step}
     if step["status"] == "pending":
@@ -1559,6 +1564,24 @@ def main() -> None:
                 print("JARVIS: 这只关闭遗留尝试记录，不代表步骤完成。核对无误后可用 /task-work 继续。")
             except (ValueError, OSError, RuntimeError, IndexError) as exc:
                 print(f"执行尝试恢复处理失败：{exc}")
+            continue
+        if user_text.startswith("/task-attempt-retry-authorize "):
+            payload = user_text[len("/task-attempt-retry-authorize "):]
+            parts = payload.split("|", 1)
+            identifiers = parts[0].split()
+            if len(identifiers) != 3 or len(parts) != 2 or not parts[1].strip():
+                print("用法：/task-attempt-retry-authorize <任务ID> <步骤编号> <尝试ID> | <外部状态核对说明>")
+                continue
+            try:
+                task = task_store.authorize_interrupted_retry(
+                    identifiers[0], int(identifiers[1]), identifiers[2], parts[1].strip()
+                )
+                step = next(item for item in task["steps"] if item["index"] == int(identifiers[1]))
+                authorization = step["execution_attempts"][-1]["retry_authorization"]
+                print(f"JARVIS: 已记录主人对中断尝试 {identifiers[2]} 的外部状态核对。")
+                print(f"JARVIS: 一次性重试授权已生成；步骤仍为 {step['status']}，授权将在下一次尝试启动时消费。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"重试授权失败：{exc}")
             continue
         if user_text.startswith("/task-confirm "):
             payload = user_text[len("/task-confirm "):]

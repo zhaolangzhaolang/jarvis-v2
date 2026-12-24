@@ -78,9 +78,16 @@ def execute_desktop_task_step(
             f"{step.get('description', '')}"
         )
     if status == "needs_review":
+        attempts = step.get("execution_attempts", []) if isinstance(step, dict) else []
+        latest = attempts[-1] if attempts else {}
+        if latest.get("status") == "interrupted" and not isinstance(latest.get("retry_authorization"), dict):
+            return (
+                "检测到上次执行异常中断。请先核对文件、网页、网络请求等外部状态，"
+                "再由主人通过任务中心的“审阅并授权重试”记录核对结论。当前不会自动重试。"
+            )
         return (
             "上次执行尚未得到主人核验，已停止自动重试，避免重复产生副作用。"
-            "请先检查任务详情和外部状态；确认允许重试后再显式重置步骤。"
+            "请先检查任务详情和外部状态；确认允许重试后再显式处理。"
         )
     if status != "ready" or not isinstance(step, dict):
         return f"任务当前不能执行：{status or 'unknown'}。"
@@ -1248,8 +1255,12 @@ def task_scheduler_recommendations(task_store: Any, limit: int = 20) -> list[dic
                     command = f"/task-show {task_id}"
             elif latest and latest.get("status") in {"failed", "interrupted", "blocked"}:
                 decision = "OWNER ACTION"
-                reason = f"步骤 {step_index}「{step_description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅原因，主人显式重置为 pending 后才可再次执行。"
-                command = f"/task-show {task_id}"
+                reason = f"步骤 {step_index}「{step_description}」最近尝试为 {str(latest.get('status')).upper()}；先审阅外部状态并记录主人核对，再决定是否重试。"
+                command = (
+                    f"/task-attempt-retry-authorize {task_id} {step_index} {latest.get('id')} | "
+                    "<20-1000字外部状态核对说明>"
+                    if latest.get("status") == "interrupted" else f"/task-show {task_id}"
+                )
             elif task.get("status") == "pending" and status == "pending" and not attempts and all(
                 item.get("status", "pending") == "pending" and not item.get("execution_attempts") for item in steps
             ):
@@ -2664,6 +2675,73 @@ class JarvisDesktop:
 
         ttk.Button(
             actions, text="检查未结束执行", command=review_unfinished_attempts,
+        ).pack(side="left", padx=8)
+        def authorize_interrupted_retry() -> None:
+            from tkinter import messagebox, simpledialog
+
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            selected_scope = step_filter_var.get()
+            if selected_scope == "all":
+                messagebox.showinfo("JARVIS", "请先在 STEP SCOPE 中选择具体步骤。", parent=window)
+                return
+            try:
+                step_index = int(selected_scope)
+                current = self.tools.task_store.get(task["id"])
+                step = next(item for item in current.get("steps", []) if item.get("index") == step_index)
+                attempts = step.get("execution_attempts", [])
+                latest = attempts[-1] if attempts else None
+                if not latest or latest.get("status") != "interrupted":
+                    messagebox.showinfo(
+                        "JARVIS", "所选步骤最近一次执行尝试不是 interrupted。", parent=window,
+                    )
+                    return
+                if isinstance(latest.get("retry_authorization"), dict):
+                    messagebox.showinfo(
+                        "JARVIS", "该中断尝试已经获得过一次重试授权。", parent=window,
+                    )
+                    return
+            except (ValueError, OSError, RuntimeError, StopIteration) as exc:
+                messagebox.showerror("JARVIS", f"读取步骤失败：{exc}", parent=window)
+                return
+            reconciliation = simpledialog.askstring(
+                "中断后的外部状态核对",
+                f"任务：{current.get('goal', task['id'])}\n步骤：{step.get('description', '')}\n"
+                f"尝试：{latest.get('id')}\n\n"
+                "请记录你核对过的外部状态（例如文件是否已写入、网页是否已提交、请求是否已生效）。"
+                "至少20个字符。此操作只授权一次显式重试，不会自动执行。",
+                parent=window,
+            )
+            if not reconciliation or len(reconciliation.strip()) < 20:
+                return
+            if not messagebox.askyesno(
+                "确认一次性重试授权",
+                f"核对结论：\n{reconciliation.strip()[:700]}\n\n"
+                "确认后只生成一次性授权；下一次明确执行时才消费。任务不会自动重试或完成。",
+                parent=window,
+            ):
+                return
+            try:
+                self.tools.task_store.authorize_interrupted_retry(
+                    task["id"], step_index, latest["id"], reconciliation.strip(),
+                )
+                current = self.tools.task_store.get(task["id"])
+                render_task_workspace(current)
+                show_content(
+                    f"OWNER-AUTHORIZED RETRY\nTASK {task['id']} / STEP {step_index}\n"
+                    f"INTERRUPTED ATTEMPT {latest['id']}\n"
+                    f"RECONCILIATION {reconciliation.strip()}\n"
+                    "已生成一次性重试授权。JARVIS 不会自动执行；需主人再次明确点击执行。",
+                    "evidence",
+                )
+                messagebox.showinfo("JARVIS", "一次性重试授权已保存；尚未执行任何操作。", parent=window)
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror("JARVIS", f"授权失败：{exc}", parent=window)
+
+        ttk.Button(
+            actions, text="审阅并授权重试", command=authorize_interrupted_retry,
         ).pack(side="left", padx=8)
         def set_selected_browser_expectation() -> None:
             from tkinter import messagebox, simpledialog

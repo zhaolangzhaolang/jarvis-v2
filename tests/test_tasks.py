@@ -356,6 +356,12 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(saved["summary"], "主人已核对外部状态，确认上次进程中断")
         self.assertEqual(self.store.list_unfinished_attempts(task["id"]), [])
 
+        with self.assertRaisesRegex(ValueError, "外部状态核对并明确授权"):
+            self.store.start_step_attempt(task["id"], 1)
+        self.store.authorize_interrupted_retry(
+            task["id"], 1, attempt["id"],
+            "已检查相关文件和远端页面，确认上次执行没有产生预期变更。",
+        )
         next_attempt = self.store.start_step_attempt(task["id"], 1)
         self.assertEqual(next_attempt["status"], "running")
 
@@ -876,6 +882,67 @@ class TestTaskPriorityAndDependencies(unittest.TestCase):
                                  step_dependencies=dependencies)
             with self.assertRaises(ValueError):
                 store.create("无效优先级", ["执行"], priority="critical")
+
+
+class TestInterruptedAttemptRetryAuthorization(unittest.TestCase):
+    def _interrupted(self, store):
+        task = store.create("中断后重试核对", ["执行可能产生副作用的操作"])
+        store.update_step(task["id"], 1, "in_progress")
+        attempt = store.start_step_attempt(task["id"], 1)
+        store.interrupt_step_attempt(
+            task["id"], 1, attempt["id"], "主人确认原进程已经停止。",
+        )
+        return task["id"], attempt["id"]
+
+    def test_interrupted_attempt_cannot_be_retried_without_owner_authorization(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task_id, _ = self._interrupted(store)
+            with self.assertRaisesRegex(ValueError, "外部状态核对并明确授权"):
+                store.start_step_attempt(task_id, 1)
+
+    def test_retry_authorization_requires_bounded_reconciliation(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task_id, attempt_id = self._interrupted(store)
+            with self.assertRaisesRegex(ValueError, "20 到 1000"):
+                store.authorize_interrupted_retry(task_id, 1, attempt_id, "已检查")
+            with self.assertRaisesRegex(ValueError, "最近一次 interrupted"):
+                store.authorize_interrupted_retry(
+                    task_id, 1, "another-attempt", "已检查相关文件和远程状态，确认操作尚未生效。",
+                )
+
+    def test_owner_authorization_is_consumed_by_exactly_one_retry_start(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task_id, attempt_id = self._interrupted(store)
+            reconciliation = "已检查目标文件和远端页面，确认上次操作未产生预期变更。"
+            task = store.authorize_interrupted_retry(
+                task_id, 1, attempt_id, reconciliation,
+            )
+            authorization = task["steps"][0]["execution_attempts"][-1]["retry_authorization"]
+            self.assertEqual(authorization["reconciliation"], reconciliation)
+            retry = store.start_step_attempt(task_id, 1)
+            task = store.get(task_id)
+            consumed = task["steps"][0]["execution_attempts"][-2]["retry_authorization"]
+            self.assertEqual(consumed["consumed_by_attempt_id"], retry["id"])
+            self.assertTrue(consumed["consumed_at"])
+            with self.assertRaisesRegex(ValueError, "已有未结束"):
+                store.start_step_attempt(task_id, 1)
+
+    def test_second_interruption_requires_a_fresh_owner_authorization(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task_id, attempt_id = self._interrupted(store)
+            store.authorize_interrupted_retry(
+                task_id, 1, attempt_id, "已核对文件和远端状态，确认可以进行一次重试。",
+            )
+            retry = store.start_step_attempt(task_id, 1)
+            store.interrupt_step_attempt(
+                task_id, 1, retry["id"], "第二次执行进程也已停止。",
+            )
+            with self.assertRaisesRegex(ValueError, "外部状态核对并明确授权"):
+                store.start_step_attempt(task_id, 1)
 
 
 class TestTaskDependencyExecutionGate(unittest.TestCase):
