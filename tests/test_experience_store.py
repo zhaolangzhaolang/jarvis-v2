@@ -95,7 +95,6 @@ class ExperienceStoreTests(unittest.TestCase):
             item = json.loads(line)
             if item.get("experience_id") in stale_ids and item.get("event") == "attempt_recorded":
                 item["created_at"] = (
-                item["created_at"] = (
                     datetime.now(timezone.utc) - timedelta(days=181)
                 ).isoformat()
                 item["timestamp"] = item["created_at"]
