@@ -794,10 +794,24 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                         evidence = event.get("result_evidence")
                         if isinstance(evidence, dict):
                             safe_evidence = {}
-                            for key in ("kind", "result_status", "target", "path"):
+                            for key in (
+                                "kind", "result_status", "target", "path",
+                                "url", "final_url", "requested_destination", "title",
+                            ):
                                 value = evidence.get(key)
                                 if isinstance(value, str):
-                                    safe_evidence[key] = value[:120]
+                                    limit = 300 if key == "title" else 2048 if key in {
+                                        "url", "final_url", "requested_destination"
+                                    } else 120
+                                    safe_evidence[key] = value[:limit]
+                            for key in ("content_chars", "link_count", "control_count", "http_status"):
+                                value = evidence.get(key)
+                                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                                    safe_evidence[key] = value
+                            for key in ("content_truncated", "controls_truncated"):
+                                value = evidence.get(key)
+                                if isinstance(value, bool):
+                                    safe_evidence[key] = value
                             for key in ("sha256", "before_sha256", "after_sha256",
                                         "current_sha256", "proposed_sha256"):
                                 value = evidence.get(key)
