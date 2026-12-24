@@ -65,6 +65,83 @@ class ToolRegistryTests(unittest.TestCase):
             spec["parameters"]["properties"]["step_evidence_requirements"]["additionalProperties"]["items"]["enum"],
         )
 
+    def test_owner_confirmed_file_content_check_is_read_only_and_batch_bound(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核验交付报告", ["检查报告"])
+            expectation = store.set_file_content_expectation(
+                task["id"], 1, "reports/final.md", "关键结论已核实",
+            )
+            content = "# 报告\n\n关键结论已核实。\n"
+            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            data = store._read()
+            data[0]["steps"][0]["owner_approved_repair_batches"] = [{
+                "batch_id": "batch-1",
+                "status": "verified",
+                "files": [{
+                    "path": "reports/final.md", "proposed_sha256": digest,
+                    "write_status": "written",
+                }],
+                "latest_verification": {
+                    "status": "matched",
+                    "files": [{
+                        "path": "reports/final.md", "status": "matched",
+                        "current_sha256": digest,
+                    }],
+                },
+            }]
+            store._write(data)
+            tools = ToolRegistry(task_store=store)
+            with patch.object(tools, "inspect_file", return_value=f"文件：reports/final.md\nSHA-256：{digest}"), patch.object(
+                tools, "read_file", return_value=content,
+            ):
+                result = json.loads(tools.call_from_model(
+                    "verify_file_content_expectation",
+                    {"task_id": task["id"], "step_index": 1},
+                ))
+            self.assertEqual(result["status"], "matched")
+            self.assertEqual(result["expectation_id"], expectation["id"])
+            self.assertEqual(result["batch_id"], "batch-1")
+            self.assertTrue(result["read_only"])
+            self.assertFalse(result["task_completion_authorized"])
+            self.assertNotIn(content, json.dumps(result))
+            self.assertEqual(store.get(task["id"])["steps"][0]["status"], "pending")
+            spec = next(
+                item["function"] for item in tools.model_tool_specs()
+                if item["function"]["name"] == "verify_file_content_expectation"
+            )
+            self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index"])
+            self.assertFalse(spec["parameters"]["additionalProperties"])
+
+    def test_owner_confirmed_file_content_check_rejects_changed_file_hash(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核验交付报告", ["检查报告"])
+            store.set_file_content_expectation(task["id"], 1, "report.md", "必须出现")
+            digest = "a" * 64
+            data = store._read()
+            data[0]["steps"][0]["owner_approved_repair_batches"] = [{
+                "batch_id": "batch-1", "status": "verified",
+                "files": [{
+                    "path": "report.md", "proposed_sha256": digest,
+                    "write_status": "written",
+                }],
+                "latest_verification": {
+                    "status": "matched",
+                    "files": [{
+                        "path": "report.md", "status": "matched",
+                        "current_sha256": digest,
+                    }],
+                },
+            }]
+            store._write(data)
+            tools = ToolRegistry(task_store=store)
+            with patch.object(tools, "inspect_file", return_value=f"SHA-256：{'b' * 64}"):
+                result = json.loads(tools.verify_file_content_expectation(task["id"], 1))
+            self.assertEqual(result["status"], "inconclusive")
+            self.assertIn("哈希", result["reason"])
+            self.assertEqual(store.get(task["id"])["steps"][0]["status"], "pending")
+
     def test_create_task_rejects_invalid_dependency_graph(self):
         with self.assertRaisesRegex(ValueError, "不能形成循环"):
             self.tools.call_from_model(
