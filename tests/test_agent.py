@@ -140,6 +140,28 @@ class AgentOrchestratorTests(unittest.TestCase):
         self.assertEqual(build_prompt.call_args.args[1]["knowledge_context"], "知识只读上下文")
         self.assertEqual(dynamic.review.call_args.args[4], analysis)
 
+    def test_verification_io_failure_is_reported_as_needs_review(self):
+        prepared = {"status": "ready", "task": self.task, "step": self.step}
+        verify = Mock(side_effect=OSError("workspace temporarily unavailable"))
+
+        result = self.agent.run_one_step(
+            "task123", prepare_step=Mock(return_value=prepared),
+            build_prompt=Mock(return_value="prompt"),
+            execute=Mock(return_value="completed tool loop"),
+            verify_evidence=verify,
+        )
+
+        self.assertEqual(result["status"], "reported")
+        self.assertEqual(result["verification"]["status"], "needs_review")
+        self.assertFalse(result["verification"]["ready_for_owner_review"])
+        self.assertFalse(result["verification"]["goal_completed"])
+        self.assertIn("OSError", result["verification"]["issues"][0])
+        self.store.finish_step_attempt.assert_called_once_with(
+            "task123", 1, "attempt123", "reported", "completed tool loop",
+            tool_events=[],
+        )
+        verify.assert_called_once()
+
     def test_execution_failure_is_persisted_and_not_retried(self):
         prepare = Mock(return_value={"status": "ready", "task": self.task, "step": self.step})
         execute = Mock(side_effect=RuntimeError("model unavailable"))
