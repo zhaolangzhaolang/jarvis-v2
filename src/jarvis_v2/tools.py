@@ -134,8 +134,25 @@ class ToolRegistry:
         step_dependencies: dict[int, list[int]] | None = None,
     ) -> str:
         """Save a task plan with optional explicit prerequisite relationships."""
+        normalized_dependencies = None
+        if step_dependencies is not None:
+            if not isinstance(step_dependencies, dict):
+                raise ValueError("步骤依赖必须是对象")
+            normalized_dependencies = {}
+            for raw_index, required in step_dependencies.items():
+                if isinstance(raw_index, bool):
+                    raise ValueError("步骤依赖中的步骤编号无效")
+                if isinstance(raw_index, int):
+                    index = raw_index
+                elif isinstance(raw_index, str) and raw_index.isdecimal():
+                    index = int(raw_index)
+                else:
+                    raise ValueError("步骤依赖中的步骤编号必须是正整数")
+                if str(index) != str(raw_index) and not isinstance(raw_index, int):
+                    raise ValueError("步骤依赖中的步骤编号格式无效")
+                normalized_dependencies[index] = required
         task = self.task_store.create(
-            goal, steps, step_dependencies=step_dependencies,
+            goal, steps, step_dependencies=normalized_dependencies,
         )
         return json.dumps(task, ensure_ascii=False)
 
