@@ -1162,7 +1162,7 @@ class TaskStore:
                 ready.sort(key=lambda item: (
                     item.get("index", 0) <= cursor, item.get("index", 0),
                 ))
-            for step in ready:
+            for ready_position, step in enumerate(ready):
                 attempts = step.get("execution_attempts", [])
                 if not isinstance(attempts, list):
                     attempts = []
@@ -1204,16 +1204,18 @@ class TaskStore:
                     "retry_authorized": retry_authorized,
                     "last_started_at": task.get("global_scheduler_last_started_at"),
                     "_created_at": task.get("created_at", ""),
+                    "_ready_position": ready_position,
                 })
         candidates.sort(key=lambda item: (
             priority_rank[item["task_priority"]],
             item["last_started_at"] or "",
             item["_created_at"],
             item["task_id"] or "",
-            item["step_index"] or 0,
+            item["_ready_position"],
         ))
         for item in candidates:
             item.pop("_created_at", None)
+            item.pop("_ready_position", None)
         return candidates[:limit]
 
     def resume(self, task_id: str) -> dict:
