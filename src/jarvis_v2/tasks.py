@@ -522,7 +522,49 @@ class TaskStore:
                     indices = "、".join(str(index) for index in unfinished)
                     raise ValueError(f"前置步骤尚未由主人确认完成：{indices}")
             previous_status = step["status"]
+            dependent_steps = []
+            if previous_status == "completed" and status != "completed":
+                invalidated_indices = {step_index}
+                changed = True
+                while changed:
+                    changed = False
+                    for candidate in task["steps"]:
+                        candidate_index = candidate.get("index")
+                        if candidate_index in invalidated_indices:
+                            continue
+                        if any(
+                            dependency in invalidated_indices
+                            for dependency in candidate.get("depends_on", [])
+                        ):
+                            invalidated_indices.add(candidate_index)
+                            dependent_steps.append(candidate)
+                            changed = True
+                if any(
+                    attempt.get("status") == "running"
+                    for candidate in dependent_steps
+                    for attempt in candidate.get("execution_attempts", [])
+                ):
+                    raise ValueError(
+                        "存在正在执行的下游步骤，不能重新打开此前置步骤；请先结束下游执行尝试"
+                    )
             changed_at = self._now()
+            for candidate in dependent_steps:
+                if candidate.get("status") != "completed":
+                    continue
+                candidate_history = candidate.setdefault("status_history", [])
+                candidate.pop("completion_evidence", None)
+                candidate.pop("completion_confirmed_at", None)
+                candidate.pop("block_reason", None)
+                candidate["status"] = "pending"
+                candidate_history.append({
+                    "type": "dependency_invalidated",
+                    "from": "completed",
+                    "to": "pending",
+                    "invalidated_by_step": step_index,
+                    "at": changed_at,
+                    "reason": "前置步骤重新打开，原完成确认不再适用",
+                })
+                candidate["status_history"] = candidate_history[-100:]
             history = step.setdefault("status_history", [])
             event = {"type": "status", "from": previous_status, "to": status, "at": changed_at}
             if reason is not None:
