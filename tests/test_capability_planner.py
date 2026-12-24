@@ -61,14 +61,23 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertNotIn("open_application", names)
         self.assertNotIn("browser_click_link", names)
 
-    def test_read_only_evidence_policy_is_fail_closed_when_no_route_matches(self):
+    def test_read_only_evidence_policy_uses_only_registered_inspection_tools_without_keyword_route(self):
         result = self.planner.plan("请执行一项没有明确路由的只读调查")
-        self.assertEqual(
-            CapabilityPlanner.selected_tool_names(
-                result, {"execution_policy": "read_only_evidence"},
-            ),
-            [],
-        )
+        names = set(CapabilityPlanner.selected_tool_names(
+            result, {"execution_policy": "read_only_evidence"},
+        ))
+        self.assertTrue(names)
+        self.assertTrue(names.issubset({
+            "workspace", "read_file", "search_files", "inspect_file",
+            "analyze_project", "read_webpage", "browser_navigate",
+            "browser_inspect", "browser_inspect_controls",
+            "get_browser_task_context", "verify_browser_evidence",
+            "verify_file_deliverables", "verify_file_content_expectation",
+            "search_memory", "search_facts", "related_facts", "time", "calc",
+        }))
+        self.assertNotIn("write_file", names)
+        self.assertNotIn("run_tests", names)
+        self.assertNotIn("open_application", names)
 
     def test_capability_development_routes_to_approval_based_repair_tools(self):
         result = self.planner.plan(
