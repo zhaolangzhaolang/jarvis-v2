@@ -568,6 +568,11 @@ class TaskStore:
             step = next((item for item in task["steps"] if item["index"] == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            if status == "completed" and step.get("required_evidence"):
+                report = verify_execution_evidence(step)
+                if not report["ready_for_owner_review"]:
+                    details = "；".join(report["issues"]) or "未满足必需证据要求"
+                    raise ValueError("步骤执行证据未通过核验，拒绝确认完成：" + details)
             if status == "completed" and any(
                 item.get("status") == "running"
                 for item in step.get("execution_attempts", [])
@@ -664,11 +669,6 @@ class TaskStore:
         step = next((item for item in task["steps"] if item["index"] == step_index), None)
         if step is None:
             raise ValueError("步骤编号不存在")
-        if step.get("required_evidence"):
-            report = verify_execution_evidence(step)
-            if not report["ready_for_owner_review"]:
-                details = "；".join(report["issues"]) or "未满足必需证据要求"
-                raise ValueError("步骤执行证据未通过核验，拒绝确认完成：" + details)
         return self.update_step(
             task_id, step_index, "completed", completion_evidence=evidence.strip()
         )
