@@ -83,6 +83,11 @@ class CapabilityPlanner:
     def selected_tool_names(plan: dict) -> list[str] | None:
         """Return a conservative allowlist, or None when no route is recognized."""
         if plan.get("status") != "routed":
+            # A recognized unsupported capability must not fall through to
+            # ask_jarvis's unrestricted-tool mode (None). Keep the model
+            # tool-free so it can explain the gap without trying unrelated tools.
+            if plan.get("capability_gaps"):
+                return []
             return None
         names = {
             tool.get("name")
