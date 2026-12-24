@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from typing import Any
 
 from .workspace import (
     create_workspace_file,
+    inspect_workspace_file,
     preview_workspace_file_change,
     preview_workspace_file_creation,
     write_workspace_file,
@@ -171,6 +173,33 @@ def execute_approved_document_delivery(approval_id: str) -> str:
             "error": f"{type(exc).__name__}: {exc}",
             "next_step": "没有确认文档交付成功；检查文件现场后再决定是否重新提案。",
         }, ensure_ascii=False, indent=2)
+    try:
+        inspected = inspect_workspace_file(pending["path"])
+        match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
+        verified_sha256 = match.group(1) if match else None
+    except (OSError, ValueError, UnicodeError) as exc:
+        verified_sha256 = None
+        inspection_error = f"{type(exc).__name__}: {exc}"
+    else:
+        inspection_error = ""
+    if verified_sha256 != pending["proposed_sha256"]:
+        return json.dumps({
+            "status": "delivery_unverified",
+            "approval_id": approval_id.strip(),
+            "task_context": pending.get("task_context"),
+            "artifact_type": "document",
+            "path": pending["path"],
+            "operation": pending["operation"],
+            "proposed_sha256": pending["proposed_sha256"],
+            "verified_sha256": verified_sha256,
+            "verification_status": "inconclusive",
+            "write_performed": True,
+            "approval_consumed": True,
+            "tests_scheduled": False,
+            "write_result": write_result,
+            "inspection_error": inspection_error,
+            "next_step": "文件写入操作已返回，但写入后检查未能确认 SHA-256；保留现场并由主人检查，不自动重试。",
+        }, ensure_ascii=False, indent=2)
     return json.dumps({
         "status": "delivered",
         "approval_id": approval_id.strip(),
@@ -179,6 +208,8 @@ def execute_approved_document_delivery(approval_id: str) -> str:
         "path": pending["path"],
         "operation": pending["operation"],
         "proposed_sha256": pending["proposed_sha256"],
+        "verified_sha256": verified_sha256,
+        "verification_status": "matched",
         "write_performed": True,
         "approval_consumed": True,
         "tests_scheduled": False,
