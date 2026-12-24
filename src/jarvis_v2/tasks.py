@@ -580,8 +580,9 @@ class TaskStore:
             proposal["review_note"] = review_note.strip()[:1000]
             task["updated_at"] = applied_at
             task.setdefault("plan_revision_history", []).append({
-                "revision_id": uuid.uuid4().hex[:12], "at": applied_at,
-                "type": "owner_approved_append", "proposal_id": proposal_id,
+                **self._plan_revision_snapshot(task),
+                "at": applied_at, "type": "owner_approved_append",
+                "proposal_id": proposal_id,
                 "added_step_indices": [item["index"] for item in additions],
                 "review_note": review_note.strip()[:1000],
             })
