@@ -913,6 +913,82 @@ class TaskStoreTests(unittest.TestCase):
         self.assertNotIn("must not be persisted", str(event))
         self.assertNotIn("secret", str(event))
 
+    def test_webpage_provenance_metadata_is_persisted_without_page_content_or_tokens(self):
+        task = self.store.create("保存网页来源证据", ["读取公开资料"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "公开资料已读取",
+            tool_events=[{
+                "tool_name": "read_webpage",
+                "status": "success",
+                "result_length": 1200,
+                "result_evidence": {
+                    "kind": "webpage_read",
+                    "result_status": "read",
+                    "url": "https://example.com/research?api_key=secret#section",
+                    "final_url": "https://example.com/research?session=private",
+                    "title": "Public research source",
+                    "content_chars": 3200,
+                    "link_count": 5,
+                    "content_truncated": False,
+                    "description": "must not be persisted",
+                    "content": "private page body must not be persisted",
+                    "secret": "must not be persisted",
+                },
+            }],
+        )
+        event = saved["steps"][0]["execution_attempts"][-1]["tool_events"][0]
+        self.assertEqual(event["result_evidence"], {
+            "kind": "webpage_read",
+            "result_status": "read",
+            "url": "https://example.com/research",
+            "final_url": "https://example.com/research",
+            "title": "Public research source",
+            "content_chars": 3200,
+            "link_count": 5,
+            "content_truncated": False,
+        })
+        self.assertNotIn("secret", str(event))
+        self.assertNotIn("private page body", str(event))
+        self.assertNotIn("must not be persisted", str(event))
+
+    def test_webpage_provenance_rejects_credentials_and_non_http_urls(self):
+        task = self.store.create("过滤不安全来源", ["读取网页"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        saved = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "读取完成",
+            tool_events=[{
+                "tool_name": "read_webpage", "status": "success", "result_length": 10,
+                "result_evidence": {
+                    "kind": "webpage_read",
+                    "url": "https://user:password@example.com/private",
+                    "final_url": "file:///etc/passwd",
+                    "title": "Rejected URL evidence",
+                },
+            }],
+        )
+        evidence = saved["steps"][0]["execution_attempts"][-1]["tool_events"][0]["result_evidence"]
+        self.assertNotIn("url", evidence)
+        self.assertNotIn("final_url", evidence)
+        self.assertEqual(evidence["title"], "Rejected URL evidence")
+
+    def test_webpage_provenance_rejects_invalid_metric_types(self):
+        task = self.store.create("拒绝无效网页指标", ["读取网页"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        with self.assertRaisesRegex(ValueError, "content_chars"):
+            self.store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "读取完成",
+                tool_events=[{
+                    "tool_name": "read_webpage", "status": "success", "result_length": 10,
+                    "result_evidence": {
+                        "kind": "webpage_read", "content_chars": True,
+                    },
+                }],
+            )
+
     def test_extreme_or_non_finite_test_duration_is_persisted_as_rejected_value(self):
         for duration in (10 ** 1000, float("inf"), float("-inf"), -1.0):
             with self.subTest(duration=str(duration)[:30]):
