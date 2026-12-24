@@ -568,6 +568,19 @@ class TaskStore:
             step = next((item for item in task["steps"] if item["index"] == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            if status == "completed" and step_index == 3 and (
+                (task.get("context") or {}).get("type") == "capability_investigation"
+            ):
+                context = task.get("context") or {}
+                proposal = context.get("minimal_repair_proposal") or {}
+                diagnosis = context.get("root_cause_diagnosis") or {}
+                if (
+                    context.get("root_cause_verified") is not True
+                    or diagnosis.get("status") != "owner_confirmed"
+                    or proposal.get("status") != "owner_approved"
+                    or not (proposal.get("owner_review") or {}).get("reviewed_at")
+                ):
+                    raise ValueError("第 3 步必须先提交并由主人批准绑定已确认根因的最小修复提案")
             if status == "completed" and step.get("required_evidence"):
                 report = verify_execution_evidence(step)
                 if not report["ready_for_owner_review"]:
@@ -803,6 +816,114 @@ class TaskStore:
             else:
                 # Preserve the original owner decision while allowing idempotent registry retries.
                 pass
+            return task
+        raise ValueError("没有找到该调查任务")
+
+
+    def record_minimal_repair_proposal(self, task_id: str, proposal: dict) -> dict:
+        """Store a read-only repair proposal bound to the owner's verified diagnosis."""
+        if not isinstance(proposal, dict):
+            raise ValueError("最小修复提案必须是 JSON 对象")
+        text_fields = ("scope", "rollback_plan")
+        safe = {}
+        for key in text_fields:
+            value = proposal.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value.strip()) > 2000:
+                raise ValueError(f"提案字段 {key} 必须是 1 到 2000 个字符")
+            safe[key] = value.strip()
+        for key in ("files", "expected_changes", "risks", "validation_plan"):
+            values = proposal.get(key)
+            limit = 20 if key != "files" else 30
+            if (
+                not isinstance(values, list) or not values or len(values) > limit
+                or any(not isinstance(item, str) or not item.strip() or len(item.strip()) > 1000
+                       for item in values)
+            ):
+                raise ValueError(f"提案字段 {key} 必须是 1 到 {limit} 条非空文本")
+            safe[key] = [item.strip() for item in values]
+        for file_path in safe["files"]:
+            normalized = file_path.replace("\\", "/")
+            if (
+                normalized.startswith("/")
+                or ":" in normalized
+                or any(part in {"", ".", ".."} for part in normalized.split("/"))
+            ):
+                raise ValueError("提案文件路径必须是安全的仓库相对路径")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            context = task.get("context") or {}
+            diagnosis = context.get("root_cause_diagnosis") or {}
+            if (
+                context.get("type") != "capability_investigation"
+                or context.get("root_cause_verified") is not True
+                or diagnosis.get("status") != "owner_confirmed"
+                or (diagnosis.get("owner_review") or {}).get("status") != "approved"
+            ):
+                raise ValueError("未完成主人根因确认，不能创建正式最小修复提案")
+            binding = diagnosis.get("evidence_binding") or {}
+            if (
+                not binding.get("original_execution_attempt_id")
+                or not binding.get("reproduction_execution_attempt_id")
+                or not binding.get("target")
+                or binding.get("target") != context.get("target")
+            ):
+                raise ValueError("已确认根因缺少完整原始失败与复现证据绑定")
+            step = next((item for item in task.get("steps", []) if item.get("index") == 3), None)
+            if step is None:
+                raise ValueError("调查任务缺少最小修复提案步骤")
+            safe["proposal_id"] = str(uuid.uuid4())
+            safe["status"] = "awaiting_owner_review"
+            safe["created_at"] = self._now()
+            safe["diagnosis_binding"] = {
+                "original_execution_attempt_id": binding["original_execution_attempt_id"],
+                "reproduction_execution_attempt_id": binding["reproduction_execution_attempt_id"],
+                "target": binding["target"],
+                "diagnosis_root_cause": diagnosis.get("root_cause"),
+                "diagnosis_reviewed_at": (diagnosis.get("owner_review") or {}).get("reviewed_at"),
+            }
+            context["minimal_repair_proposal"] = safe
+            task["context"] = context
+            task["updated_at"] = self._now()
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该调查任务")
+
+    def approve_minimal_repair_proposal(self, task_id: str, review_note: str) -> dict:
+        """Record explicit owner approval; this never executes or applies the proposal."""
+        if not isinstance(review_note, str) or not review_note.strip() or len(review_note.strip()) > 2000:
+            raise ValueError("提案审阅说明必须是 1 到 2000 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            context = task.get("context") or {}
+            proposal = context.get("minimal_repair_proposal") or {}
+            diagnosis = context.get("root_cause_diagnosis") or {}
+            binding = proposal.get("diagnosis_binding") or {}
+            current = diagnosis.get("evidence_binding") or {}
+            if (
+                context.get("type") != "capability_investigation"
+                or context.get("root_cause_verified") is not True
+                or diagnosis.get("status") != "owner_confirmed"
+                or proposal.get("status") != "awaiting_owner_review"
+                or binding.get("original_execution_attempt_id") != current.get("original_execution_attempt_id")
+                or binding.get("reproduction_execution_attempt_id") != current.get("reproduction_execution_attempt_id")
+                or binding.get("target") != current.get("target")
+                or binding.get("diagnosis_reviewed_at") != (diagnosis.get("owner_review") or {}).get("reviewed_at")
+            ):
+                raise ValueError("提案缺失、已过期或与当前已确认根因不匹配")
+            proposal["status"] = "owner_approved"
+            proposal["owner_review"] = {
+                "status": "approved",
+                "note": review_note.strip(),
+                "reviewed_at": self._now(),
+            }
+            context["minimal_repair_proposal"] = proposal
+            task["context"] = context
+            task["updated_at"] = self._now()
+            self._write(tasks)
             return task
         raise ValueError("没有找到该调查任务")
 
