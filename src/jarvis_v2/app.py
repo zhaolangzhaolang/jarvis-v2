@@ -192,6 +192,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
         if path_match and digest_match:
             summary.update({
                 "kind": "file_inspection",
+                "result_status": "inspected",
                 "path": path_match.group(1)[:240],
                 "sha256": digest_match.group(1).lower(),
             })
