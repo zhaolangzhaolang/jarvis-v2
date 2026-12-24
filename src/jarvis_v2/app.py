@@ -2281,7 +2281,13 @@ def main() -> None:
                 task = task_store.confirm_investigation_root_cause(
                     parts[0].strip(), parts[1].strip()
                 )
-                print("JARVIS: 主人已确认结构化根因诊断；root_cause_verified=true。")
+                context = task.get("context") or {}
+                capability_registry.confirm_investigation_root_cause(
+                    context["capability_id"], context["capability_version"],
+                    investigation_task_id=task["id"],
+                    diagnosis=context["root_cause_diagnosis"],
+                )
+                print("JARVIS: 主人已确认结构化根因诊断；任务和能力记录均已更新。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"根因确认失败：{exc}")
             continue
