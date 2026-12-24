@@ -97,7 +97,11 @@ class ExperienceStore:
             }
             evidence = item.get("result_evidence")
             evidence_kind = evidence.get("kind") if isinstance(evidence, dict) else None
-            if safe_event["status"] == "success" and evidence_kind in _SAFE_EVIDENCE_KINDS:
+            if (
+                safe_event["status"] == "success"
+                and isinstance(evidence_kind, str)
+                and evidence_kind in _SAFE_EVIDENCE_KINDS
+            ):
                 safe_event["evidence_kind"] = evidence_kind
             safe_events.append(safe_event)
         failure_categories = list(dict.fromkeys(
@@ -176,6 +180,19 @@ class ExperienceStore:
             stale = stale or item.get("schema_version") != _SCHEMA_VERSION
             status = ("revoked" if item.get("revoked") else "stale" if stale
                       else "verified" if item.get("owner_verified") else "unverified")
+            evidence_kinds = item.get("evidence_kinds")
+            if not isinstance(evidence_kinds, list):
+                events = item.get("tool_events", [])
+                evidence_kinds = [
+                    event.get("evidence_kind") for event in events
+                    if isinstance(event, dict)
+                    and isinstance(event.get("evidence_kind"), str)
+                    and event.get("evidence_kind") in _SAFE_EVIDENCE_KINDS
+                ] if isinstance(events, list) else []
+            evidence_kinds = [
+                kind for kind in evidence_kinds
+                if isinstance(kind, str) and kind in _SAFE_EVIDENCE_KINDS
+            ]
             result.append({
                 "experience_id": item.get("experience_id"),
                 "created_at": item.get("created_at", ""),
@@ -185,10 +202,7 @@ class ExperienceStore:
                 "verification_status": item.get("verification_status", ""),
                 "failure_categories": item.get("failure_categories", []),
                 "tool_events": item.get("tool_events", []),
-                "evidence_kinds": item.get("evidence_kinds", [
-                    event.get("evidence_kind") for event in item.get("tool_events", [])
-                    if isinstance(event, dict) and event.get("evidence_kind") in _SAFE_EVIDENCE_KINDS
-                ]),
+                "evidence_kinds": evidence_kinds,
                 "related_experience_ids": item.get("related_experience_ids", []),
                 "feedback": item.get("feedback", []),
                 "status": status, "timestamp": item.get("timestamp", ""),
