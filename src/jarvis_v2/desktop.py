@@ -1758,6 +1758,7 @@ class JarvisDesktop:
         self._busy = False
         self._closed = False
         self._pending_chat_tool_names: list[str] | None = None
+        self._model_test_running = False
         self._browser_panel = BrowserPanel(root, tools, on_evidence=self._send_browser_evidence)
         self._document_delivery_panel = DocumentDeliveryPanel(root, tools)
 
@@ -1791,6 +1792,11 @@ class JarvisDesktop:
             header, text="PRIVATE INTELLIGENCE", font=("Segoe UI", 9),
             style="Jarvis.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(8, 0))
+        self.model_test_button = ttk.Button(
+            header, text="MODEL TEST", style="Jarvis.TButton",
+            command=self._test_model_connection,
+        )
+        self.model_test_button.pack(side="right", padx=(0, 8))
         ttk.Button(
             header, text="DOCS", style="Jarvis.TButton",
             command=self._open_document_delivery_panel,
@@ -1940,6 +1946,25 @@ class JarvisDesktop:
     def _open_document_delivery_panel(self) -> None:
         """Open the owner-only document diff and approval panel."""
         self._document_delivery_panel.open()
+
+    def _test_model_connection(self) -> None:
+        """Run an explicit owner-triggered model probe without blocking the UI."""
+        if self._model_test_running:
+            return
+        self._model_test_running = True
+        self.model_test_button.configure(state="disabled")
+        self.status.configure(text="正在测试模型连接；本次会发送一条最小测试请求…")
+
+        def work() -> None:
+            try:
+                result = self.brain.test_connection()
+            except Exception as exc:
+                result = f"模型连接测试失败：{type(exc).__name__}: {exc}"
+            self._queue.put(("model_test", result))
+
+        threading.Thread(
+            target=work, name="jarvis-model-connection-test", daemon=True,
+        ).start()
 
     def _open_browser_panel(self) -> None:
         """Open the dedicated browser panel without blocking the chat HUD."""
@@ -3868,6 +3893,9 @@ class JarvisDesktop:
         try:
             while True:
                 kind, value = self._queue.get_nowait()
+                if kind == "model_test":
+                    self._model_test_running = False
+                    self.model_test_button.configure(state="normal")
                 self._append("jarvis" if kind in {"answer", "task_plan", "task_work"} else "system", value)
                 if kind in {"task_plan", "error"} and self._plan_window is not None:
                     try:
