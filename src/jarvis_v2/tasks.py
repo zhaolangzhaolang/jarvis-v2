@@ -1038,7 +1038,7 @@ class TaskStore:
             or result.get("verified_sha256") != digest
             or not isinstance(approval_id, str) or not approval_id.strip()
             or not isinstance(path, str) or not path.strip() or len(path) > 300
-            or isinstance(digest, str) is False
+            or not isinstance(digest, str)
             or len(digest) != 64
             or any(char not in "0123456789abcdef" for char in digest.lower())
             or operation not in {"create", "replace"}
@@ -1048,7 +1048,14 @@ class TaskStore:
             or task_context.get("attempt_id") != attempt_id
         ):
             raise ValueError("文档交付结果缺少有效主人审批、文件哈希或任务关联信息")
-        suffix = Path(path).suffix.lower()
+        raw_path = Path(path)
+        if (
+            raw_path.is_absolute()
+            or any(part in {"", ".", ".."} for part in raw_path.parts)
+            or any(part.startswith(".") or part in {"node_modules", "dist", "build", "__pycache__"} for part in raw_path.parts)
+        ):
+            raise ValueError("文档交付路径必须是工作区内的规范相对路径")
+        suffix = raw_path.suffix.lower()
         if suffix not in {".md", ".markdown", ".txt", ".csv", ".json"}:
             raise ValueError("文档交付路径格式无效")
         tasks = self._read()
@@ -1065,7 +1072,7 @@ class TaskStore:
             )
             if attempt is None or attempt.get("status") != "reported":
                 raise ValueError("文档交付必须关联已正常报告的原始执行尝试")
-            if not attempts or attempts[-1].get("id") != attempt_id:
+            if not attempts or not isinstance(attempts[-1], dict) or attempts[-1].get("id") != attempt_id:
                 raise ValueError("已有更新的执行尝试；拒绝把旧文档交付证据关联到新尝试")
             events = attempt.setdefault("tool_events", [])
             if any(
