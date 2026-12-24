@@ -66,9 +66,11 @@ def launch_application(app_id: str) -> str:
             "不支持该应用；请先调用 list_applications 查看允许启动的应用 ID"
         )
     if os.name != "nt":
-        return "当前系统不是 Windows；此应用启动能力仅支持 Windows。"
+        raise RuntimeError("当前系统不是 Windows；此应用启动能力仅支持 Windows。")
     try:
         subprocess.Popen(list(item["command"]), shell=False, close_fds=True)
     except OSError as exc:
-        return f"启动 {item['name']} 失败：{type(exc).__name__}: {exc}"
+        raise RuntimeError(
+            f"启动 {item['name']} 失败：{type(exc).__name__}: {exc}"
+        ) from exc
     return f"已向 Windows 提交启动请求：{item['name']}。请检查桌面确认应用是否成功打开。"
