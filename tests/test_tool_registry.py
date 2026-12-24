@@ -479,5 +479,26 @@ class ToolRegistryTests(unittest.TestCase):
             )
             self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index"])
 
+    def test_model_can_verify_browser_evidence_without_changing_task_status(self):
+        import json
+        from jarvis_v2.tasks import TaskStore
+
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("检查网页", ["确认成功提示"])
+            store.record_browser_evidence(task["id"], 1, "页面显示：Saved successfully")
+            tools = ToolRegistry(task_store=store)
+            result = json.loads(tools.call_from_model("verify_browser_evidence", {
+                "task_id": task["id"], "step_index": 1, "expected_text": "saved successfully",
+            }))
+            self.assertEqual(result["status"], "matched")
+            self.assertTrue(result["read_only"])
+            self.assertTrue(result["owner_confirmation_required"])
+            self.assertEqual(store.get(task["id"])["steps"][0]["status"], "pending")
+            spec = next(item["function"] for item in tools.model_tool_specs()
+                        if item["function"]["name"] == "verify_browser_evidence")
+            self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index", "expected_text"])
+            self.assertFalse(spec["parameters"]["additionalProperties"])
+
 if __name__ == "__main__":
     unittest.main()
