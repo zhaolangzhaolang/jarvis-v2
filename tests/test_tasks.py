@@ -532,6 +532,51 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(updated["steps"][0]["status"], "pending")
 
 
+    def test_reopening_completed_prerequisite_invalidates_completed_dependents(self):
+        task = self.store.create(
+            "重新打开前置步骤时级联失效",
+            ["准备资料", "处理资料", "复核结果"],
+            step_dependencies={2: [1], 3: [2]},
+        )
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.confirm_step(task["id"], 1, "主人确认资料已准备")
+        self.store.update_step(task["id"], 2, "in_progress")
+        self.store.confirm_step(task["id"], 2, "主人确认资料已处理")
+        self.store.update_step(task["id"], 3, "in_progress")
+        completed = self.store.confirm_step(task["id"], 3, "主人确认复核完成")
+        self.assertEqual(completed["status"], "completed")
+
+        reopened = self.store.update_step(task["id"], 1, "pending")
+        self.assertEqual(reopened["status"], "pending")
+        self.assertEqual(
+            [step["status"] for step in reopened["steps"]],
+            ["pending", "pending", "pending"],
+        )
+        for step in reopened["steps"][1:]:
+            self.assertNotIn("completion_evidence", step)
+            self.assertNotIn("completion_confirmed_at", step)
+            event = step["status_history"][-1]
+            self.assertEqual(event["type"], "dependency_invalidated")
+            self.assertEqual(event["invalidated_by_step"], 1)
+
+    def test_reopening_prerequisite_is_rejected_while_dependent_attempt_runs(self):
+        task = self.store.create(
+            "保护正在执行的下游步骤",
+            ["准备资料", "处理资料"],
+            step_dependencies={2: [1]},
+        )
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.confirm_step(task["id"], 1, "主人确认资料已准备")
+        self.store.update_step(task["id"], 2, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 2)
+        before = self.store.get(task["id"])
+
+        with self.assertRaisesRegex(ValueError, "正在执行的下游步骤"):
+            self.store.update_step(task["id"], 1, "pending")
+
+        self.assertEqual(self.store.get(task["id"]), before)
+        self.assertEqual(attempt["status"], "running")
+
     def test_block_reason_is_saved_in_history_and_cleared_when_unblocked(self):
         task = self.store.create("记录阻塞原因", ["等待外部条件"])
         blocked = self.store.update_step(
