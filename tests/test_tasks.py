@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tasks import TaskStore
-from jarvis_v2.app import format_task_queue, format_task_step_context, prepare_task_step
+from jarvis_v2.app import format_task_queue, format_task_step_context, prepare_task_step, resolve_task_work_target
 from jarvis_v2.tools import ToolRegistry
 
 
@@ -1606,6 +1606,41 @@ class TaskStoreTests(unittest.TestCase):
                         store.set_step_requirements(task["id"], 1, requirements)
             with self.assertRaises(ValueError):
                 store.set_step_requirements(task["id"], 2, ["test_report"])
+
+
+class TaskWorkTargetTests(unittest.TestCase):
+    def test_explicit_task_id_is_preserved_without_global_queue_lookup(self):
+        class Store:
+            def global_ready_steps(self, *, limit):
+                raise AssertionError("explicit task selection must not query the global queue")
+
+        self.assertEqual(
+            resolve_task_work_target(Store(), "task-abc"),
+            {"task_id": "task-abc", "step_index": None},
+        )
+
+    def test_next_selects_exactly_one_globally_ready_step(self):
+        class Store:
+            def __init__(self):
+                self.limit = None
+
+            def global_ready_steps(self, *, limit):
+                self.limit = limit
+                return [{"task_id": "urgent-task", "step_index": 4}]
+
+        store = Store()
+        self.assertEqual(
+            resolve_task_work_target(store, "next"),
+            {"task_id": "urgent-task", "step_index": 4},
+        )
+        self.assertEqual(store.limit, 1)
+
+    def test_next_returns_none_when_no_step_is_eligible(self):
+        class Store:
+            def global_ready_steps(self, *, limit):
+                return []
+
+        self.assertIsNone(resolve_task_work_target(Store(), "next"))
 
 
 class TaskQueueFormattingTests(unittest.TestCase):
