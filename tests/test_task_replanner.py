@@ -216,6 +216,46 @@ class BrainTaskReplannerTests(unittest.TestCase):
                             }],
                         })
 
+    def test_owner_answer_is_persisted_without_changing_the_plan(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("调查资料", ["检查现有文件", "整理结论"])
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            store.update_step(task["id"], 1, "in_progress")
+            before = store.get(task["id"])["steps"]
+            proposal = store.save_plan_proposal(task["id"], {
+                "decision": "ask_owner",
+                "rationale": "当前资料对目标范围存在歧义，需要主人明确优先方向。",
+                "proposed_steps": [], "evidence_steps": [],
+                "questions": ["本次调查应优先覆盖 Windows 本地文件，还是同时考虑云端资料？"],
+            })
+            updated = store.respond_to_plan_proposal_question(
+                task["id"], proposal["proposal_id"],
+                "先只覆盖 Windows 本地文件，云端资料暂时不纳入。",
+            )
+            saved = updated["plan_proposals"][-1]
+            self.assertEqual(saved["status"], "owner_responded")
+            self.assertEqual(saved["owner_response"]["question"], proposal["questions"][0])
+            self.assertIn("Windows 本地文件", saved["owner_response"]["response"])
+            self.assertEqual(updated["steps"], before)
+            with self.assertRaisesRegex(ValueError, "已经回答"):
+                store.respond_to_plan_proposal_question(
+                    task["id"], proposal["proposal_id"], "再次回答同一个问题。",
+                )
+
+    def test_ask_owner_requires_exactly_one_clear_question(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("调查资料", ["检查现有文件"])
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            store.update_step(task["id"], 1, "in_progress")
+            with self.assertRaisesRegex(ValueError, "一个清晰的问题"):
+                store.save_plan_proposal(task["id"], {
+                    "decision": "ask_owner",
+                    "rationale": "当前资料对目标范围存在歧义，需要主人明确优先方向。",
+                    "questions": [],
+                })
+
     def test_evidence_steps_are_rejected_for_other_decisions(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
@@ -227,6 +267,36 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     "rationale": "需要主人决定是否扩大本次调查的范围。",
                     "evidence_steps": [{"description": "只读检查文件"}],
                 })
+
+    def test_replanner_includes_saved_owner_answers_in_next_brain_context(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("调查资料", ["检查现有文件"])
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            store.update_step(task["id"], 1, "in_progress")
+            proposal = store.save_plan_proposal(task["id"], {
+                "decision": "ask_owner",
+                "rationale": "调查范围需要主人明确。",
+                "questions": ["本次是否仅调查本地文件？"],
+            })
+            store.respond_to_plan_proposal_question(
+                task["id"], proposal["proposal_id"], "是，仅调查本地文件。",
+            )
+            brain = FakeBrain(json.dumps({
+                "decision": "continue",
+                "rationale": "主人已经明确范围，可以按现有计划继续。",
+                "proposed_steps": [], "evidence_steps": [], "questions": [],
+            }, ensure_ascii=False))
+            current = store.get(task["id"])
+            BrainTaskReplanner(brain, store).propose(
+                current, current["steps"][0],
+                {"status": "reported", "summary": "本地检查完成", "tool_events": []},
+                {"status": "needs_review", "ready_for_owner_review": False, "issues": []},
+                {"decision": "continue", "recommended_action": "继续现有步骤", "reason": "范围已明确"},
+            )
+            prompt = brain.messages[1]["content"]
+            self.assertIn("owner_answers", prompt)
+            self.assertIn("是，仅调查本地文件。", prompt)
 
     def test_structural_revision_is_rejected_before_evidence_is_ready(self):
         with tempfile.TemporaryDirectory() as home:
