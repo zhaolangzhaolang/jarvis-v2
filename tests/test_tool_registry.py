@@ -830,6 +830,8 @@ class ToolRegistryTests(unittest.TestCase):
                 if item["function"]["name"] == "prepare_document_delivery"
             )
             self.assertEqual(spec["parameters"]["required"], ["path", "content"])
+            self.assertIn("task_id", spec["parameters"]["properties"])
+            self.assertIn("step_index", spec["parameters"]["properties"])
             self.assertFalse(spec["parameters"]["additionalProperties"])
             self.assertNotIn("write_file", spec["parameters"]["properties"])
 
