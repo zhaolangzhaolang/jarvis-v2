@@ -98,7 +98,8 @@ class BrainTaskReplanner:
             "其他 decision 不得包含步骤。"
             "新增步骤编号由系统分配；depends_on只能引用当前已有步骤或更早提出的新增步骤。"
             "不得修改、删除、重排或重新解释任何既有步骤；已完成步骤必须原样保留。"
-            "不得把工具报告等同于证据核验通过，不得将complete解释为任务已完成。"
+            "不得把工具报告等同于证据核验通过；complete 只能表示建议主人审阅任务是否可结束，"
+            "且必须先通过证据核验并达到主人审阅门槛，绝不代表任务已完成。"
             "若证据不足、工具失败或存在能力缺口，应选择gather_evidence或ask_owner，"
             "并明确下一项只读调查/需要主人决定的事项；不要假设已经获得新的权限。"
             "选择 ask_owner 时必须只提出一个简洁、具体、可回答的问题，不得同时夹带多个独立问题。"
@@ -132,6 +133,12 @@ class BrainTaskReplanner:
             and execution_review.get("decision") == "owner_review"
         ):
             raise ValueError("当前证据尚未达到主人审阅门槛；暂不接受计划结构调整")
+        if decision == "complete" and not (
+            verification.get("status") == "evidence_verified"
+            and verification.get("ready_for_owner_review") is True
+            and execution_review.get("decision") == "owner_review"
+        ):
+            raise ValueError("任务结束建议必须先通过证据核验并达到主人审阅门槛")
         if not isinstance(rationale, str) or not 10 <= len(rationale.strip()) <= 1000:
             raise ValueError("大脑返回的动态规划理由长度无效")
         if not isinstance(proposed_steps, list) or len(proposed_steps) > 10:
