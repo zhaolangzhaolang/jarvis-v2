@@ -409,6 +409,48 @@ class TaskStore:
         self._write(tasks)
         return task
 
+    def approve_plan(self, task_id: str, review_note: str) -> dict:
+        """Record explicit owner review and make an untouched plan eligible for scheduling."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 不能为空")
+        if not isinstance(review_note, str) or not 10 <= len(review_note.strip()) <= 1000:
+            raise ValueError("计划审阅说明必须为 10 到 1000 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            steps = task.get("steps", [])
+            if task.get("status") != "pending" or not isinstance(steps, list) or not steps:
+                raise ValueError("只有尚未开始的 pending 计划可以进行主人审阅")
+            if any(
+                not isinstance(step, dict)
+                or step.get("status") != "pending"
+                or step.get("execution_attempts")
+                for step in steps
+            ):
+                raise ValueError("计划已有步骤状态变化或执行尝试，不能作为未开始计划批准")
+            if task.get("plan_approval", {}).get("status") == "approved":
+                raise ValueError("该计划已经由主人批准")
+            approved_at = self._now()
+            approval = {
+                "status": "approved",
+                "approved_at": approved_at,
+                "review_note": review_note.strip()[:1000],
+            }
+            task["plan_approval"] = approval
+            task["status"] = "in_progress"
+            task["updated_at"] = approved_at
+            history = task.setdefault("status_history", [])
+            history.append({
+                "type": "owner_plan_approved",
+                "at": approved_at,
+                "review_note": review_note.strip()[:1000],
+            })
+            task["status_history"] = history[-100:]
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
+
     def set_priority(self, task_id: str, priority: str) -> dict:
         """Change a task's scheduling priority with an auditable history event."""
         if not isinstance(priority, str) or priority not in {"urgent", "high", "normal", "low"}:
