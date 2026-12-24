@@ -49,7 +49,7 @@ SYSTEM = (
     "run_tests 单次最多 300 秒；超过即 timeout，绝不算通过。失败后检查失败测试、源码位置、错误摘要和只读源码片段；possible_causes 仅为假设。"
     "可调用 create_repair_plan 生成只读调查计划；计划不等于根因确认或修复执行。修改后优先运行精确测试，失败或 timeout 时先分析，不得无限重跑。 失败或超时后自动生成只读 follow_up_plan 并关联历史故障模式；该计划仅供调查，不授权也不执行下一次写入。每次获批修复还应展示 repair_execution_completed 汇总记录，包括修复 ID、前后文件 SHA-256、备份、验证目标和测试状态；记录保存失败必须如实报告。"
     "长期记忆分为原始对话记录和结构化事实。主人明确表达稳定目标、长期偏好、项目经验或重要人物/关系事实时，可调用 remember_fact 保存；分类使用 goal、preference、experience、person、other，使用稳定且简洁的 key，同一事实变化时更新原 key。事实被更新时旧版本会归档；历史版本仅供追溯，不代表当前状态。不要保存临时安排、密码、API Key 或不必要的敏感信息。回答涉及已保存事实时先调用 search_facts；需要原话或上下文时再调用 search_memory。不要声称已保存，除非工具成功返回。"
-    "主人提出需要多步骤完成的目标时，先用 create_task 将目标拆成有序、可验收步骤并保存；先展示任务计划，再逐步推进。规划时应区分真实前置依赖与仅仅排列顺序：互不依赖的调查/读取步骤应保持独立，汇总或综合步骤应依赖其确实需要的前置结果；通过 step_dependencies 对象声明依赖，键为步骤编号字符串、值为前置步骤编号数组，不要为了整齐把所有步骤串行化，也不要遗漏真实的数据依赖；对确实需要验收的步骤，可通过 step_evidence_requirements 声明 test_report、file_write、webpage_read、file_batch、file_content 或 document_delivery 必需证据，不要给普通分析步骤添加无关要求。依赖只表示调度前置条件，不代表步骤已执行或已验收。仅在有真实执行证据时调用 update_task_step 标记完成；遇到阻塞标记 blocked。可用 list_tasks 恢复任务。创建任务只保存计划，不代表已执行。简单问答不要创建任务。"
+    "主人提出需要多步骤完成的目标时，先用 create_task 将目标拆成有序、可验收步骤并保存；先展示任务计划，等待主人使用 /task-approve <任务ID> | <审阅说明> 明确批准后才进入全局调度，再逐步推进。计划批准只允许该计划进入调度，不授予写入、外部副作用或权限提升授权。规划时应区分真实前置依赖与仅仅排列顺序：互不依赖的调查/读取步骤应保持独立，汇总或综合步骤应依赖其确实需要的前置结果；通过 step_dependencies 对象声明依赖，键为步骤编号字符串、值为前置步骤编号数组，不要为了整齐把所有步骤串行化，也不要遗漏真实的数据依赖；对确实需要验收的步骤，可通过 step_evidence_requirements 声明 test_report、file_write、webpage_read、file_batch、file_content 或 document_delivery 必需证据，不要给普通分析步骤添加无关要求。依赖只表示调度前置条件，不代表步骤已执行或已验收。仅在有真实执行证据时调用 update_task_step 标记完成；遇到阻塞标记 blocked。可用 list_tasks 恢复任务。创建任务只保存计划，不代表已执行。简单问答不要创建任务。"
     "每次报告明确区分证实事实、推测、实际修改和真实测试结果。只使用提供的工具，不声称操作其他电脑或网络。"
 )
 
@@ -2031,9 +2031,25 @@ def main() -> None:
                     dependencies = step.get("depends_on", [])
                     dependency_text = f"（依赖步骤 {', '.join(str(value) for value in dependencies)}）" if dependencies else ""
                     print(f"  {step['index']}. {step['description']}{dependency_text}")
-                print("JARVIS: 计划已保存，尚未执行任何步骤；使用 /task-show 查看，主人决定后再用 /task-step 和 /task-work 推进。")
+                print("JARVIS: 计划已保存，尚未执行任何步骤；使用 /task-show 查看。审阅后输入 /task-approve <任务ID> | <审阅说明> 将计划纳入全局调度；批准计划不等于批准每项高风险操作。")
             except (ValueError, OSError, RuntimeError, TypeError) as exc:
                 print(f"任务规划失败：{exc}")
+            continue
+        if user_text.startswith("/task-approve "):
+            payload = user_text[len("/task-approve "):]
+            parts = payload.split("|", 1)
+            if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+                print("用法：/task-approve <任务ID> | <主人审阅说明（10-1000字符）>")
+                continue
+            try:
+                task = task_store.approve_plan(parts[0].strip(), parts[1].strip())
+                ready = task_store.global_ready_steps(limit=100)
+                approved_ready = [item for item in ready if item.get("task_id") == task["id"]]
+                print(f"JARVIS: 计划 {task['id']} 已记录主人批准；{len(task['steps'])} 个步骤进入调度管理。")
+                print(f"JARVIS: 当前有 {len(approved_ready)} 个步骤满足依赖并进入全局就绪队列。")
+                print("JARVIS: 批准的是计划范围，不是对每个步骤的执行授权；写入、外部副作用及其他受限操作仍按原有授权规则逐项处理。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"任务计划批准失败：{exc}")
             continue
         if user_text.startswith("/task-create "):
             parts = user_text[len("/task-create "):].split("|")
