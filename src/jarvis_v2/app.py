@@ -577,7 +577,24 @@ def prepare_task_step(
     ):
         raise ValueError("步骤编号必须是正整数")
     if step_index is None:
-        step = next(iter(ready_steps), task["next_step"])
+        def requires_owner_review(candidate: dict) -> bool:
+            candidate_attempts = candidate.get("execution_attempts", [])
+            if any(item.get("status") == "running" for item in candidate_attempts):
+                return True
+            if candidate.get("status") != "in_progress" or not candidate_attempts:
+                return False
+            latest = candidate_attempts[-1]
+            if latest.get("status") in {"reported", "failed"}:
+                return True
+            if latest.get("status") == "interrupted":
+                authorization = latest.get("retry_authorization")
+                return not isinstance(authorization, dict) or bool(authorization.get("consumed_at"))
+            return False
+
+        step = next(
+            (candidate for candidate in ready_steps if not requires_owner_review(candidate)),
+            next(iter(ready_steps), task["next_step"]),
+        )
     else:
         step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
         if step is None:
