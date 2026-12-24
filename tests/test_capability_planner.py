@@ -126,11 +126,11 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertEqual(result["routes"], [])
         self.assertEqual(CapabilityPlanner.selected_tool_names(result), [])
 
-    def test_known_unavailable_capability_does_not_expose_unrelated_tools(self):
-        result = self.planner.plan("请帮我发一封邮件并查看日历会议")
+    def test_mixed_supported_and_unsupported_goal_keeps_only_supported_route(self):
+        result = self.planner.plan("请帮我发一封邮件，再计算 2+2")
         selected = CapabilityPlanner.selected_tool_names(result)
-        self.assertEqual(selected, [])
-        self.assertIsNotNone(selected)
+        self.assertIn("email", result["capability_gaps"])
+        self.assertEqual(selected, ["calc"])
 
     def test_unknown_goal_returns_no_match_and_prompt_explains_gap(self):
         result = self.planner.plan("帮我设计一个全新的实体机器人动作")
