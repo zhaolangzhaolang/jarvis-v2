@@ -187,10 +187,8 @@ class BrowserController:
 
     @staticmethod
     def _error(exc: Exception) -> str:
-        return json.dumps(
-            {"status": "error", "error": f"{type(exc).__name__}: {exc}"},
-            ensure_ascii=False,
-        )
+        """Propagate browser failures so ToolRegistry records a failed call."""
+        raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
 
     def _submit(self, action: str, argument: Any = None) -> str:
         with self._lock:
@@ -249,7 +247,7 @@ class BrowserController:
                 try:
                     future.set_result(self._dispatch(context, action, argument))
                 except Exception as exc:
-                    future.set_result(self._error(exc))
+                    future.set_exception(exc)
         except Exception as exc:
             self._startup_error = (
                 f"无法启动或维持浏览器会话：{type(exc).__name__}: {exc}"

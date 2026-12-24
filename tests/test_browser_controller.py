@@ -284,11 +284,10 @@ class BrowserControllerTests(unittest.TestCase):
         self.assertFalse(route.continued)
 
     def test_local_fixture_navigation_requires_loopback_http_and_is_not_a_tool(self):
-        rejected_host = json.loads(self.controller.navigate_local_fixture("http://localhost:8080/test"))
-        rejected_scheme = json.loads(self.controller.navigate_local_fixture("https://127.0.0.1:8080/test"))
-        self.assertEqual(rejected_host["status"], "error")
-        self.assertEqual(rejected_scheme["status"], "error")
-        self.assertIn("127.0.0.1", rejected_host["error"])
+        with self.assertRaisesRegex(RuntimeError, "127.0.0.1"):
+            self.controller.navigate_local_fixture("http://localhost:8080/test")
+        with self.assertRaisesRegex(RuntimeError, "127.0.0.1"):
+            self.controller.navigate_local_fixture("https://127.0.0.1:8080/test")
         with patch.object(self.controller, "_submit", return_value='{"status":"navigated"}') as submit:
             result = self.controller.navigate_local_fixture("http://127.0.0.1:8080/test")
         self.assertEqual(json.loads(result)["status"], "navigated")
@@ -306,9 +305,8 @@ class BrowserControllerTests(unittest.TestCase):
 
     def test_invalid_navigation_url_is_rejected_before_starting_browser(self):
         with patch("jarvis_v2.browser_controller._validate_browser_url", side_effect=ValueError("blocked")):
-            result = json.loads(self.controller.navigate("http://127.0.0.1"))
-        self.assertEqual(result["status"], "error")
-        self.assertIn("blocked", result["error"])
+            with self.assertRaisesRegex(RuntimeError, "blocked"):
+                self.controller.navigate("http://127.0.0.1")
         self.assertIsNone(self.controller._thread)
 
 
