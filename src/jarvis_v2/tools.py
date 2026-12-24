@@ -1,6 +1,8 @@
 """Small, explicit tool registry callable by the model."""
 from __future__ import annotations
 import ast
+import csv
+import io
 import json
 import operator
 import re
@@ -493,9 +495,9 @@ class ToolRegistry:
             inspected = self.inspect_file(path)
             match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
             current_sha256 = match.group(1) if match else None
-            content_marker = "--- 文件内容开始 ---\\n"
+            content_marker = "--- 文件内容开始 ---\n"
             content_start = inspected.find(content_marker)
-            content_end = inspected.rfind("\\n--- 文件内容结束 ---")
+            content_end = inspected.rfind("\n--- 文件内容结束 ---")
             if (
                 current_sha256 != delivery.get("sha256")
                 or content_start < 0
@@ -516,15 +518,15 @@ class ToolRegistry:
             required = expectation["required_sections"]
             if suffix in {".md", ".markdown"}:
                 observed = {
-                    " ".join(re.sub(r"^\\s{0,3}#{1,6}\\s+", "", line).strip().rstrip("#").split()).casefold()
+                    " ".join(re.sub(r"^\s{0,3}#{1,6}\s+", "", line).strip().rstrip("#").split()).casefold()
                     for line in content.splitlines()
-                    if re.match(r"^\\s{0,3}#{1,6}\\s+", line)
+                    if re.match(r"^\s{0,3}#{1,6}\s+", line)
                 }
             elif suffix == ".txt":
                 observed = {" ".join(line.split()).casefold() for line in content.splitlines() if line.strip()}
             elif suffix == ".csv":
-                import csv
-                import io
+
+
 
                 rows = list(csv.reader(io.StringIO(content, newline=""), strict=True))
                 observed = {" ".join(cell.split()).casefold() for cell in rows[0]} if rows else set()
@@ -541,7 +543,7 @@ class ToolRegistry:
                 if item.casefold() not in observed
             ]
             status = "matched" if not missing else "not_matched"
-        except (OSError, ValueError, UnicodeError, csv.Error if False else ValueError) as exc:
+        except (OSError, ValueError, UnicodeError, csv.Error) as exc:
             return json.dumps({
                 "status": "inconclusive",
                 "reason": f"无法安全解析当前文档：{type(exc).__name__}",
