@@ -753,6 +753,13 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    if step.get("execution_policy") == "read_only_evidence":
+        prompt += (
+            "\n\n本步骤属于主人批准的只读证据收集。只可读取、搜索、检查本地文件，"
+            "读取网页或查看浏览器页面与控件；不得运行测试或命令、写入或修改文件、"
+            "启动应用、点击链接、填写或提交网页表单、复制剪贴板，或执行任何会改变外部状态的操作。"
+            "若现有只读工具不足以收集所需证据，说明具体缺口并停止，不得尝试其他工具。"
+        )
     task_id = task.get("id")
     if isinstance(task_id, str) and task_id.strip():
         prompt += (
