@@ -42,6 +42,13 @@ def check_desktop_shell() -> dict[str, Any]:
                 app = JarvisDesktop(root, brain, memory, tools)
                 root.update_idletasks()
                 root.update()
+                app._open_document_delivery_panel()
+                root.update_idletasks()
+                root.update()
+                if app._document_delivery_panel.window is None or not app._document_delivery_panel.window.winfo_exists():
+                    raise RuntimeError("文档交付主人审批面板未能初始化")
+                app._document_delivery_panel.close()
+                root.update_idletasks()
                 if not root.winfo_exists():
                     raise RuntimeError("JARVIS 桌面窗口初始化后未保持有效")
                 app.close()
@@ -50,7 +57,7 @@ def check_desktop_shell() -> dict[str, Any]:
                 return {
                     "name": "Desktop HUD",
                     "status": "ok",
-                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板和聊天输入区已初始化、完成事件刷新并正常关闭。",
+                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板、聊天输入区和文档交付主人审批面板已初始化、完成事件刷新并正常关闭。",
                 }
             finally:
                 if previous_home is None:
