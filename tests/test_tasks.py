@@ -867,5 +867,49 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "步骤编号不存在"):
                 store.browser_task_context(task["id"], 2)
 
+    def test_browser_evidence_verification_records_match_without_completing_step(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("检查网页状态", ["确认页面出现成功提示"])
+            store.record_browser_evidence(task["id"], 1, "页面标题：订单状态\n正文：操作已保存")
+            result = store.verify_browser_evidence(task["id"], 1, "操作已保存")
+            saved = store.get(task["id"])
+            self.assertEqual(result["status"], "matched")
+            self.assertEqual(result["method"], "case_insensitive_whitespace_normalized_substring")
+            self.assertFalse(result["task_step_status_changed"])
+            self.assertFalse(result["browser_actions_performed"])
+            self.assertTrue(result["owner_confirmation_required"])
+            self.assertEqual(saved["steps"][0]["status"], "pending")
+            self.assertEqual(saved["steps"][0]["browser_verifications"][-1]["id"], result["id"])
+            reopened = TaskStore(home).get(task["id"])
+            self.assertEqual(reopened["steps"][0]["browser_verifications"][-1]["status"], "matched")
+
+    def test_browser_evidence_verification_distinguishes_mismatch_and_truncation(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("检查状态", ["复查页面"])
+            store.record_browser_evidence(task["id"], 1, "页面仍在加载")
+            mismatch = store.verify_browser_evidence(task["id"], 1, "已完成")
+            self.assertEqual(mismatch["status"], "not_matched")
+            store.record_browser_evidence(task["id"], 1, "部分页面内容")
+            data = store._read()
+            data[0]["steps"][0]["browser_evidence"][-1]["truncated"] = True
+            store._write(data)
+            uncertain = store.verify_browser_evidence(task["id"], 1, "已完成")
+            self.assertEqual(uncertain["status"], "inconclusive")
+            self.assertTrue(uncertain["evidence_truncated"])
+            self.assertEqual(store.get(task["id"])["steps"][0]["status"], "pending")
+
+    def test_browser_evidence_verification_rejects_invalid_expectations(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("校验参数", ["复查"])
+            for value in ("", "  ", "x" * 301, None):
+                with self.subTest(value=value):
+                    with self.assertRaises(ValueError):
+                        store.verify_browser_evidence(task["id"], 1, value)
+            with self.assertRaises(ValueError):
+                store.verify_browser_evidence(task["id"], True, "文本")
+
 if __name__ == "__main__":
     unittest.main()
