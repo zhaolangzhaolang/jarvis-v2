@@ -29,7 +29,11 @@ def _tool_outcome_summary(events: object) -> list[dict]:
             interpretation = "call_failed"
         elif operation_status in {
             "failed", "timeout", "verification_error", "invalid_report",
-            "not_matched", "mismatch", "incomplete_batch", "error",
+            "not_matched", "mismatch", "incomplete_batch", "tests_not_passed",
+            "no_batch", "no_files", "inconclusive", "preflight_failed",
+            "write_failed", "partial_write_failure", "audit_log_failed",
+            "verification_failed", "verification_timeout", "changed",
+            "unavailable", "not_written", "error",
         }:
             interpretation = "returned_failure"
         elif operation_status in {"passed", "written", "matched", "read", "closed"}:
