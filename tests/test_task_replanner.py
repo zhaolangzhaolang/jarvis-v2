@@ -304,7 +304,9 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(proposal["evidence_steps"][0]["required_evidence"],
                              ["file_inspection"])
             replanner_prompt = brain.messages[1]["content"]
-            self.assertIn("file_inspection、file_batch、file_content", replanner_prompt)
+            self.assertIn("required_evidence 只能使用 file_inspection", replanner_prompt)
+            self.assertIn("file_batch 仅适用于已有主人批准批次", replanner_prompt)
+            self.assertIn("file_content 仅适用于主人明确确认", replanner_prompt)
             self.assertIn("不得提出网页读取、网络访问", replanner_prompt)
             self.assertIn("只读工具白名单约束", replanner_prompt)
 
@@ -313,7 +315,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             store = TaskStore(home)
             task = store.create("目标", ["步骤一"])
             store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
-            for evidence_type in ("webpage_read", "test_report"):
+            for evidence_type in ("webpage_read", "test_report", "file_batch", "file_content"):
                 with self.subTest(evidence_type=evidence_type):
                     with self.assertRaisesRegex(ValueError, "本地只读文件证据类型"):
                         store.save_plan_proposal(task["id"], {
