@@ -217,6 +217,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                 if (
                     candidate and len(candidate) <= 240
                     and not candidate.startswith("/")
+                    and not re.match(r"^[A-Za-z]:", candidate)
                     and "\\" not in candidate
                     and all(part not in {"", ".", ".."} for part in parts)
                     and not any(ord(char) < 32 for char in candidate)
@@ -1008,7 +1009,8 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                                     continue
                                 parts = candidate.split("/")
                                 if (
-                                    candidate.startswith("/") or "\\" in candidate
+                                    candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate)
+                                    or "\\" in candidate
                                     or any(part in {"", ".", ".."} for part in parts)
                                     or any(ord(char) < 32 for char in candidate)
                                 ):
