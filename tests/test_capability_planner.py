@@ -12,6 +12,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
+            {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览文件变更"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
             {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
@@ -67,6 +68,31 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("read_webpage", names)
         self.assertIn("prepare_repair_change", names)
         self.assertNotIn("write_file", names)
+
+
+    def test_routes_markdown_and_csv_document_delivery_language(self):
+        for goal in (
+            "把调研结果整理成 Markdown 文档",
+            "将资料汇总并导出为 CSV",
+            "生成 JSON 格式的研究报告",
+        ):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("file_change", result["matched_categories"])
+                self.assertTrue({
+                    "inspect_file", "preview_file_change", "prepare_repair_change",
+                }.issubset(names))
+                self.assertNotIn("write_file", names)
+
+    def test_routes_web_research_synonyms_with_document_output(self):
+        result = self.planner.plan("调研公开网页资料，并整理成 Markdown 文档")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("browser", result["matched_categories"])
+        self.assertIn("file_change", result["matched_categories"])
+        self.assertIn("browser_navigate", names)
+        self.assertIn("read_webpage", names)
+        self.assertIn("prepare_repair_change", names)
 
     def test_routes_browser_goals_to_real_browser_tools(self):
         result = self.planner.plan("请打开浏览器网页并检查当前页面，再点击继续链接")
