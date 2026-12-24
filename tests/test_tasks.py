@@ -12,6 +12,33 @@ from jarvis_v2.tools import ToolRegistry
 
 
 class TaskStoreTests(unittest.TestCase):
+    def test_owner_approval_moves_untouched_plan_into_global_ready_queue(self):
+        task = self.store.create("完成一个目标", ["只读调查", "整理结果"], step_dependencies={2: [1]})
+        self.assertEqual(self.store.global_ready_steps(), [])
+        approved = self.store.approve_plan(task["id"], "已审阅目标、步骤范围、依赖关系和验收方式。")
+        self.assertEqual(approved["status"], "in_progress")
+        self.assertEqual(approved["plan_approval"]["status"], "approved")
+        self.assertEqual(
+            approved["plan_approval"]["review_note"],
+            "已审阅目标、步骤范围、依赖关系和验收方式。",
+        )
+        ready = self.store.global_ready_steps()
+        self.assertEqual([(item["task_id"], item["step_index"]) for item in ready], [(task["id"], 1)])
+
+    def test_plan_approval_requires_owner_review_and_untouched_plan(self):
+        task = self.store.create("目标", ["步骤一"])
+        with self.assertRaisesRegex(ValueError, "10 到 1000"):
+            self.store.approve_plan(task["id"], "批准")
+        self.store.update_step(task["id"], 1, "in_progress")
+        with self.assertRaisesRegex(ValueError, "状态变化或执行尝试"):
+            self.store.approve_plan(task["id"], "已审阅计划范围和执行边界。")
+
+    def test_plan_cannot_be_approved_twice(self):
+        task = self.store.create("目标", ["步骤一"])
+        self.store.approve_plan(task["id"], "已审阅计划范围和执行边界。")
+        with self.assertRaisesRegex(ValueError, "只有尚未开始"):
+            self.store.approve_plan(task["id"], "再次批准该计划。")
+
     def _completed_investigation_reproduction(self):
         task = self.store.create(
             "调查能力验收失败",
