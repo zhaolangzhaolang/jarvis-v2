@@ -1571,6 +1571,7 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
 
             self.assertEqual(record["path"], "reports/research.md")
             self.assertTrue(record["owner_approved"])
+            self.assertTrue(record["post_write_verified"])
             self.assertEqual(step["status"], "in_progress")
             self.assertEqual(verification["status"], "evidence_verified")
             self.assertTrue(verification["ready_for_owner_review"])
