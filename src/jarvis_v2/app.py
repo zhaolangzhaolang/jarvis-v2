@@ -587,8 +587,15 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                         if isinstance(exit_code, int) and not isinstance(exit_code, bool):
                             safe_evidence["exit_code"] = exit_code
                         duration = evidence.get("duration_seconds")
-                        if isinstance(duration, (int, float)) and not isinstance(duration, bool) and math.isfinite(duration):
-                            safe_evidence["duration_seconds"] = max(0, min(float(duration), 86400))
+                        if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+                            try:
+                                normalized_duration = float(duration)
+                            except (OverflowError, TypeError, ValueError):
+                                normalized_duration = None
+                            if normalized_duration is not None and math.isfinite(normalized_duration):
+                                safe_evidence["duration_seconds"] = max(
+                                    0, min(normalized_duration, 86400)
+                                )
                         write_performed = evidence.get("write_performed")
                         if isinstance(write_performed, bool):
                             safe_evidence["write_performed"] = write_performed
