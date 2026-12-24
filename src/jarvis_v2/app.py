@@ -117,6 +117,25 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                     "title": title,
                 })
             return summary
+    if tool_name == "read_webpage":
+        try:
+            webpage_result = json.loads(raw)
+        except (TypeError, ValueError):
+            webpage_result = None
+        if isinstance(webpage_result, dict) and webpage_result.get("status") == "read":
+            content = webpage_result.get("content")
+            links = webpage_result.get("links")
+            summary.update({
+                "kind": "webpage_read",
+                "result_status": "read",
+                "url": _summarize_browser_url(webpage_result.get("url", "")),
+                "final_url": _summarize_browser_url(webpage_result.get("final_url", "")),
+                "title": str(webpage_result.get("title", ""))[:300],
+                "content_chars": len(content) if isinstance(content, str) else 0,
+                "link_count": len(links) if isinstance(links, list) else 0,
+                "content_truncated": webpage_result.get("content_truncated") is True,
+            })
+            return summary
     if tool_name == "close_browser":
         summary.update({
             "kind": "browser_session",
@@ -456,6 +475,16 @@ def format_tool_result_evidence(event: dict) -> str | None:
             f"目标：{evidence.get('path', 'unknown')}；"
             f"实际写入：{'是' if evidence.get('write_performed') else '否'}"
         )
+    if kind == "webpage_read":
+        return (
+            f"公开网页读取：{evidence.get('result_status', 'unknown')}；"
+            f"网页标题（外部不可信）：{evidence.get('title', 'unknown')}；"
+            f"来源 URL：{evidence.get('url', 'unknown')}；"
+            f"最终 URL：{evidence.get('final_url', 'unknown')}；"
+            f"正文字符：{evidence.get('content_chars', 0)}；"
+            f"链接：{evidence.get('link_count', 0)}；"
+            f"正文截断：{'是' if evidence.get('content_truncated') else '否'}"
+        )
     if kind == "browser_navigation":
         http_status = evidence.get("http_status", "unknown")
         return (
@@ -751,10 +780,21 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                         evidence = event.get("result_evidence")
                         if isinstance(evidence, dict):
                             safe_evidence = {}
-                            for key in ("kind", "result_status", "target", "path"):
+                            for key in (
+                                "kind", "result_status", "target", "path",
+                                "url", "final_url", "requested_destination", "title",
+                            ):
                                 value = evidence.get(key)
                                 if isinstance(value, str):
-                                    safe_evidence[key] = value[:120]
+                                    safe_evidence[key] = value[:300 if key == "title" else 2048 if key in {"url", "final_url", "requested_destination"} else 120]
+                            for key in ("content_chars", "link_count", "control_count", "http_status"):
+                                value = evidence.get(key)
+                                if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                                    safe_evidence[key] = value
+                            for key in ("content_truncated", "controls_truncated"):
+                                value = evidence.get(key)
+                                if isinstance(value, bool):
+                                    safe_evidence[key] = value
                             for key in ("sha256", "before_sha256", "after_sha256",
                                         "current_sha256", "proposed_sha256"):
                                 value = evidence.get(key)
