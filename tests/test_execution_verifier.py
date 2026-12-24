@@ -241,6 +241,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
             lambda b: b["latest_verification"]["files"][0].update({"status": "changed"}),
             lambda b: b["latest_verification"]["files"][0].update({"current_sha256": "e" * 64}),
             lambda b: b["latest_verification"].update({"files": []}),
+            lambda b: b["latest_verification"].update({"file_count": True}),
         ):
             import copy
             candidate = copy.deepcopy(valid_batch)
