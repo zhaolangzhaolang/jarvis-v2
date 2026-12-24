@@ -152,14 +152,14 @@ def execute_approved_repair(approval_id: str) -> str:
     if pending is None:
         raise ValueError("授权不存在、已使用或已过期；请重新检查并生成预览")
 
-    try:
-        record_repair_approval_decision(
-            approval_id, str(pending["path"]), str(pending["test_target"]),
-            "approved_for_execution",
-            pending.get("task_context") if isinstance(pending.get("task_context"), dict) else None,
-        )
-    except (OSError, ValueError):
-        pass
+    # Approval persistence is a prerequisite for every workspace write.
+    # The one-time token has already been consumed, so a failed audit write
+    # cannot be retried with the same approval or proceed without durable evidence.
+    record_repair_approval_decision(
+        approval_id, str(pending["path"]), str(pending["test_target"]),
+        "approved_for_execution",
+        pending.get("task_context") if isinstance(pending.get("task_context"), dict) else None,
+    )
 
     if pending.get("operation") == "create":
         preview = json.loads(preview_workspace_file_creation(
