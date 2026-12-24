@@ -577,6 +577,13 @@ def format_tool_result_evidence(event: dict) -> str | None:
 
 
 
+def prepare_task_work_target(task_store: TaskStore, target: dict) -> dict:
+    """Prepare the exact step selected by the global queue."""
+    return prepare_task_step(
+        task_store, target["task_id"], step_index=target["step_index"],
+    )
+
+
 def resolve_task_work_target(task_store: TaskStore, task_argument: str) -> dict | None:
     """Resolve an explicit task ID or the next globally eligible step."""
     argument = task_argument.strip()
@@ -2225,7 +2232,7 @@ def main() -> None:
                 expected_step_index = target["step_index"]
                 if expected_step_index is not None:
                     print(f"JARVIS: 全局调度选择任务 {task_id} 的第 {expected_step_index} 步；本次只执行一个步骤。")
-                prepared = prepare_task_step(task_store, task_id)
+                prepared = prepare_task_work_target(task_store, target)
                 task, step = prepared["task"], prepared["step"]
                 if expected_step_index is not None and (
                     prepared.get("status") != "ready" or step.get("index") != expected_step_index

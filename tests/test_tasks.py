@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tasks import TaskStore
-from jarvis_v2.app import format_task_queue, format_task_step_context, prepare_task_step, resolve_task_work_target
+from jarvis_v2.app import format_task_queue, format_task_step_context, prepare_task_step, resolve_task_work_target, prepare_task_work_target
 from jarvis_v2.tools import ToolRegistry
 
 
@@ -1606,6 +1606,16 @@ class TaskStoreTests(unittest.TestCase):
                         store.set_step_requirements(task["id"], 1, requirements)
             with self.assertRaises(ValueError):
                 store.set_step_requirements(task["id"], 2, ["test_report"])
+
+
+class PrepareTaskWorkTargetTests(unittest.TestCase):
+    def test_prepares_the_exact_globally_selected_step(self):
+        with patch("jarvis_v2.app.prepare_task_step", return_value={"status": "ready"}) as prepare:
+            store = object()
+            target = {"task_id": "task-abc", "step_index": 4}
+            result = prepare_task_work_target(store, target)
+        self.assertEqual(result, {"status": "ready"})
+        prepare.assert_called_once_with(store, "task-abc", step_index=4)
 
 
 class TaskWorkTargetTests(unittest.TestCase):
