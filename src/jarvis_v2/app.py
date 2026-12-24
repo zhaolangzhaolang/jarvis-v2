@@ -2281,12 +2281,14 @@ def main() -> None:
                 task_id = parts[0].strip()
                 task = task_store.confirm_investigation_root_cause(task_id, parts[1].strip())
                 context = task.get("context") or {}
-                capability_registry.confirm_investigation_root_cause(
+                registry_result = capability_registry.confirm_investigation_root_cause(
                     context["capability_id"], context["capability_version"],
                     investigation_task_id=task["id"],
                     diagnosis=context["root_cause_diagnosis"],
                 )
-                task = task_store.finalize_investigation_root_cause_sync(task_id)
+                task = task_store.finalize_investigation_root_cause_sync(
+                    task_id, registry_result,
+                )
                 print("JARVIS: 主人已确认结构化根因诊断；能力记录同步成功，任务状态已最终确认。")
             except (ValueError, OSError, RuntimeError, KeyError) as exc:
                 print(f"根因确认/同步未完成：{exc}")
