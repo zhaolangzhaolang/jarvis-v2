@@ -39,9 +39,21 @@ class CapabilityPlanner:
             and isinstance(item["function"].get("name"), str)
         }
         normalized = re.sub(r"\s+", " ", goal.casefold())
+        application_request = any(
+            phrase in normalized
+            for phrase in (
+                "打开应用", "启动应用", "打开软件", "启动软件",
+                "打开计算器", "启动计算器", "打开记事本", "启动记事本",
+                "打开资源管理器", "open application", "launch application",
+                "open app", "launch app", "open notepad", "open calculator",
+            )
+        )
         ranked = []
         matched_categories = []
         for category, (keywords, tool_names) in _RULES.items():
+            # "计算器" contains "计算"; don't misroute app-launch requests to calc.
+            if category == "calculation" and application_request:
+                continue
             hits = [word for word in keywords if word.casefold() in normalized]
             if not hits:
                 continue
