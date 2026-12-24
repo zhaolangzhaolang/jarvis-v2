@@ -256,9 +256,269 @@ class ToolRegistry:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
 
+"""Small, explicit tool registry callable by the model."""
+from __future__ import annotations
+import ast
+import json
+import operator
+from datetime import datetime
+from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
+from .project_analysis import analyze_project
+from .test_runner import run_workspace_tests
+from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
+from .repair_planner import build_repair_plan
+from .repair_execution import prepare_repair_change
+from .memory import Memory
+from .tasks import TaskStore
+from .windows_apps import list_applications as list_windows_applications, launch_application
+from .browser_launcher import open_url as launch_browser_url
+from .web_reader import read_webpage as fetch_public_webpage
+from .clipboard import copy_to_clipboard as copy_local_clipboard
+from .browser_controller import BrowserController
+from .browser_task_plan import build_browser_action_plan
+
+_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
+_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+def _calculate_node(node):
+    if isinstance(node, ast.Expression):
+        return _calculate_node(node.body)
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
+        left, right = _calculate_node(node.left), _calculate_node(node.right)
+        if isinstance(node.op, ast.Pow) and abs(right) > 8:
+            raise ValueError("指数过大")
+        return _BINOPS[type(node.op)](left, right)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
+        return _UNARY[type(node.op)](_calculate_node(node.operand))
+    raise ValueError("只支持数字及 + - * / // % ** 和括号")
+
+class ToolRegistry:
+    def __init__(self, memory: Memory | None = None, task_store: TaskStore | None = None) -> None:
+        self.memory = memory
+        self.task_store = task_store or TaskStore()
+        self.browser = BrowserController()
+        self._pending_browser_action_plan: dict | None = None
+        self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "get_browser_task_context": self.get_browser_task_context, "verify_browser_evidence": self.verify_browser_evidence, "list_applications": self.list_applications, "open_application": self.open_application, "open_url": self.open_url, "read_webpage": self.read_webpage, "copy_to_clipboard": self.copy_to_clipboard, "browser_navigate": self.browser_navigate, "browser_inspect": self.browser_inspect, "browser_inspect_controls": self.browser_inspect_controls, "prepare_browser_action_plan": self.prepare_browser_action_plan, "browser_click_link": self.browser_click_link, "close_browser": self.close_browser}
+
+    def search_memory(self, query: str, limit: int = 5) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        return json.dumps(self.memory.search(query, limit=limit), ensure_ascii=False)
+
+    def remember_fact(self, key: str, content: str, category: str = "other") -> str:
+        """Create an owner-reviewable memory proposal; never write a fact directly."""
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        if self.memory.get_fact(key) is None:
+            proposal = self.memory.prepare_fact_create(key, content, category=category)
+            operation = "新增"
+        else:
+            proposal = self.memory.prepare_fact_update(key, content, category=category)
+            operation = "更新"
+        proposed = proposal["proposed"]
+        return (
+            f"已生成长期记忆{operation}提案（尚未写入）：[{proposed['category']}] "
+            f"{proposed['key']}: {proposed['content']}。"
+            f"只有主人亲自输入 /fact-approve {proposal['approval_id']} 才会保存；"
+            "此工具调用本身不会修改长期记忆。"
+        )
+
+    def search_facts(self, query: str, limit: int = 10, category: str | None = None) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        return json.dumps(
+            self.memory.search_facts(query, limit=limit, category=category),
+            ensure_ascii=False,
+        )
+
+    def related_facts(self, key: str, limit: int = 5) -> str:
+        if self.memory is None:
+            return "持久化记忆当前不可用"
+        return json.dumps(self.memory.related_facts(key, limit=limit), ensure_ascii=False)
+
+    @staticmethod
+    def analyze_project(_: str = "") -> str:
+        return analyze_project()
+
+    @staticmethod
+    def find_repair_experience(query: str) -> str:
+        return find_repair_experience(query)
+
+    @staticmethod
+    def find_repair_patterns(query: str) -> str:
+        return find_repair_patterns(query)
+
+    @staticmethod
+    def create_repair_plan(failure_report: str, historical_knowledge: str = "") -> str:
+        return build_repair_plan(failure_report, historical_knowledge)
+
+    @staticmethod
+    def describe_workspace(_: str = "") -> str:
+        return describe_workspace()
+
+    @staticmethod
+    def read_file(path: str) -> str:
+        return read_workspace_file(path)
+
+    @staticmethod
+    def search_files(keyword: str) -> str:
+        return search_workspace(keyword)
+
+    @staticmethod
+    def preview_file_change(path: str, content: str, expected_sha256: str) -> str:
+        return preview_workspace_file_change(path, content, expected_sha256)
+
+    @staticmethod
+    def prepare_repair_change(path: str, content: str, expected_sha256: str, test_target: str = "all") -> str:
+        return prepare_repair_change(path, content, expected_sha256, test_target)
+
+    @staticmethod
+    def write_file(path: str, content: str, expected_sha256: str) -> str:
+        return write_workspace_file(path, content, expected_sha256)
+
+    @staticmethod
+    def inspect_file(path: str) -> str:
+        return inspect_workspace_file(path)
+
+    @staticmethod
+    def run_tests(target: str = "all") -> str:
+        return run_workspace_tests(target)
+
+
+    def create_task(self, goal: str, steps: list[str]) -> str:
+        task = self.task_store.create(goal, steps)
+        return json.dumps(task, ensure_ascii=False)
+
+    def update_task_step(self, task_id: str, step_index: int, status: str, reason: str | None = None) -> str:
+        if status == "completed":
+            raise ValueError("模型不能自行确认步骤完成；请由主人核验执行证据后使用 /task-confirm 手动确认")
+        task = self.task_store.update_step(task_id, step_index, status, reason=reason)
+        return json.dumps(task, ensure_ascii=False)
+
+    def list_tasks(self, limit: int = 20) -> str:
+        return json.dumps(self.task_store.list_tasks(limit), ensure_ascii=False)
+
+    def get_browser_task_context(self, task_id: str, step_index: int) -> str:
+        """Read task progress and recent browser evidence without enabling execution."""
+        return json.dumps(
+            self.task_store.browser_task_context(task_id, step_index),
+            ensure_ascii=False,
+        )
+
+    def verify_browser_evidence(self, task_id: str, step_index: int, expected_text: str) -> str:
+        """Record a deterministic comparison against the latest browser evidence."""
+        return json.dumps(
+            self.task_store.verify_browser_evidence(task_id, step_index, expected_text),
+            ensure_ascii=False,
+        )
+
+    @staticmethod
+    def list_applications() -> str:
+        return json.dumps(list_windows_applications(), ensure_ascii=False)
+
+    @staticmethod
+    def open_application(app_id: str) -> str:
+        return launch_application(app_id)
+
+    @staticmethod
+    def open_url(url: str) -> str:
+        return launch_browser_url(url)
+
+    @staticmethod
+    def read_webpage(url: str) -> str:
+        return fetch_public_webpage(url)
+
+    @staticmethod
+    def copy_to_clipboard(text: str) -> str:
+        return copy_local_clipboard(text)
+
+    def browser_navigate(self, url: str) -> str:
+        self._pending_browser_action_plan = None
+        return self.browser.navigate(url)
+
+    def browser_inspect(self) -> str:
+        return self.browser.inspect()
+
+    def browser_inspect_controls(self) -> str:
+        self._pending_browser_action_plan = None
+        return self.browser.inspect_controls()
+
+    def browser_screenshot(self) -> str:
+        """Capture a bounded viewport image for the local desktop panel."""
+        return self.browser.screenshot()
+
+    def prepare_browser_action_plan(
+        self, actions: list[dict], task_id: str | None = None,
+        step_index: int | None = None,
+    ) -> str:
+        """Prepare a one-step plan, optionally bound to a live task step."""
+        self._pending_browser_action_plan = None
+        if (task_id is None) != (step_index is None):
+            raise ValueError("任务 ID 和步骤编号必须同时提供")
+        if task_id is not None:
+            context = self.task_store.browser_task_context(task_id, step_index)
+            step = context["step"]
+            if step.get("status") not in {"pending", "in_progress"}:
+                raise ValueError("只能为待处理或进行中的任务步骤生成浏览器计划")
+            if context.get("task_status") in {"completed", "cancelled"}:
+                raise ValueError("任务已结束，不能再为其生成操作计划")
+        raw = self.browser.inspect_controls()
+        try:
+            snapshot = json.loads(raw)
+        except (TypeError, ValueError):
+            snapshot = {}
+        page_url = snapshot.get("url") if isinstance(snapshot, dict) else None
+        if not isinstance(page_url, str):
+            raise ValueError("当前浏览器页面不可用；请先打开网页并检查控件")
+        if not isinstance(actions, list) or len(actions) != 1:
+            raise ValueError("当前桌面审批流程一次只接受一个填写步骤；请逐步重新规划")
+        plan = json.loads(build_browser_action_plan(
+            page_url, raw, actions, task_id=task_id, step_index=step_index,
+        ))
+        self._pending_browser_action_plan = plan
+        return json.dumps(plan, ensure_ascii=False)
+
+    def take_pending_browser_action_plan(self) -> str:
+        """Transfer one model-prepared plan to the local owner review panel."""
+        plan = self._pending_browser_action_plan
+        self._pending_browser_action_plan = None
+        if plan is None:
+            return json.dumps({"status": "no_plan", "message": "当前没有待主人审阅的 JARVIS 浏览器计划。"}, ensure_ascii=False)
+        return json.dumps(plan, ensure_ascii=False)
+
+    def browser_fill_text_approved(
+        self, page_url: str, control_index: int,
+        expected_control: dict[str, str], value: str, snapshot_id: str,
+    ) -> str:
+        """Local desktop approval path; deliberately not exposed as a model tool."""
+        result = self.browser.fill_text_approved(
+            page_url, control_index, expected_control, value, snapshot_id,
+        )
+        self._pending_browser_action_plan = None
+        return result
+
+    def browser_click_link(self, text: str) -> str:
+        self._pending_browser_action_plan = None
+        return self.browser.click_link(text)
+
+    def close_browser(self) -> str:
+        self._pending_browser_action_plan = None
+        return self.browser.close()
+
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def call(self, name: str, argument: str | dict = "") -> str:
+        if name not in self._tools:
+            raise KeyError(f"未授权或不存在的工具：{name}")
+
         if name == "verify_browser_evidence":
-            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
-            expected_text = arguments.get("expected_text")
+            if not isinstance(argument, dict):
+                raise ValueError("verify_browser_evidence 必须提供参数对象")
+            task_id, step_index = argument.get("task_id"), argument.get("step_index")
+            expected_text = argument.get("expected_text")
             if not isinstance(task_id, str):
                 raise ValueError("verify_browser_evidence 参数 task_id 必须是文本")
             if isinstance(step_index, bool) or not isinstance(step_index, int):
