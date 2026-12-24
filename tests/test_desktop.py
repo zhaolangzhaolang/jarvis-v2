@@ -336,6 +336,37 @@ class TestDesktopTaskLifecycleSnapshot(unittest.TestCase):
 
 
 
+class TestBrainPlanProposalOwnerItems(unittest.TestCase):
+    def test_owner_view_includes_pending_revisions_and_advisory_decisions(self):
+        tasks = [
+            {"id": "task-1", "goal": "真实任务", "plan_proposals": [
+                {"proposal_id": "revise-1", "status": "pending_review", "decision": "revise_plan"},
+                {"proposal_id": "advice-1", "status": "advisory", "decision": "gather_evidence"},
+                {"proposal_id": "advice-2", "status": "advisory", "decision": "complete"},
+                {"proposal_id": "old-1", "status": "rejected", "decision": "revise_plan"},
+            ]},
+            {"id": "task-2", "goal": "其他任务", "plan_proposals": [
+                {"proposal_id": "advice-3", "status": "advisory", "decision": "ask_owner"},
+            ]},
+        ]
+        items = desktop.brain_plan_proposal_owner_items(tasks)
+        self.assertEqual(
+            [item["proposal"]["proposal_id"] for item in items],
+            ["revise-1", "advice-1", "advice-2", "advice-3"],
+        )
+
+    def test_advisory_snapshot_clearly_disclaims_approval_and_completion(self):
+        rendered = desktop.task_plan_proposal_snapshot(
+            {"id": "task-1", "goal": "核对工作结果"},
+            {"proposal_id": "advice-1", "status": "advisory",
+             "decision": "complete", "rationale": "证据看起来已经足够完整，可以准备主人复核。",
+             "proposed_steps": [], "questions": []},
+        )
+        self.assertIn("BRAIN ADVISORY / INFORMATION ONLY", rendered)
+        self.assertIn("不是主人批准", rendered)
+        self.assertIn("仍须检查任务证据并由主人确认", rendered)
+
+
 class TestGlobalReadyQueueCandidateSnapshot(unittest.TestCase):
     def test_candidate_snapshot_shows_dependencies_and_owner_execution_boundary(self):
         rendered = desktop.global_ready_queue_candidate_snapshot({
