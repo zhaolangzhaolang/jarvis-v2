@@ -701,10 +701,17 @@ def task_evidence_review_snapshot(task: dict) -> str:
         batches = step.get("owner_approved_repair_batches", [])
         latest_batch = batches[-1] if isinstance(batches, list) and batches and isinstance(batches[-1], dict) else None
         latest_batch_id = latest_batch.get("batch_id") if latest_batch else None
+        latest_batch_verified = (
+            latest_batch is not None
+            and latest_batch.get("status") == "verified"
+            and isinstance(latest_batch.get("latest_verification"), dict)
+            and latest_batch["latest_verification"].get("status") == "matched"
+        )
         latest_files = latest_batch.get("files", []) if latest_batch else []
         approved_file_hashes = {
             item.get("path"): item.get("proposed_sha256")
-            for item in latest_files if isinstance(item, dict)
+            for item in latest_files
+            if isinstance(item, dict) and item.get("write_status") == "written"
         } if isinstance(latest_files, list) else {}
         for verification in step.get("file_content_verifications", [])[-5:]:
             if not isinstance(verification, dict):
@@ -713,6 +720,7 @@ def task_evidence_review_snapshot(task: dict) -> str:
                 isinstance(file_expectation, dict)
                 and file_expectation.get("owner_confirmed") is True
                 and verification.get("expectation_id") == file_expectation.get("id")
+                and latest_batch_verified
                 and verification.get("batch_id") == latest_batch_id
                 and verification.get("current_sha256") == approved_file_hashes.get(verification.get("path"))
                 and verification.get("read_only") is True
