@@ -77,6 +77,13 @@ def _verified_file_batch_check(step: dict) -> dict | None:
         or not verification.get("verified_at")
     ):
         return None
+    verification_history = batch.get("verification_history")
+    if (
+        not isinstance(verification_history, list)
+        or not verification_history
+        or verification_history[-1] != verification
+    ):
+        return None
     verified_files = verification.get("files")
     file_count = verification.get("file_count")
     if (
