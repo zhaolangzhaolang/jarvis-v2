@@ -1654,6 +1654,24 @@ class TaskStore:
                     if not isinstance(write_performed, bool):
                         raise ValueError("工具结果证据 write_performed 必须是布尔值")
                     safe_evidence["write_performed"] = write_performed
+                for key in ("verification_id", "expectation_id", "delivery_id"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if not isinstance(value, str):
+                            raise ValueError(f"工具结果证据 {key} 必须是文本")
+                        safe_evidence[key] = value[:80]
+                for key in ("read_only", "task_completion_authorized", "owner_expectation_confirmed"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if not isinstance(value, bool):
+                            raise ValueError(f"工具结果证据 {key} 必须是布尔值")
+                        safe_evidence[key] = value
+                for key in ("required_sections_count", "missing_sections_count"):
+                    value = evidence.get(key)
+                    if value is not None:
+                        if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 20:
+                            raise ValueError(f"工具结果证据 {key} 必须是 0 到 20 的整数")
+                        safe_evidence[key] = value
                 safe_event["result_evidence"] = safe_evidence
             safe_events.append(safe_event)
         successful_returns = sum(item["status"] == "success" for item in safe_events)
