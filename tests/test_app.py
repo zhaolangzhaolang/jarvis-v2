@@ -711,6 +711,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("步骤编号 3", prompt)
         self.assertIn("/approve-document", prompt)
         self.assertIn("不代表文档已交付", prompt)
+        self.assertIn("等待本次任务执行尝试正常报告后再批准", prompt)
 
     def test_prompt_includes_owner_confirmed_file_content_criterion(self):
         task = {"goal": "交付最终报告", "id": "task-file-content"}
