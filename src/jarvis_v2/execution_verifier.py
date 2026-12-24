@@ -554,11 +554,13 @@ def verify_execution_evidence(step: dict) -> dict:
                 else "主人确认的文件字面内容核验（file_content）。"
                 if item == "file_content"
                 else "主人批准并经写入后哈希复查的文档交付（document_delivery）。"
+                if item == "document_delivery"
+                else "主人确认章节/字段存在且与最新交付哈希匹配的文档结构核验（document_structure）。"
             )
         )
 
     if not checks and not issues:
-        issues.append("没有发现足以独立核验的测试报告、文件写入、公开网页来源、主人批准文件批次或文档交付证据。")
+        issues.append("没有发现足以独立核验的测试报告、文件写入、公开网页来源、主人批准文件批次、文档交付或文档结构证据。")
     requirements_met = not missing
 
     return {
