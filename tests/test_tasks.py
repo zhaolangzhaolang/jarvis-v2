@@ -109,6 +109,95 @@ class TaskStoreTests(unittest.TestCase):
             "succeeded",
         )
 
+    def _verified_investigation_with_diagnosis(self):
+        task_id, _attempt_id = self._completed_investigation_reproduction()
+        self.store.record_investigation_diagnosis(task_id, {
+            "root_cause": "初始化顺序导致依赖尚未就绪",
+            "reproduction_summary": "干净环境复现通过",
+            "impact": "影响 Windows 启动阶段",
+            "evidence": ["失败栈和结构化复现报告相互印证"],
+            "uncertainties": ["低权限账户尚未验证"],
+        })
+        pending = self.store.confirm_investigation_root_cause(task_id, "已审阅根因和复现证据。")
+        finalized = self.store.finalize_investigation_root_cause_sync(
+            task_id, self._registry_sync_result(pending),
+        )
+        return finalized
+
+    def test_minimal_repair_proposal_requires_owner_verified_root_cause(self):
+        task_id, _attempt_id = self._completed_investigation_reproduction()
+        proposal = {
+            "scope": "仅调整启动依赖初始化顺序",
+            "files": ["src/jarvis_v2/bootstrap.py"],
+            "expected_changes": ["延后依赖初始化直到配置加载完成"],
+            "risks": ["启动路径可能出现回归"],
+            "rollback_plan": "恢复该文件的原始提交版本",
+            "validation_plan": ["tests/test_core.py::test_bootstrap_order", "Windows GUI smoke"],
+        }
+        with self.assertRaisesRegex(ValueError, "未完成主人根因确认"):
+            self.store.record_minimal_repair_proposal(task_id, proposal)
+
+    def test_minimal_repair_proposal_is_bound_and_requires_separate_owner_approval(self):
+        task = self._verified_investigation_with_diagnosis()
+        task_id = task["id"]
+        proposal = {
+            "scope": "仅调整启动依赖初始化顺序",
+            "files": ["src/jarvis_v2/bootstrap.py"],
+            "expected_changes": ["延后依赖初始化直到配置加载完成"],
+            "risks": ["启动路径可能出现回归"],
+            "rollback_plan": "恢复该文件的原始提交版本",
+            "validation_plan": ["tests/test_core.py::test_bootstrap_order", "Windows GUI smoke"],
+        }
+        saved = self.store.record_minimal_repair_proposal(task_id, proposal)
+        stored = saved["context"]["minimal_repair_proposal"]
+        diagnosis = saved["context"]["root_cause_diagnosis"]
+        self.assertEqual(stored["status"], "awaiting_owner_review")
+        self.assertEqual(
+            stored["diagnosis_binding"]["original_execution_attempt_id"],
+            diagnosis["evidence_binding"]["original_execution_attempt_id"],
+        )
+        self.assertEqual(
+            stored["diagnosis_binding"]["reproduction_execution_attempt_id"],
+            diagnosis["evidence_binding"]["reproduction_execution_attempt_id"],
+        )
+        self.assertEqual(stored["diagnosis_binding"]["target"], "tests/test_core.py")
+        self.assertEqual(stored["files"], ["src/jarvis_v2/bootstrap.py"])
+
+        self.store.update_step(task_id, 3, "in_progress")
+        with self.assertRaisesRegex(ValueError, "必须先提交并由主人批准"):
+            self.store.confirm_step(task_id, 3, "提案已写好")
+
+        approved = self.store.approve_minimal_repair_proposal(task_id, "已审阅范围、风险、回滚和验证计划。")
+        self.assertEqual(
+            approved["context"]["minimal_repair_proposal"]["status"], "owner_approved"
+        )
+        self.assertEqual(
+            approved["context"]["minimal_repair_proposal"]["owner_review"]["status"], "approved"
+        )
+        completed = self.store.confirm_step(task_id, 3, "主人已批准最小修复提案。")
+        self.assertEqual(completed["steps"][2]["status"], "completed")
+
+    def test_minimal_repair_proposal_rejects_unsafe_paths_and_stale_diagnosis(self):
+        task = self._verified_investigation_with_diagnosis()
+        task_id = task["id"]
+        unsafe = {
+            "scope": "调整",
+            "files": ["../outside.py"],
+            "expected_changes": ["调整顺序"],
+            "risks": ["回归"],
+            "rollback_plan": "恢复备份",
+            "validation_plan": ["tests/test_core.py"],
+        }
+        with self.assertRaisesRegex(ValueError, "安全的仓库相对路径"):
+            self.store.record_minimal_repair_proposal(task_id, unsafe)
+        safe = dict(unsafe, files=["src/jarvis_v2/bootstrap.py"])
+        saved = self.store.record_minimal_repair_proposal(task_id, safe)
+        self.store.approve_minimal_repair_proposal(task_id, "已审阅。")
+        # Re-opening the reproduction step invalidates the proposal's evidence chain.
+        self.store.update_step(task_id, 2, "pending")
+        with self.assertRaisesRegex(ValueError, "前置步骤"):
+            self.store.update_step(task_id, 3, "completed", completion_evidence="不应通过")
+
     def test_investigation_diagnosis_rejects_missing_or_unverified_evidence(self):
         task = self.store.create(
             "调查任务", ["检查原始证据", "复现诊断"],
