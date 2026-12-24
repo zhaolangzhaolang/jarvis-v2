@@ -64,8 +64,7 @@ class AgentOrchestrator:
                 experience_query = f"{task.get('goal', '')} {step.get('description', '')}"
                 related_experience_ids = [
                     item["experience_id"]
-                    for item in self.experience_store.search(experience_query, 5)
-                    if item["status"] in {"verified", "unverified"}
+                    for item in self.experience_store.search(experience_query, 5, statuses={"verified", "unverified"})
                 ]
                 context = self.experience_store.prompt_context(experience_query)
                 if context:
