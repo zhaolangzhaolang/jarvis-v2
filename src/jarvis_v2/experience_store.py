@@ -209,7 +209,7 @@ class ExperienceStore:
             })
         return result
 
-    def search(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
+    def search(self, query: str, limit: int = 5, statuses: set[str] | None = None) -> list[dict[str, Any]]:
         if not isinstance(query, str) or not query.strip() or len(query) > 300:
             raise ValueError("经验检索词必须为 1 到 300 个字符")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 20:
@@ -227,7 +227,7 @@ class ExperienceStore:
         return matches[:limit]
 
     def prompt_context(self, query: str, limit: int = 5) -> str:
-        matches = [item for item in self.search(query, limit) if item["status"] in {"verified", "unverified"}]
+        matches = self.search(query, limit, statuses={"verified", "unverified"})
         if not matches:
             return ""
         lines = [
