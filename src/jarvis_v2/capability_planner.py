@@ -10,7 +10,7 @@ _RULES = {
     "file_change": (("多文件", "多个文件", "multiple files", "核验文件", "验证文件", "检查文件", "文件哈希", "verify file", "file verification", "创建文件", "新建文件", "写入文件", "修改文件", "保存文件", "保存到文件", "生成文件", "输出文件", "写报告", "保存报告", "导出文件", "生成文档", "整理成文档", "整理为文档", "形成报告", "撰写报告", "markdown", "csv", "json", "导出为文本", "create file", "write file", "save to file", "write report", "export file"), ("inspect_file", "read_file", "preview_file_change", "prepare_repair_change", "prepare_repair_batch", "verify_file_deliverables")),
     "project_analysis": (("分析项目", "项目结构", "代码结构", "静态分析", "analyze project"), ("analyze_project", "workspace")),
     "testing": (("测试", "运行测试", "单元测试", "test", "pytest", "unittest"), ("run_tests",)),
-    "repair": (("修复", "修改代码", "改代码", "修复代码", "代码变更", "代码修改", "开发能力", "能力开发", "实现能力", "bug", "故障"), ("inspect_file", "read_file", "analyze_project", "run_tests", "find_repair_experience", "find_repair_patterns", "create_repair_plan", "prepare_repair_change", "prepare_repair_batch")),
+    "repair": (("修复", "修改代码", "改代码", "修复代码", "代码变更", "代码修改", "开发能力", "能力开发", "实现能力", "bug", "故障"), ("inspect_file", "read_file", "analyze_project", "run_tests", "find_repair_experience", "find_repair_patterns", "create_repair_plan", "prepare_repair_change", "prepare_repair_batch", "verify_file_deliverables")),
     "task_management": (("任务", "步骤", "继续执行", "task", "step"), ("create_task", "list_tasks", "update_task_step")),
     "calculation": (("计算", "算一下", "求和", "乘以", "除以", "calculate"), ("calc",)),
     "time": (("现在几点", "当前时间", "今天日期", "时间", "time"), ("time",)),
