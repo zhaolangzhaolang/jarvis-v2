@@ -448,6 +448,131 @@ class ToolRegistry:
         }, ensure_ascii=False, indent=2)
 
 
+    def verify_document_structure(self, task_id: str, step_index: int) -> str:
+        """Read-only check of owner-required document sections against the latest approved delivery."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("verify_document_structure task_id 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("verify_document_structure step_index 必须是正整数")
+        task = self.task_store.get(task_id)
+        step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+        if step is None:
+            raise ValueError("步骤编号不存在")
+        expectation = step.get("document_structure_expectation")
+        deliveries = step.get("document_deliveries", [])
+        delivery = deliveries[-1] if isinstance(deliveries, list) and deliveries else None
+        if (
+            not isinstance(expectation, dict)
+            or expectation.get("source") != "owner_confirmation"
+            or expectation.get("owner_confirmed") is not True
+            or not isinstance(expectation.get("required_sections"), list)
+            or not expectation.get("required_sections")
+        ):
+            return json.dumps({
+                "status": "inconclusive",
+                "reason": "尚无主人明确确认的文档结构验收章节",
+                "read_only": True,
+                "task_completion_authorized": False,
+            }, ensure_ascii=False)
+        if (
+            not isinstance(delivery, dict)
+            or delivery.get("owner_approved") is not True
+            or delivery.get("post_write_verified") is not True
+            or delivery.get("path") != expectation.get("path")
+        ):
+            return json.dumps({
+                "status": "inconclusive",
+                "reason": "没有与当前文档结构标准路径匹配的主人批准交付记录",
+                "expectation_id": expectation["id"],
+                "path": expectation["path"],
+                "read_only": True,
+                "task_completion_authorized": False,
+            }, ensure_ascii=False)
+        path = expectation["path"]
+        try:
+            inspected = self.inspect_file(path)
+            match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
+            current_sha256 = match.group(1) if match else None
+            content_marker = "--- 文件内容开始 ---\\n"
+            content_start = inspected.find(content_marker)
+            content_end = inspected.rfind("\\n--- 文件内容结束 ---")
+            if (
+                current_sha256 != delivery.get("sha256")
+                or content_start < 0
+                or content_end < content_start
+            ):
+                return json.dumps({
+                    "status": "inconclusive",
+                    "reason": "当前文件哈希已变化或检查结果缺少正文边界",
+                    "path": path,
+                    "expectation_id": expectation["id"],
+                    "delivery_id": delivery["id"],
+                    "current_sha256": current_sha256,
+                    "read_only": True,
+                    "task_completion_authorized": False,
+                }, ensure_ascii=False)
+            content = inspected[content_start + len(content_marker):content_end]
+            suffix = Path(path).suffix.lower()
+            required = expectation["required_sections"]
+            if suffix in {".md", ".markdown"}:
+                observed = {
+                    " ".join(re.sub(r"^\\s{0,3}#{1,6}\\s+", "", line).strip().rstrip("#").split()).casefold()
+                    for line in content.splitlines()
+                    if re.match(r"^\\s{0,3}#{1,6}\\s+", line)
+                }
+            elif suffix == ".txt":
+                observed = {" ".join(line.split()).casefold() for line in content.splitlines() if line.strip()}
+            elif suffix == ".csv":
+                import csv
+                import io
+
+                rows = list(csv.reader(io.StringIO(content, newline=""), strict=True))
+                observed = {" ".join(cell.split()).casefold() for cell in rows[0]} if rows else set()
+            elif suffix == ".json":
+                document = json.loads(content)
+                if not isinstance(document, dict):
+                    raise ValueError("JSON 文档顶层必须是对象")
+                observed = {" ".join(str(key).split()).casefold() for key in document}
+            else:
+                raise ValueError("不支持的文档格式")
+            normalized_required = [" ".join(item.split()) for item in required]
+            missing = [
+                item for item in normalized_required
+                if item.casefold() not in observed
+            ]
+            status = "matched" if not missing else "not_matched"
+        except (OSError, ValueError, UnicodeError, csv.Error if False else ValueError) as exc:
+            return json.dumps({
+                "status": "inconclusive",
+                "reason": f"无法安全解析当前文档：{type(exc).__name__}",
+                "path": path,
+                "expectation_id": expectation["id"],
+                "delivery_id": delivery["id"],
+                "read_only": True,
+                "task_completion_authorized": False,
+            }, ensure_ascii=False)
+        result = {
+            "status": status,
+            "path": path,
+            "expectation_id": expectation["id"],
+            "delivery_id": delivery["id"],
+            "current_sha256": current_sha256,
+            "required_sections": normalized_required,
+            "missing_sections": missing,
+            "owner_expectation_confirmed": True,
+            "read_only": True,
+            "task_completion_authorized": False,
+        }
+        record = self.task_store.record_document_structure_verification(
+            task_id, step_index, result,
+        )
+        return json.dumps({
+            **record,
+            "method": f"{suffix.lstrip('.').lower()}_section_or_key_presence",
+            "message": "仅核验主人指定的章节标题、文本行、CSV 表头或 JSON 顶层键是否存在；不判断内容语义、事实准确性或任务完成。",
+        }, ensure_ascii=False, indent=2)
+
+
     @staticmethod
     def list_applications() -> str:
         return json.dumps(list_windows_applications(), ensure_ascii=False)
