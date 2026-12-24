@@ -475,6 +475,16 @@ class TaskStore:
             raise ValueError("只有 revise_plan 可以包含计划步骤")
         if decision != "gather_evidence" and evidence_steps:
             raise ValueError("只有 gather_evidence 可以包含证据收集步骤")
+        raw_questions = proposal.get("questions", [])
+        if not isinstance(raw_questions, list) or len(raw_questions) > 5 or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 300
+            for item in raw_questions
+        ):
+            raise ValueError("提案问题列表无效")
+        if decision == "ask_owner" and (
+            len(raw_questions) != 1 or len(raw_questions[0].strip()) < 5
+        ):
+            raise ValueError("ask_owner 必须提出一个清晰的问题")
         tasks = self._read()
         task = next((item for item in tasks if item.get("id") == task_id), None)
         if task is None:
@@ -530,14 +540,49 @@ class TaskStore:
             "decision": decision, "rationale": rationale.strip(),
             "proposed_steps": saved_steps,
             "evidence_steps": saved_evidence_steps,
-            "questions": [str(item)[:300] for item in proposal.get("questions", [])[:5]]
-                if isinstance(proposal.get("questions", []), list) else [],
+            "questions": [item.strip()[:300] for item in raw_questions],
             "created_at": self._now(),
         }
         task["plan_proposals"] = (existing + [saved])[-20:]
         task["updated_at"] = self._now()
         self._write(tasks)
         return saved
+
+    def respond_to_plan_proposal_question(
+        self, task_id: str, proposal_id: str, response: str,
+    ) -> dict:
+        """Persist the owner's answer to one Brain question without changing the task plan."""
+        if not isinstance(response, str) or not 3 <= len(response.strip()) <= 1000:
+            raise ValueError("主人回答必须为 3 到 1000 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            proposal = next(
+                (item for item in task.get("plan_proposals", [])
+                 if item.get("proposal_id") == proposal_id),
+                None,
+            )
+            if proposal is None:
+                raise ValueError("没有找到该计划提案")
+            if proposal.get("decision") != "ask_owner" or proposal.get("status") != "advisory":
+                raise ValueError("该提案当前不接受主人问题回答")
+            questions = proposal.get("questions", [])
+            if not isinstance(questions, list) or len(questions) != 1:
+                raise ValueError("该提案没有一个可回答的明确问题")
+            if isinstance(proposal.get("owner_response"), dict):
+                raise ValueError("该问题已经回答；请等待 Brain 根据答案重新判断")
+            answered_at = self._now()
+            proposal["owner_response"] = {
+                "question": questions[0],
+                "response": response.strip()[:1000],
+                "responded_at": answered_at,
+            }
+            proposal["status"] = "owner_responded"
+            task["updated_at"] = answered_at
+            self._write(tasks)
+            return task
+        raise ValueError("没有找到该任务")
 
     def approve_plan_proposal(self, task_id: str, proposal_id: str, review_note: str) -> dict:
         """Apply an owner-approved proposal by appending steps only; never rewrite prior steps."""
