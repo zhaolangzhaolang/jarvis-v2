@@ -460,16 +460,21 @@ class TaskStore:
         decision = proposal.get("decision")
         rationale = proposal.get("rationale")
         steps = proposal.get("proposed_steps", [])
+        evidence_steps = proposal.get("evidence_steps", [])
         if decision not in {"continue", "gather_evidence", "revise_plan", "ask_owner", "complete"}:
             raise ValueError("计划调整提案的 decision 无效")
         if not isinstance(rationale, str) or not 10 <= len(rationale.strip()) <= 1000:
             raise ValueError("计划调整理由必须为 10 到 1000 个字符")
         if not isinstance(steps, list) or len(steps) > 10:
             raise ValueError("新增步骤最多 10 个")
-        if decision == "revise_plan" and not steps:
-            raise ValueError("revise_plan 必须包含至少一个新增步骤")
+        if not isinstance(evidence_steps, list) or len(evidence_steps) > 10:
+            raise ValueError("证据收集步骤最多 10 个")
+        if decision == "revise_plan" and (not steps or evidence_steps):
+            raise ValueError("revise_plan 必须只包含新增计划步骤")
         if decision != "revise_plan" and steps:
-            raise ValueError("只有 revise_plan 可以包含新增步骤")
+            raise ValueError("只有 revise_plan 可以包含计划步骤")
+        if decision != "gather_evidence" and evidence_steps:
+            raise ValueError("只有 gather_evidence 可以包含证据收集步骤")
         tasks = self._read()
         task = next((item for item in tasks if item.get("id") == task_id), None)
         if task is None:
@@ -480,35 +485,52 @@ class TaskStore:
             raise ValueError("只有尚未完成的任务可以生成计划调整提案")
         existing = task.get("plan_proposals", [])
         proposal_id = uuid.uuid4().hex[:12]
-        saved_steps = []
         base_index = len(task.get("steps", []))
         allowed_evidence = {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
-        for offset, item in enumerate(steps, 1):
-            if not isinstance(item, dict):
-                raise ValueError("新增步骤格式必须是对象")
-            description = item.get("description")
-            dependencies = item.get("depends_on", [])
-            evidence = item.get("required_evidence", [])
-            new_index = base_index + offset
-            if not isinstance(description, str) or not description.strip() or len(description.strip()) > 500:
-                raise ValueError("新增步骤说明必须为 1 到 500 个字符")
-            if not isinstance(dependencies, list) or any(
-                isinstance(value, bool) or not isinstance(value, int)
-                or value < 1 or value >= new_index for value in dependencies
-            ) or len(set(dependencies)) != len(dependencies):
-                raise ValueError("新增步骤依赖必须引用已有步骤或更早的新增步骤")
-            if not isinstance(evidence, list) or any(
-                not isinstance(value, str) or value not in allowed_evidence for value in evidence
-            ) or len(set(evidence)) != len(evidence):
-                raise ValueError("新增步骤的必需证据类型无效")
-            saved_steps.append({
-                "index": new_index, "description": description.strip(),
-                "depends_on": sorted(dependencies), "required_evidence": list(evidence),
-            })
+
+        def normalize_steps(raw_steps: list, label: str) -> list[dict]:
+            normalized = []
+            for offset, item in enumerate(raw_steps, 1):
+                if not isinstance(item, dict):
+                    raise ValueError(f"{label}格式必须是对象")
+                description = item.get("description")
+                dependencies = item.get("depends_on", [])
+                evidence = item.get("required_evidence", [])
+                new_index = base_index + offset
+                if not isinstance(description, str) or not description.strip() or len(description.strip()) > 500:
+                    raise ValueError(f"{label}说明必须为 1 到 500 个字符")
+                if not isinstance(dependencies, list) or any(
+                    isinstance(value, bool) or not isinstance(value, int)
+                    or value < 1 or value >= new_index for value in dependencies
+                ) or len(set(dependencies)) != len(dependencies):
+                    raise ValueError(f"{label}依赖必须引用已有步骤或更早的新增步骤")
+                if not isinstance(evidence, list) or any(
+                    not isinstance(value, str) or value not in allowed_evidence for value in evidence
+                ) or len(set(evidence)) != len(evidence):
+                    raise ValueError(f"{label}的必需证据类型无效")
+                if label == "证据收集步骤" and (
+                    not evidence or not set(evidence).issubset({
+                        "test_report", "file_inspection", "webpage_read",
+                        "file_batch", "file_content",
+                    })
+                ):
+                    raise ValueError("证据收集步骤必须声明只读证据类型")
+                normalized.append({
+                    "index": new_index, "description": description.strip(),
+                    "depends_on": sorted(dependencies), "required_evidence": list(evidence),
+                })
+            return normalized
+
+        saved_steps = normalize_steps(steps, "新增步骤")
+        saved_evidence_steps = normalize_steps(evidence_steps, "证据收集步骤")
+        requires_review = decision == "revise_plan" or (
+            decision == "gather_evidence" and bool(saved_evidence_steps)
+        )
         saved = {
-            "proposal_id": proposal_id, "status": "pending_review" if decision == "revise_plan" else "advisory",
+            "proposal_id": proposal_id, "status": "pending_review" if requires_review else "advisory",
             "decision": decision, "rationale": rationale.strip(),
             "proposed_steps": saved_steps,
+            "evidence_steps": saved_evidence_steps,
             "questions": [str(item)[:300] for item in proposal.get("questions", [])[:5]]
                 if isinstance(proposal.get("questions", []), list) else [],
             "created_at": self._now(),
@@ -538,15 +560,20 @@ class TaskStore:
                 raise ValueError("该提案仅供参考，不包含可追加步骤")
             if proposal.get("status") != "pending_review":
                 raise ValueError("该提案已处理，不能重复批准")
-            if proposal.get("decision") != "revise_plan" or not proposal.get("proposed_steps"):
-                raise ValueError("该提案不包含可追加的计划步骤")
+            decision = proposal.get("decision")
+            steps_field = "proposed_steps" if decision == "revise_plan" else (
+                "evidence_steps" if decision == "gather_evidence" else None
+            )
+            proposed = proposal.get(steps_field, []) if steps_field else []
+            if not proposed:
+                raise ValueError("该提案不包含可追加的待审阅步骤")
             current_steps = task.get("steps", [])
-            if len(current_steps) + len(proposal["proposed_steps"]) > 50:
+            if len(current_steps) + len(proposed) > 50:
                 raise ValueError("追加后步骤总数不能超过 50")
             # Re-check all references against the current plan at approval time.
             expected = len(current_steps) + 1
             additions = []
-            for item in proposal["proposed_steps"]:
+            for item in proposed:
                 if item.get("index") != expected:
                     raise ValueError("当前计划已变化；请重新生成提案，未应用任何步骤")
                 dependencies = item.get("depends_on", [])
@@ -583,7 +610,9 @@ class TaskStore:
             task["updated_at"] = applied_at
             task.setdefault("plan_revision_history", []).append({
                 **self._plan_revision_snapshot(task),
-                "at": applied_at, "type": "owner_approved_append",
+                "at": applied_at,
+                "type": "owner_approved_evidence_append" if decision == "gather_evidence"
+                    else "owner_approved_append",
                 "proposal_id": proposal_id,
                 "added_step_indices": [item["index"] for item in additions],
                 "review_note": review_note.strip()[:1000],

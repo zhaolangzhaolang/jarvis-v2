@@ -228,8 +228,9 @@ def task_plan_proposal_snapshot(task: dict, proposal: dict) -> str:
         "PROPOSED APPEND-ONLY STEPS",
     ]
     steps = proposal.get("proposed_steps", [])
+    evidence_steps = proposal.get("evidence_steps", [])
     if not isinstance(steps, list) or not steps:
-        lines.append("没有可追加步骤。")
+        lines.append("没有计划调整步骤。")
     for step in steps[:10]:
         if not isinstance(step, dict):
             continue
@@ -238,6 +239,17 @@ def task_plan_proposal_snapshot(task: dict, proposal: dict) -> str:
             f"/ DEPENDS ON {step.get('depends_on', [])} "
             f"/ EVIDENCE {step.get('required_evidence', [])}"
         )
+    if isinstance(evidence_steps, list) and evidence_steps:
+        lines.extend(["", "PROPOSED READ-ONLY EVIDENCE-GATHERING STEPS"])
+        for step in evidence_steps[:10]:
+            if not isinstance(step, dict):
+                continue
+            lines.append(
+                f"[{step.get('index', '?')}] {str(step.get('description', ''))[:500]} "
+                f"/ DEPENDS ON {step.get('depends_on', [])} "
+                f"/ EVIDENCE {step.get('required_evidence', [])}"
+            )
+        lines.append("这些步骤只有经主人批准后才会追加；批准不会启动执行。")
     questions = proposal.get("questions", [])
     if isinstance(questions, list) and questions:
         lines.extend(["", "OPEN QUESTIONS"])
@@ -269,7 +281,7 @@ def brain_plan_proposal_owner_items(tasks: list[dict]) -> list[dict]:
                 continue
             decision = proposal.get("decision")
             status = proposal.get("status")
-            if (status == "pending_review" and decision == "revise_plan") or (
+            if (status == "pending_review" and decision in {"revise_plan", "gather_evidence"}) or (
                 status == "advisory" and decision in {"continue", "gather_evidence", "ask_owner", "complete"}
             ):
                 items.append({"task": task, "proposal": proposal})
@@ -288,8 +300,8 @@ def approve_desktop_task_plan_proposal(
     )
     if proposal is None:
         raise ValueError("没有找到该计划调整提案")
-    if proposal.get("status") != "pending_review" or proposal.get("decision") != "revise_plan":
-        raise ValueError("该提案不是可批准的待审阅计划调整")
+    if proposal.get("status") != "pending_review" or proposal.get("decision") not in {"revise_plan", "gather_evidence"}:
+        raise ValueError("该提案不是可批准的待审阅计划或证据收集步骤")
     return task_store.approve_plan_proposal(task_id, proposal_id, review_note)
 
 
@@ -2695,7 +2707,7 @@ class JarvisDesktop:
         ).pack(anchor="w")
         ttk.Label(
             shell,
-            text="展示 Brain 的计划调整提案和执行后判断。只有 revise_plan 可以明确批准并追加步骤；其他判断仅供主人参考，不构成完成证明或执行授权。",
+            text="展示 Brain 的计划调整提案和执行后判断。revise_plan 可追加计划步骤；带有 evidence_steps 的 gather_evidence 可追加只读证据收集步骤。两者均须主人明确批准，批准不会自动执行。其他判断仅供参考。",
             style="Jarvis.TLabel",
         ).pack(anchor="w", pady=(4, 10))
         body = ttk.Frame(shell, style="Jarvis.TFrame")
@@ -2742,7 +2754,8 @@ class JarvisDesktop:
             proposal = item["proposal"]
             approve_button.configure(
                 state="normal" if proposal.get("status") == "pending_review"
-                and proposal.get("decision") == "revise_plan" else "disabled"
+                and proposal.get("decision") in {"revise_plan", "gather_evidence"}
+                and bool(proposal.get("proposed_steps") or proposal.get("evidence_steps")) else "disabled"
             )
             set_detail(task_plan_proposal_snapshot(item["task"], proposal))
 
@@ -2777,7 +2790,9 @@ class JarvisDesktop:
                 messagebox.showinfo("JARVIS", "请先选择一项 Brain 判断。", parent=window)
                 return
             proposal = item["proposal"]
-            if proposal.get("status") != "pending_review" or proposal.get("decision") != "revise_plan":
+            if proposal.get("status") != "pending_review" or proposal.get("decision") not in {"revise_plan", "gather_evidence"} or not (
+                proposal.get("proposed_steps") or proposal.get("evidence_steps")
+            ):
                 messagebox.showinfo(
                     "Brain 判断",
                     "这是一项信息性建议，不支持批准或直接执行。请按其理由和开放问题决定后续行动。",

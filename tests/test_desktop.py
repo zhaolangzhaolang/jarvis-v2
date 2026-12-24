@@ -1673,6 +1673,36 @@ class TestDesktopTaskPlanProposalReview(unittest.TestCase):
         self.assertIn("file_inspection", rendered)
         self.assertIn("不会自动执行新增步骤", rendered)
 
+    def test_snapshot_exposes_owner_approved_evidence_gathering_steps(self):
+        rendered = desktop.task_plan_proposal_snapshot(
+            {"id": "task-1", "goal": "补充证据"},
+            {"proposal_id": "proposal-2", "status": "pending_review",
+             "decision": "gather_evidence",
+             "rationale": "当前结论缺少一项独立核验，需要只读补充证据。",
+             "proposed_steps": [],
+             "evidence_steps": [{"index": 2, "description": "只读检查配置文件",
+                                 "depends_on": [1], "required_evidence": ["file_inspection"]}]},
+        )
+        self.assertIn("PROPOSED READ-ONLY EVIDENCE-GATHERING STEPS", rendered)
+        self.assertIn("只读检查配置文件", rendered)
+        self.assertIn("只有经主人批准后才会追加", rendered)
+
+    def test_evidence_gathering_proposal_can_use_owner_approval_api(self):
+        task_store = Mock()
+        task_store.get.return_value = {
+            "plan_proposals": [{"proposal_id": "proposal-2", "status": "pending_review",
+                                "decision": "gather_evidence",
+                                "evidence_steps": [{"index": 2, "description": "只读核验"}]}],
+        }
+        task_store.approve_plan_proposal.return_value = {"id": "task-1", "steps": [{}, {}]}
+        result = desktop.approve_desktop_task_plan_proposal(
+            task_store, "task-1", "proposal-2", "我已审阅只读证据步骤及其依赖，批准追加。",
+        )
+        self.assertEqual(result["id"], "task-1")
+        task_store.approve_plan_proposal.assert_called_once_with(
+            "task-1", "proposal-2", "我已审阅只读证据步骤及其依赖，批准追加。",
+        )
+
     def test_approval_uses_task_store_owner_approval_api(self):
         task_store = Mock()
         task_store.get.return_value = {

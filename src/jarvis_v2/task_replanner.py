@@ -71,9 +71,13 @@ class BrainTaskReplanner:
             "判断任务是否需要调整后续计划。只返回严格 JSON："
             '{"decision":"continue|gather_evidence|revise_plan|ask_owner|complete",'
             '"rationale":"10-1000字的理由",'
-            '"proposed_steps":[{"description":"新增步骤","depends_on":[1],'
+            '"proposed_steps":[{"description":"计划调整步骤","depends_on":[1],'
+            '"required_evidence":["file_inspection"]}],'
+            '"evidence_steps":[{"description":"只读证据收集步骤","depends_on":[1],'
             '"required_evidence":["file_inspection"]}],"questions":[]}。'
-            "只有确实需要改变后续计划时才选择 revise_plan，并提出最多10个新增步骤。"
+            "只有确实需要改变后续计划时才选择 revise_plan，并提出最多10个 proposed_steps。"
+            "当判断为 gather_evidence 时，可提出最多10个 evidence_steps，描述可由现有工具完成的只读调查；"
+            "这些步骤必须经主人单独审阅批准后才会追加到任务计划。其他 decision 不得包含步骤。"
             "新增步骤编号由系统分配；depends_on只能引用当前已有步骤或更早提出的新增步骤。"
             "不得修改、删除、重排或重新解释任何既有步骤；已完成步骤必须原样保留。"
             "不得把工具报告等同于证据核验通过，不得将complete解释为任务已完成。"
@@ -95,6 +99,7 @@ class BrainTaskReplanner:
         decision = raw.get("decision")
         rationale = raw.get("rationale")
         proposed_steps = raw.get("proposed_steps", [])
+        evidence_steps = raw.get("evidence_steps", [])
         questions = raw.get("questions", [])
         if decision not in _DECISIONS:
             raise ValueError("大脑返回了无效的动态规划 decision")
@@ -107,12 +112,21 @@ class BrainTaskReplanner:
             raise ValueError("大脑返回的动态规划理由长度无效")
         if not isinstance(proposed_steps, list) or len(proposed_steps) > 10:
             raise ValueError("大脑返回的新增步骤数量无效")
+        if not isinstance(evidence_steps, list) or len(evidence_steps) > 10:
+            raise ValueError("大脑返回的证据收集步骤数量无效")
+        if decision == "gather_evidence" and proposed_steps:
+            raise ValueError("gather_evidence 只能使用 evidence_steps")
+        if decision != "gather_evidence" and evidence_steps:
+            raise ValueError("只有 gather_evidence 可以提出 evidence_steps")
+        if decision != "revise_plan" and proposed_steps:
+            raise ValueError("只有 revise_plan 可以提出 proposed_steps")
         if not isinstance(questions, list) or len(questions) > 5 or any(
             not isinstance(item, str) or len(item) > 300 for item in questions
         ):
             raise ValueError("大脑返回的问题列表无效")
         normalized = {
             "decision": decision, "rationale": rationale.strip(),
-            "proposed_steps": proposed_steps, "questions": questions,
+            "proposed_steps": proposed_steps, "evidence_steps": evidence_steps,
+            "questions": questions,
         }
         return self.task_store.save_plan_proposal(task["id"], normalized)
