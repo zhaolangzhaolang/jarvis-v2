@@ -337,7 +337,7 @@ class BrowserController:
         if action == "fill_text":
             if not isinstance(argument, dict) or page.url != argument.get("page_url"):
                 raise ValueError("当前网页已变化；请重新检查控件并重新审批")
-            _validate_browser_url(page.url)
+            self._validate_session_url(page.url)
             index = argument.get("control_index")
             expected = argument.get("expected_control")
             if not isinstance(index, int) or isinstance(index, bool) or not 1 <= index <= 40:
@@ -419,7 +419,7 @@ class BrowserController:
                     "status": "no_page",
                     "message": "当前没有可检查控件的网页。",
                 }, ensure_ascii=False)
-            _validate_browser_url(page.url)
+            self._validate_session_url(page.url)
             controls = page.locator(
                 "input, textarea, select, button, [role='button']"
             ).evaluate_all(
@@ -468,7 +468,7 @@ class BrowserController:
                     "status": "no_page",
                     "message": "当前没有已打开的网页。请先明确指定一个公开 HTTP(S) 地址。",
                 }, ensure_ascii=False)
-            _validate_browser_url(page.url)
+            self._validate_session_url(page.url)
             body = page.locator("body").inner_text(timeout=5_000)
             links = page.locator("a[href]").evaluate_all(
                 "(nodes) => nodes.slice(0, 60).map(node => ({"
@@ -518,7 +518,7 @@ class BrowserController:
                 page.wait_for_load_state("domcontentloaded", timeout=5_000)
             except Exception:
                 pass
-            _validate_browser_url(page.url)
+            self._validate_session_url(page.url)
             return json.dumps({
                 "status": "link_clicked",
                 "requested_destination": destination,
