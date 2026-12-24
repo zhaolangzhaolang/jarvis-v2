@@ -388,6 +388,14 @@ class ToolRegistry:
                     "expectation_id": expectation["id"], "batch_id": batch.get("batch_id"),
                     "current_sha256": current_hash,
                 }
+        if result.get("status") == "inconclusive":
+            return json.dumps({
+                **result,
+                "owner_expectation_confirmed": True,
+                "read_only": True,
+                "task_completion_authorized": False,
+                "message": "当前文件或批准批次无法证明验收结果；未记录为匹配证据。",
+            }, ensure_ascii=False, indent=2)
         record = self.task_store.record_file_content_verification(task_id, step_index, result)
         return json.dumps({
             **record,
