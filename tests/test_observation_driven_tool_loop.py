@@ -82,7 +82,7 @@ class ObservationDrivenToolLoopTests(unittest.TestCase):
         marker = "JARVIS_FAILURE_RECOVERY_MARKER"
         with tempfile.TemporaryDirectory() as workspace:
             Path(workspace, "notes.txt").write_text(
-                f"Recovered note: {marker}\\n", encoding="utf-8"
+                f"Recovered note: {marker}\n", encoding="utf-8"
             )
 
             class ScriptedBrain:
