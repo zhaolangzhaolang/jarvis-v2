@@ -706,9 +706,45 @@ def task_evidence_review_snapshot(task: dict) -> str:
             if attempt.get('input_summary'): lines.append(f"    INPUT SUMMARY  {str(attempt['input_summary'])[:500]}")
             if attempt.get('summary'): lines.append(f"    OUTPUT SUMMARY  {str(attempt['summary'])[:500]}")
             for event in attempt.get('tool_events', [])[:20]:
-                evidence = event.get('result_evidence') if isinstance(event, dict) else None
-                evidence_kind = evidence.get('kind', 'tool_return') if isinstance(evidence, dict) else 'no structured evidence'
-                lines.append(f"    TOOL  {event.get('tool_name', 'unknown')} / {event.get('status', 'unknown')} / {evidence_kind}")
+                if not isinstance(event, dict):
+                    continue
+                evidence = event.get('result_evidence')
+                evidence_kind = (
+                    evidence.get('kind', 'tool_return')
+                    if isinstance(evidence, dict) else 'no structured evidence'
+                )
+                lines.append(
+                    f"    TOOL  {str(event.get('tool_name', 'unknown'))[:80]} / "
+                    f"{str(event.get('status', 'unknown'))[:20]} / {evidence_kind}"
+                )
+                result_length = event.get('result_length')
+                if isinstance(result_length, int) and not isinstance(result_length, bool):
+                    lines.append(f"      RESULT LENGTH  {max(0, result_length)}")
+                error_type = event.get('error_type')
+                if isinstance(error_type, str) and error_type:
+                    lines.append(f"      ERROR TYPE  {error_type[:80]}")
+                if isinstance(evidence, dict):
+                    details = []
+                    for key in ("result_status", "target", "path"):
+                        value = evidence.get(key)
+                        if isinstance(value, str) and value:
+                            details.append(f"{key}={value[:180]}")
+                    for key in ("sha256", "before_sha256", "after_sha256",
+                                "current_sha256", "proposed_sha256"):
+                        value = evidence.get(key)
+                        if isinstance(value, str) and len(value) == 64:
+                            details.append(f"{key}={value[:16]}…")
+                    exit_code = evidence.get("exit_code")
+                    if isinstance(exit_code, int) and not isinstance(exit_code, bool):
+                        details.append(f"exit_code={exit_code}")
+                    duration = evidence.get("duration_seconds")
+                    if isinstance(duration, (int, float)) and not isinstance(duration, bool):
+                        details.append(f"duration_seconds={duration}")
+                    write_performed = evidence.get("write_performed")
+                    if isinstance(write_performed, bool):
+                        details.append(f"write_performed={write_performed}")
+                    if details:
+                        lines.append("      TOOL EVIDENCE  " + " / ".join(details)[:900])
         if step.get('completion_evidence'):
             lines.append(f"OWNER CONFIRMATION  {str(step['completion_evidence'])[:1000]}")
             lines.append(f"CONFIRMED AT  {step.get('completion_confirmed_at', '时间未记录')}")
