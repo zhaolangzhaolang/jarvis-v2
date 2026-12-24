@@ -1949,10 +1949,11 @@ class JarvisDesktop:
 
     def _test_model_connection(self) -> None:
         """Run an explicit owner-triggered model probe without blocking the UI."""
-        if self._model_test_running:
+        if self._model_test_running or self._busy:
             return
         self._model_test_running = True
         self.model_test_button.configure(state="disabled")
+        self.send_button.configure(state="disabled")
         self.status.configure(text="正在测试模型连接；本次会发送一条最小测试请求…")
 
         def work() -> None:
