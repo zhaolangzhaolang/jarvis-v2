@@ -623,6 +623,23 @@ def task_evidence_review_snapshot(task: dict) -> str:
         lines.append(f"STEP {index}  {str(step.get('status', 'unknown')).upper()}  {str(step.get('description', ''))[:160]}")
         required = step.get('required_evidence', [])
         lines.append(f"REQUIRED EVIDENCE  {', '.join(str(item) for item in required) or 'NONE RECORDED'}")
+        expectation = step.get("browser_expectation")
+        if isinstance(expectation, dict):
+            lines.append(
+                f"OWNER-CONFIRMED BROWSER EXPECTATION  {expectation.get('id', 'unknown')} "
+                f"/ {expectation.get('recorded_at', '时间未记录')}"
+            )
+            lines.append(f"  {str(expectation.get('text', ''))[:300]}")
+        else:
+            lines.append("OWNER-CONFIRMED BROWSER EXPECTATION  NOT SET")
+        for verification in step.get("browser_verifications", [])[-5:]:
+            if isinstance(verification, dict):
+                lines.append(
+                    f"BROWSER VERIFICATION  {verification.get('status', 'unknown')} "
+                    f"/ {verification.get('id', 'unknown')} "
+                    f"/ expectation {verification.get('expectation_id', 'none')}"
+                )
+                lines.append(f"  {str(verification.get('reason', ''))[:300]}")
         if step.get('last_result'): lines.append(f"LATEST STEP REPORT  {str(step['last_result'])[:1000]}")
         browser_records = step.get("browser_evidence", [])
         for record in browser_records[-3:]:
