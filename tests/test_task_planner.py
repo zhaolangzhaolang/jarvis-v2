@@ -31,8 +31,7 @@ class TaskPlannerTests(unittest.TestCase):
     def test_plan_can_require_owner_approved_document_delivery(self):
         brain = Mock(is_configured=True)
         brain.reply.return_value = (
-            '{"steps":[{"description":"生成并交付报告","depends_on":[],'
-            '"required_evidence":["document_delivery"]}]}'
+            '{"steps":[{"description":"生成并交付报告","depends_on":[],"required_evidence":["document_delivery"]}]}'
         )
         store = Mock()
         store.list_tasks.return_value = []
@@ -45,6 +44,24 @@ class TaskPlannerTests(unittest.TestCase):
             step_evidence_requirements={1: ["document_delivery"]},
         )
         self.assertIn("document_delivery", brain.reply.call_args.args[0][1]["content"])
+
+    def test_plan_can_require_file_inspection_evidence(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = (
+            '{"steps":[{"description":"检查目标文件","required_evidence":["file_inspection"]}]}'
+        )
+        store = Mock()
+        store.list_tasks.return_value = []
+        store.create.return_value = {"id": "task-inspection"}
+        result = create_task_plan(brain, store, "检查项目文件")
+        self.assertEqual(result["id"], "task-inspection")
+        store.create.assert_called_once_with(
+            "检查项目文件", ["检查目标文件"],
+            priority="normal", step_dependencies={},
+            step_evidence_requirements={1: ["file_inspection"]},
+        )
+        prompt = brain.reply.call_args.args[0][1]["content"]
+        self.assertIn("file_inspection", prompt)
 
     def test_plan_rejects_unknown_required_evidence(self):
         brain = Mock(is_configured=True)
@@ -71,12 +88,12 @@ class TaskPlannerTests(unittest.TestCase):
         brain = Mock(is_configured=True)
         brain.reply.return_value = '{"steps":[{"description":"重新检查"}]}'
         store = Mock()
-        store.list_tasks.return_value = []
         store.list_tasks.return_value = [{"id": "completed-task", "goal": "目标", "status": "completed"}]
         store.create.return_value = {"id": "new-task"}
         result = create_task_plan(brain, store, "目标")
         self.assertEqual(result["id"], "new-task")
         store.create.assert_called_once()
+
     def test_invalid_json_does_not_create_task(self):
         brain = Mock(is_configured=True)
         brain.reply.return_value = "这不是 JSON"
