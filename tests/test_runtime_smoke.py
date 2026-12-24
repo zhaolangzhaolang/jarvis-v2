@@ -1,4 +1,3 @@
-import sys
 import unittest
 from unittest.mock import patch
 
@@ -9,9 +8,9 @@ class RuntimeSmokeTests(unittest.TestCase):
     def test_report_runs_desktop_check_and_skips_browser_by_default(self):
         with patch.object(runtime_smoke, "check_desktop_shell", return_value={
             "name": "Desktop HUD", "status": "ok", "detail": "initialized",
-        }) as tkinter_check, patch.object(runtime_smoke, "check_browser") as browser_check:
+        }) as desktop_check, patch.object(runtime_smoke, "check_browser") as browser_check:
             report = runtime_smoke.run_smoke()
-        tkinter_check.assert_called_once_with()
+        desktop_check.assert_called_once_with()
         browser_check.assert_not_called()
         self.assertEqual(report["status"], "ok")
         self.assertFalse(report["network_access"])
