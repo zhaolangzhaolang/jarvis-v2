@@ -140,6 +140,85 @@ def _verified_file_batch_check(step: dict) -> dict | None:
     }
 
 
+def _verified_file_content_check(step: dict, events: list) -> dict | None:
+    """Require an owner-confirmed phrase check tied to the latest approved file hash and tool event."""
+    expectation = step.get("file_content_expectation")
+    if (
+        not isinstance(expectation, dict)
+        or expectation.get("source") != "owner_cli_confirmation"
+        or expectation.get("owner_confirmed") is not True
+        or not isinstance(expectation.get("id"), str)
+        or not expectation.get("id")
+        or not isinstance(expectation.get("path"), str)
+        or not expectation.get("path")
+        or not isinstance(expectation.get("text"), str)
+        or not expectation.get("text").strip()
+    ):
+        return None
+    if _verified_file_batch_check(step) is None:
+        return None
+    batches = step.get("owner_approved_repair_batches", [])
+    batch = batches[-1]
+    path = expectation["path"]
+    approved_file = next(
+        (item for item in batch.get("files", [])
+         if isinstance(item, dict) and item.get("path") == path
+         and item.get("write_status") == "written"),
+        None,
+    )
+    if not isinstance(approved_file, dict):
+        return None
+    digest = approved_file.get("proposed_sha256")
+    if not isinstance(digest, str) or not _HASH.fullmatch(digest.lower()):
+        return None
+    records = step.get("file_content_verifications")
+    if not isinstance(records, list) or not records:
+        return None
+    record = records[-1]
+    if (
+        not isinstance(record, dict)
+        or record.get("status") != "matched"
+        or record.get("path") != path
+        or record.get("expectation_id") != expectation["id"]
+        or record.get("batch_id") != batch.get("batch_id")
+        or record.get("current_sha256") != digest.lower()
+        or record.get("owner_expectation_confirmed") is not True
+        or record.get("read_only") is not True
+        or record.get("task_completion_authorized") is not False
+        or not isinstance(record.get("verified_at"), str)
+        or not record.get("verified_at")
+    ):
+        return None
+    matching_event = False
+    for event in events:
+        if not isinstance(event, dict) or event.get("status") != "success":
+            continue
+        evidence = event.get("result_evidence")
+        if (
+            event.get("tool_name") == "verify_file_content_expectation"
+            and isinstance(evidence, dict)
+            and evidence.get("kind") == "file_content"
+            and evidence.get("status") == "matched"
+            and evidence.get("verification_id") == record.get("id")
+            and evidence.get("expectation_id") == expectation["id"]
+            and evidence.get("batch_id") == batch.get("batch_id")
+            and evidence.get("path") == path
+            and evidence.get("sha256") == digest.lower()
+            and evidence.get("read_only") is True
+        ):
+            matching_event = True
+            break
+    if not matching_event:
+        return None
+    return {
+        "type": "file_content",
+        "path": path[:300],
+        "batch_id": str(batch.get("batch_id", ""))[:80],
+        "verified_at": record["verified_at"][:40],
+        "message": "当前主人批准文件曾包含主人确认的字面文本；该检查不判断语义、事实准确性或任务完成。",
+    }
+
+
 def verify_execution_evidence(step: dict) -> dict:
     """Verify evidence consistency; never infer that the task goal is complete.
 
@@ -153,7 +232,7 @@ def verify_execution_evidence(step: dict) -> dict:
     if (
         not isinstance(required, list)
         or any(
-            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch"}
+            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch", "file_content"}
             for item in required
         )
         or len(set(required)) != len(required)
@@ -303,6 +382,12 @@ def verify_execution_evidence(step: dict) -> dict:
     elif "file_batch" in required and step.get("owner_approved_repair_batches"):
         issues.append("最近的主人审批文件批次没有完整、匹配且成功的只读哈希核验。")
 
+    file_content_check = _verified_file_content_check(step, events)
+    if file_content_check is not None:
+        checks.append(file_content_check)
+    elif "file_content" in required:
+        issues.append("缺少与当前主人确认标准、最新批准批次和本次工具调用绑定的文件字面内容核验。")
+
     # Only the latest write to each path is eligible. An inspection that
     # corroborated an earlier write must not mask a later, unverified rewrite.
     latest_writes = {}
@@ -335,7 +420,8 @@ def verify_execution_evidence(step: dict) -> dict:
                 "测试通过报告（test_report）。" if item == "test_report"
                 else "文件写入后哈希复核（file_write）。" if item == "file_write"
                 else "成功的公开网页来源读取（webpage_read）。" if item == "webpage_read"
-                else "主人批准的完整文件批次哈希核验（file_batch）。"
+                else "主人批准的完整文件批次哈希核验（file_batch）。" if item == "file_batch"
+                else "主人确认的文件字面内容核验（file_content）。"
             )
         )
 

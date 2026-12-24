@@ -1090,25 +1090,26 @@ class TaskStoreTests(unittest.TestCase):
             )
 
 
-    def test_webpage_read_and_file_batch_are_allowed_step_evidence_requirements(self):
+    def test_webpage_read_file_batch_and_file_content_are_allowed_requirements(self):
         task = self.store.create("研究并交付公开资料", ["读取来源"])
-        updated = self.store.set_step_requirements(task["id"], 1, ["webpage_read", "file_batch"])
+        updated = self.store.set_step_requirements(task["id"], 1, ["webpage_read", "file_batch", "file_content"])
         step = updated["steps"][0]
-        self.assertEqual(step["required_evidence"], ["webpage_read", "file_batch"])
+        self.assertEqual(step["required_evidence"], ["webpage_read", "file_batch", "file_content"])
         self.assertEqual(step["status_history"][-1]["type"], "verification_requirements_updated")
 
     def test_create_persists_step_evidence_requirements(self):
         task = self.store.create(
             "研究并汇总",
-            ["读取公开资料", "整理结论", "交付文件", "普通分析"],
+            ["读取公开资料", "整理结论", "交付文件", "检查内容", "普通分析"],
             step_evidence_requirements={
-                1: ["webpage_read"], 2: ["test_report"], 3: ["file_batch"],
+                1: ["webpage_read"], 2: ["test_report"], 3: ["file_batch"], 4: ["file_content"],
             },
         )
         self.assertEqual(task["steps"][0]["required_evidence"], ["webpage_read"])
         self.assertEqual(task["steps"][1]["required_evidence"], ["test_report"])
         self.assertEqual(task["steps"][2]["required_evidence"], ["file_batch"])
-        self.assertNotIn("required_evidence", task["steps"][3])
+        self.assertEqual(task["steps"][3]["required_evidence"], ["file_content"])
+        self.assertNotIn("required_evidence", task["steps"][4])
 
     def test_create_rejects_invalid_step_evidence_requirements(self):
         task_steps = ["读取来源", "生成报告"]

@@ -283,6 +283,126 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
                 self.assertFalse(result["ready_for_owner_review"])
                 self.assertFalse(result["goal_completed"])
 
+    def test_required_file_content_needs_current_owner_criterion_batch_hash_and_tool_event(self):
+        digest = "f" * 64
+        verification = {
+            "id": "content-check-1", "status": "matched",
+            "path": "reports/final.md", "expectation_id": "expect-1",
+            "batch_id": "batch-1", "current_sha256": digest,
+            "verified_at": "2026-12-24T04:35:00+00:00",
+            "owner_expectation_confirmed": True, "read_only": True,
+            "task_completion_authorized": False,
+        }
+        batch_verification = {
+            "status": "matched", "batch_status": "verified", "file_count": 1,
+            "verified_at": "2026-12-24T04:34:00+00:00",
+            "read_only": True, "task_completion_authorized": False,
+            "files": [{
+                "path": "reports/final.md", "expected_sha256": digest,
+                "current_sha256": digest, "status": "matched",
+            }],
+        }
+        step = {
+            "required_evidence": ["file_content"],
+            "file_content_expectation": {
+                "id": "expect-1", "path": "reports/final.md",
+                "text": "owner phrase", "source": "owner_cli_confirmation",
+                "owner_confirmed": True,
+            },
+            "owner_approved_repair_batches": [{
+                "approval_id": "approval-1", "batch_id": "batch-1", "status": "verified",
+                "files": [{
+                    "path": "reports/final.md", "proposed_sha256": digest,
+                    "write_status": "written",
+                }],
+                "latest_verification": batch_verification,
+                "verification_history": [batch_verification],
+            }],
+            "file_content_verifications": [verification],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "verify_file_content_expectation",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "file_content", "status": "matched",
+                        "verification_id": "content-check-1",
+                        "expectation_id": "expect-1", "batch_id": "batch-1",
+                        "path": "reports/final.md", "sha256": digest, "read_only": True,
+                    },
+                }],
+            }],
+        }
+        result = verify_execution_evidence(step)
+        self.assertEqual(result["status"], "evidence_verified")
+        self.assertTrue(result["ready_for_owner_review"])
+        self.assertFalse(result["goal_completed"])
+        check = next(item for item in result["verified_checks"] if item["type"] == "file_content")
+        self.assertEqual(check["batch_id"], "batch-1")
+        self.assertIn("字面文本", check["message"])
+
+    def test_required_file_content_rejects_stale_or_unbound_checks(self):
+        import copy
+        digest = "9" * 64
+        batch_verification = {
+            "status": "matched", "batch_status": "verified", "file_count": 1,
+            "verified_at": "2026-12-24T04:34:00+00:00",
+            "read_only": True, "task_completion_authorized": False,
+            "files": [{
+                "path": "report.md", "expected_sha256": digest,
+                "current_sha256": digest, "status": "matched",
+            }],
+        }
+        base = {
+            "required_evidence": ["file_content"],
+            "file_content_expectation": {
+                "id": "expect-1", "path": "report.md", "text": "phrase",
+                "source": "owner_cli_confirmation", "owner_confirmed": True,
+            },
+            "owner_approved_repair_batches": [{
+                "batch_id": "batch-1", "status": "verified",
+                "files": [{
+                    "path": "report.md", "proposed_sha256": digest,
+                    "write_status": "written",
+                }],
+                "latest_verification": batch_verification,
+                "verification_history": [batch_verification],
+            }],
+            "file_content_verifications": [{
+                "id": "check-1", "status": "matched", "path": "report.md",
+                "expectation_id": "expect-1", "batch_id": "batch-1",
+                "current_sha256": digest, "verified_at": "2026-12-24T04:35:00+00:00",
+                "owner_expectation_confirmed": True, "read_only": True,
+                "task_completion_authorized": False,
+            }],
+            "execution_attempts": [{
+                "status": "reported", "tool_events": [{
+                    "tool_name": "verify_file_content_expectation", "status": "success",
+                    "result_evidence": {
+                        "kind": "file_content", "status": "matched",
+                        "verification_id": "check-1", "expectation_id": "expect-1",
+                        "batch_id": "batch-1", "path": "report.md", "sha256": digest, "read_only": True,
+                    },
+                }],
+            }],
+        }
+        mutations = (
+            lambda s: s["file_content_expectation"].update({"owner_confirmed": False}),
+            lambda s: s["file_content_verifications"][-1].update({"status": "not_matched"}),
+            lambda s: s["file_content_verifications"][-1].update({"task_completion_authorized": True}),
+            lambda s: s["file_content_verifications"][-1].update({"current_sha256": "a" * 64}),
+            lambda s: s["execution_attempts"][-1]["tool_events"].clear(),
+            lambda s: s["execution_attempts"][-1]["tool_events"][0]["result_evidence"].update({"verification_id": "stale"}),
+        )
+        for mutate in mutations:
+            candidate = copy.deepcopy(base)
+            mutate(candidate)
+            with self.subTest(candidate=candidate):
+                result = verify_execution_evidence(candidate)
+                self.assertEqual(result["status"], "needs_review")
+                self.assertFalse(result["ready_for_owner_review"])
+                self.assertFalse(any(item["type"] == "file_content" for item in result["verified_checks"]))
+
     def test_file_write_requires_later_matching_inspection(self):
         before, after = "a" * 64, "b" * 64
         result = verify_execution_evidence({

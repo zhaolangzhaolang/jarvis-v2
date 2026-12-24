@@ -1716,6 +1716,28 @@ class TestBatchToolEvidenceSummary(unittest.TestCase):
         self.assertNotIn("current_sha256", str(result))
         self.assertNotIn("content", str(result))
 
+    def test_file_content_verification_summary_keeps_only_bounded_provenance(self):
+        import json
+
+        result = app.summarize_tool_result("verify_file_content_expectation", json.dumps({
+            "id": "check-123", "status": "matched",
+            "expectation_id": "expect-123", "batch_id": "batch-123",
+            "path": "reports/final.md", "current_sha256": "a" * 64,
+            "read_only": True, "task_completion_authorized": False,
+            "reason": "matched phrase", "message": "safe metadata only",
+            "document_body": "secret document content",
+        }))
+        self.assertEqual(result["kind"], "file_content")
+        self.assertEqual(result["status"], "matched")
+        self.assertEqual(result["verification_id"], "check-123")
+        self.assertEqual(result["expectation_id"], "expect-123")
+        self.assertEqual(result["batch_id"], "batch-123")
+        self.assertEqual(result["path"], "reports/final.md")
+        self.assertEqual(result["sha256"], "a" * 64)
+        self.assertNotIn("secret document content", str(result))
+        self.assertNotIn("document_body", str(result))
+        self.assertNotIn("reason", str(result))
+
     def test_batch_preview_summary_keeps_only_bounded_file_metadata(self):
         import json
 
