@@ -105,7 +105,13 @@ class ToolRegistryTests(unittest.TestCase):
                     "verify_file_content_expectation",
                     {"task_id": task["id"], "step_index": 1},
                 ))
+                direct_result = json.loads(tools.call(
+                    "verify_file_content_expectation",
+                    {"task_id": task["id"], "step_index": 1},
+                ))
             self.assertEqual(result["status"], "matched")
+            self.assertEqual(direct_result["status"], "matched")
+            self.assertEqual(direct_result["expectation_id"], expectation["id"])
             self.assertEqual(result["expectation_id"], expectation["id"])
             self.assertEqual(result["batch_id"], "batch-1")
             self.assertTrue(result["read_only"])
