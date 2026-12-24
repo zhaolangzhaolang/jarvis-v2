@@ -568,7 +568,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
 def prepare_task_step(task_store: TaskStore, task_id: str) -> dict:
     """Select one resumable task step without claiming it has been completed."""
     task = task_store.resume(task_id)
-    step = task["next_step"]
+    step = next(iter(task.get("ready_steps", [])), task["next_step"])
     if step is None:
         return {"status": "completed", "task": task, "step": None}
     if step["status"] == "blocked":
