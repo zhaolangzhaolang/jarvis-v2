@@ -596,6 +596,8 @@ class TaskStore:
                     "status": "pending", "depends_on": list(dependencies),
                     **({"required_evidence": list(evidence)}
                        if evidence else {}),
+                    **({"execution_policy": "read_only_evidence"}
+                       if decision == "gather_evidence" else {}),
                     "status_history": [{
                         "type": "status", "from": None, "to": "pending", "at": self._now(),
                     }],
