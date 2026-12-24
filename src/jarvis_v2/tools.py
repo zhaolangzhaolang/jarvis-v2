@@ -137,8 +137,9 @@ class ToolRegistry:
     def create_task(
         self, goal: str, steps: list[str],
         step_dependencies: dict[int, list[int]] | None = None,
+        step_evidence_requirements: dict[int, list[str]] | None = None,
     ) -> str:
-        """Save a task plan with optional explicit prerequisite relationships."""
+        """Save a task plan with optional dependencies and evidence requirements."""
         normalized_dependencies = None
         if step_dependencies is not None:
             if not isinstance(step_dependencies, dict):
@@ -156,8 +157,26 @@ class ToolRegistry:
                 if str(index) != str(raw_index) and not isinstance(raw_index, int):
                     raise ValueError("步骤依赖中的步骤编号格式无效")
                 normalized_dependencies[index] = required
+        normalized_evidence_requirements = None
+        if step_evidence_requirements is not None:
+            if not isinstance(step_evidence_requirements, dict):
+                raise ValueError("步骤证据要求必须是对象")
+            normalized_evidence_requirements = {}
+            for raw_index, required in step_evidence_requirements.items():
+                if isinstance(raw_index, bool):
+                    raise ValueError("步骤证据要求中的步骤编号无效")
+                if isinstance(raw_index, int):
+                    index = raw_index
+                elif isinstance(raw_index, str) and raw_index.isdecimal():
+                    index = int(raw_index)
+                else:
+                    raise ValueError("步骤证据要求中的步骤编号必须是正整数")
+                if str(index) != str(raw_index) and not isinstance(raw_index, int):
+                    raise ValueError("步骤证据要求中的步骤编号格式无效")
+                normalized_evidence_requirements[index] = required
         task = self.task_store.create(
             goal, steps, step_dependencies=normalized_dependencies,
+            step_evidence_requirements=normalized_evidence_requirements,
         )
         return json.dumps(task, ensure_ascii=False)
 
@@ -367,11 +386,17 @@ class ToolRegistry:
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
             dependencies = arguments.get("step_dependencies")
+            evidence_requirements = arguments.get("step_evidence_requirements")
             if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(x, str) for x in steps):
                 raise ValueError("create_task 需要文本 goal 和字符串数组 steps")
             if dependencies is not None and not isinstance(dependencies, dict):
                 raise ValueError("create_task 参数 step_dependencies 必须是对象")
-            return self.create_task(goal, steps, step_dependencies=dependencies)
+            if evidence_requirements is not None and not isinstance(evidence_requirements, dict):
+                raise ValueError("create_task 参数 step_evidence_requirements 必须是对象")
+            return self.create_task(
+                goal, steps, step_dependencies=dependencies,
+                step_evidence_requirements=evidence_requirements,
+            )
         if name == "update_task_step":
             task_id, step_index, status = arguments.get("task_id"), arguments.get("step_index"), arguments.get("status")
             if not isinstance(task_id, str) or isinstance(step_index, bool) or not isinstance(step_index, int) or not isinstance(status, str):
@@ -435,7 +460,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
 
-            {"type": "function", "function": {"name": "create_task", "description": "将主人要求完成的目标拆解为清晰、可执行的步骤并保存到本地任务库；可用 step_dependencies 声明必须先完成的前置步骤，未声明依赖的步骤可独立调度。只创建计划，不执行步骤；不要为简单问答创建任务。", "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}, "steps": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 50}, "step_dependencies": {"type": "object", "description": "可选依赖图，键为步骤编号（字符串形式），值为必须先完成的步骤编号数组；例如 {\"3\":[1,2]} 表示第3步依赖第1和第2步。只能引用现有步骤，不能自依赖或形成循环。", "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": True}}}, "required": ["goal", "steps"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "create_task", "description": "将主人要求完成的目标拆解为清晰、可执行的步骤并保存到本地任务库；可用 step_dependencies 声明必须先完成的前置步骤，未声明依赖的步骤可独立调度；可用 step_evidence_requirements 为确实需要验收的步骤声明 test_report、file_write 或 webpage_read，不要给普通分析/汇总步骤添加无关要求。只创建计划，不执行步骤；不要为简单问答创建任务。", "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}, "steps": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 50}, "step_dependencies": {"type": "object", "description": "可选依赖图，键为步骤编号（字符串形式），值为必须先完成的步骤编号数组；例如 {\"3\":[1,2]} 表示第3步依赖第1和第2步。只能引用现有步骤，不能自依赖或形成循环。", "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": True}}, "step_evidence_requirements": {"type": "object", "description": "可选步骤验收证据要求，键为步骤编号（字符串形式），值为必需证据类型数组。仅在该步骤确实需要对应证据时设置：test_report 表示测试通过报告，file_write 表示文件写入后哈希复核，webpage_read 表示成功读取公开网页来源。", "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "enum": ["test_report", "file_write", "webpage_read"]}}}}, "required": ["goal", "steps"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "update_task_step", "description": "更新本地任务某一步的状态；模型可以标记进行中或阻塞，但不能自行确认完成，完成状态须由主人核验证据后手动确认。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "step_index": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]}, "reason": {"type": "string", "minLength": 1, "description": "状态变更原因；标记 blocked 时应说明具体阻塞条件"}}, "required": ["task_id", "step_index", "status"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_global_ready_task_queue", "description": "只读读取跨任务可执行步骤队列，按任务优先级和公平调度顺序展示依赖已满足且无需额外审阅的步骤。只用于分析和向主人提出下一步建议；不会启动任务、执行步骤或授予授权。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
@@ -556,11 +581,17 @@ class ToolRegistry:
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
             dependencies = arguments.get("step_dependencies")
+            evidence_requirements = arguments.get("step_evidence_requirements")
             if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(item, str) for item in steps):
                 raise ValueError("create_task 需要文本 goal 和字符串数组 steps")
             if dependencies is not None and not isinstance(dependencies, dict):
                 raise ValueError("create_task 参数 step_dependencies 必须是对象")
-            return self.create_task(goal, steps, step_dependencies=dependencies)
+            if evidence_requirements is not None and not isinstance(evidence_requirements, dict):
+                raise ValueError("create_task 参数 step_evidence_requirements 必须是对象")
+            return self.create_task(
+                goal, steps, step_dependencies=dependencies,
+                step_evidence_requirements=evidence_requirements,
+            )
         if name == "update_task_step":
             task_id = arguments.get("task_id")
             step_index = arguments.get("step_index")
