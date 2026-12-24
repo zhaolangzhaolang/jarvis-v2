@@ -2376,7 +2376,7 @@ class TestLocalReadOnlyToolEvidence(unittest.TestCase):
             "搜索完成，检查文本文件 3 个。\n"
             "/etc/passwd:1: secret\n"
             "../outside.txt:2: secret\n"
-            "C:\\\\private\\\notes.txt:3: secret",
+            "C:/private/notes.txt:3: secret",
         )
         self.assertEqual(summary["match_count"], 3)
         self.assertEqual(summary["matched_paths"], [])
