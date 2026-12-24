@@ -2342,7 +2342,8 @@ class TestLocalReadOnlyToolEvidence(unittest.TestCase):
 
     def test_search_file_summary_distinguishes_complete_and_incomplete_scans(self):
         complete = app.summarize_tool_result(
-            "search_files", "搜索完成，检查文本文件 12 个。\\nsecret match line"
+            "search_files",
+            "搜索完成，检查文本文件 12 个。\\nsrc/jarvis/core.py:7: secret match line\\n没有找到匹配内容。",
         )
         partial = app.summarize_tool_result(
             "search_files", "搜索部分完成，结果可能不完整。检查文本文件 8 个；读取失败文件 2 个；无法遍历目录 1 个。\\nsecret match line"
@@ -2352,8 +2353,16 @@ class TestLocalReadOnlyToolEvidence(unittest.TestCase):
         )
         self.assertEqual(complete["result_status"], "searched")
         self.assertEqual(complete["scanned_files"], 12)
+        self.assertEqual(complete["match_count"], 1)
+        self.assertEqual(complete["matched_paths"], ["src/jarvis/core.py"])
+        self.assertNotIn("secret match line", str(complete))
         self.assertEqual(partial["result_status"], "incomplete")
         self.assertEqual(capped["result_status"], "incomplete_batch")
+        empty = app.summarize_tool_result(
+            "search_files", "搜索完成，检查文本文件 1 个。\\n没有找到匹配内容。"
+        )
+        self.assertEqual(empty["match_count"], 0)
+        self.assertEqual(empty["matched_paths"], [])
         self.assertNotIn("secret match line", str(complete))
         self.assertNotIn("secret match line", str(partial))
         self.assertNotIn("secret match line", str(capped))
