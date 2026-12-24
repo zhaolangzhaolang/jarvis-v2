@@ -1017,6 +1017,140 @@ class TaskStore:
             return expectation
         raise ValueError("没有找到该任务")
 
+    def set_document_structure_expectation(
+        self, task_id: str, step_index: int, path: str, required_sections: list[str],
+    ) -> dict:
+        """Persist owner-confirmed required document sections for deterministic structure checks."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(path, str) or not path.strip() or len(path.strip()) > 300:
+            raise ValueError("文档路径必须是 1 到 300 个字符")
+        if not isinstance(required_sections, list) or not 1 <= len(required_sections) <= 20:
+            raise ValueError("必需章节必须是 1 到 20 项的列表")
+        sections = []
+        seen = set()
+        for section in required_sections:
+            if not isinstance(section, str) or not section.strip() or len(section.strip()) > 120:
+                raise ValueError("每个必需章节必须是 1 到 120 个字符")
+            normalized = " ".join(section.split())
+            key = normalized.casefold()
+            if key in seen:
+                raise ValueError("必需章节不能重复")
+            seen.add(key)
+            sections.append(normalized)
+        suffix = Path(path.strip()).suffix.lower()
+        if suffix not in {".md", ".markdown", ".txt", ".csv", ".json"}:
+            raise ValueError("文档结构检查仅支持 Markdown、TXT、CSV 和 JSON 文件")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            if step.get("status") == "completed":
+                raise ValueError("已完成步骤不能修改文档结构验收标准；请先重新打开步骤")
+            if any(
+                isinstance(item, dict) and item.get("status") == "running"
+                for item in step.get("execution_attempts", [])
+            ):
+                raise ValueError("步骤正在执行，不能修改文档结构验收标准")
+            recorded_at = self._now()
+            expectation = {
+                "id": uuid.uuid4().hex[:12],
+                "path": path.strip().replace("\\", "/"),
+                "required_sections": sections,
+                "source": "owner_confirmation",
+                "owner_confirmed": True,
+                "recorded_at": recorded_at,
+            }
+            step["document_structure_expectation"] = expectation
+            step.setdefault("status_history", []).append({
+                "type": "document_structure_expectation_owner_confirmed",
+                "expectation_id": expectation["id"],
+                "at": recorded_at,
+            })
+            step["status_history"] = step["status_history"][-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return expectation
+        raise ValueError("没有找到该任务")
+
+    def record_document_structure_verification(
+        self, task_id: str, step_index: int, result: dict,
+    ) -> dict:
+        """Persist a read-only structure check tied to the current owner expectation and delivery."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(result, dict):
+            raise ValueError("文档结构核验结果必须是对象")
+        if (
+            result.get("status") not in {"matched", "not_matched"}
+            or result.get("read_only") is not True
+            or result.get("task_completion_authorized") is not False
+            or result.get("owner_expectation_confirmed") is not True
+            or not isinstance(result.get("current_sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", result["current_sha256"])
+            or not isinstance(result.get("missing_sections"), list)
+            or not isinstance(result.get("required_sections"), list)
+        ):
+            raise ValueError("文档结构核验结果缺少有效只读证据")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            expectation = step.get("document_structure_expectation")
+            deliveries = step.get("document_deliveries", [])
+            latest_delivery = deliveries[-1] if isinstance(deliveries, list) and deliveries else None
+            if (
+                not isinstance(expectation, dict)
+                or expectation.get("owner_confirmed") is not True
+                or expectation.get("id") != result.get("expectation_id")
+                or expectation.get("path") != result.get("path")
+                or expectation.get("required_sections") != result.get("required_sections")
+                or not isinstance(latest_delivery, dict)
+                or latest_delivery.get("id") != result.get("delivery_id")
+                or latest_delivery.get("path") != result.get("path")
+                or latest_delivery.get("sha256") != result.get("current_sha256")
+            ):
+                raise ValueError("文档结构核验与当前主人标准或最新交付文件不匹配")
+            recorded_at = self._now()
+            record = {
+                "id": uuid.uuid4().hex[:12],
+                "status": result["status"],
+                "expectation_id": expectation["id"],
+                "delivery_id": latest_delivery["id"],
+                "path": expectation["path"],
+                "required_sections": list(expectation["required_sections"]),
+                "missing_sections": list(result["missing_sections"])[:20],
+                "current_sha256": result["current_sha256"],
+                "owner_expectation_confirmed": True,
+                "read_only": True,
+                "task_completion_authorized": False,
+                "verified_at": recorded_at,
+            }
+            records = step.setdefault("document_structure_verifications", [])
+            records.append(record)
+            step["document_structure_verifications"] = records[-10:]
+            step.setdefault("status_history", []).append({
+                "type": "document_structure_verification",
+                "verification_id": record["id"],
+                "status": record["status"],
+                "at": recorded_at,
+            })
+            step["status_history"] = step["status_history"][-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return record
+        raise ValueError("没有找到该任务")
+
     def validate_document_delivery_target(
         self, task_id: str, step_index: int, attempt_id: str,
     ) -> bool:
