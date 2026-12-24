@@ -1068,7 +1068,8 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
                  "reason": "页面证据包含预期文本"},
             ],
             "owner_approved_repair_batches": [{
-                "batch_id": "file-batch-1",
+                "batch_id": "file-batch-1", "status": "verified",
+                "latest_verification": {"status": "matched"},
                 "files": [{
                     "path": "reports/final.md", "proposed_sha256": "c" * 64,
                     "write_status": "written",
