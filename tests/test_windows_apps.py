@@ -29,8 +29,8 @@ class WindowsApplicationLauncherTests(unittest.TestCase):
             patch.object(windows_apps.os, "name", "posix"),
             patch.object(windows_apps.subprocess, "Popen") as popen,
         ):
-            result = windows_apps.launch_application("calculator")
-        self.assertIn("仅支持 Windows", result)
+            with self.assertRaisesRegex(RuntimeError, "仅支持 Windows"):
+                windows_apps.launch_application("calculator")
         popen.assert_not_called()
 
     def test_launch_failure_is_reported_as_tool_failure(self):
