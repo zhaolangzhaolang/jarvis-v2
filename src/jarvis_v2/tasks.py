@@ -1054,7 +1054,7 @@ class TaskStore:
             )
         ]
         task["ready_steps"] = ready
-        task["next_step"] = ready[0] if ready else next(
+        task["next_step"] = next(
             (step for step in steps if step.get("status") != "completed"), None
         )
         return task
