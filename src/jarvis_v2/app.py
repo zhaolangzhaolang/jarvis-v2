@@ -674,6 +674,22 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    file_content_expectation = step.get("file_content_expectation")
+    if (
+        isinstance(file_content_expectation, dict)
+        and file_content_expectation.get("source") == "owner_cli_confirmation"
+        and file_content_expectation.get("owner_confirmed") is True
+    ):
+        prompt += (
+            "\\n\\n主人确认的文件内容验收标准（不可由模型修改）："
+            + json.dumps({
+                "path": str(file_content_expectation.get("path", ""))[:300],
+                "expected_text": str(file_content_expectation.get("text", ""))[:300],
+                "expectation_id": str(file_content_expectation.get("id", ""))[:40],
+                "owner_confirmed": True,
+            }, ensure_ascii=False)
+            + "。交付文件写入并完成批次哈希核验后，可调用 verify_file_content_expectation 做字面子串检查；匹配不代表语义或事实准确。"
+        )
     current_file_batches = _bounded_file_batch_records(
         step.get("owner_approved_repair_batches", [])
     )
@@ -1838,6 +1854,12 @@ def main() -> None:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
                     if step.get("required_evidence"):
                         print("      必需证据：" + "、".join(step["required_evidence"]))
+                    file_expectation = step.get("file_content_expectation")
+                    if isinstance(file_expectation, dict) and file_expectation.get("owner_confirmed") is True:
+                        print(
+                            f"      文件内容验收：{file_expectation.get('path', '')} 包含 "
+                            f"“{str(file_expectation.get('text', ''))[:120]}”"
+                        )
                     try:
                         verification = verify_execution_evidence(step)
                         verification_label = (
