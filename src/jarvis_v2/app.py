@@ -584,6 +584,15 @@ def prepare_task_work_target(task_store: TaskStore, target: dict) -> dict:
     )
 
 
+def run_agent_task_work_step(agent: AgentOrchestrator, task_store: TaskStore, target: dict, **kwargs) -> dict:
+    """Run the exact task step selected before execution, not a second local selection."""
+    return agent.run_one_step(
+        target["task_id"],
+        prepare_step=lambda store, _task_id: prepare_task_work_target(store, target),
+        **kwargs,
+    )
+
+
 def resolve_task_work_target(task_store: TaskStore, task_argument: str) -> dict | None:
     """Resolve an explicit task ID or the next globally eligible step."""
     argument = task_argument.strip()
@@ -2269,9 +2278,8 @@ def main() -> None:
                     print("JARVIS: 若仍有 running 尝试，核对外部状态后使用 /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论> 显式结案。")
                 else:
                     owner_review_artifacts = []
-                    outcome = agent.run_one_step(
-                        task_id,
-                        prepare_step=prepare_task_step,
+                    outcome = run_agent_task_work_step(
+                        agent, task_store, target,
                         build_prompt=lambda current_task, current_step: build_task_step_prompt(current_task, current_step, memory),
                         execute=lambda prompt, events, plan: ask_jarvis(
                             brain, memory, tools, prompt, raise_model_errors=True,
