@@ -700,7 +700,6 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("不能证明文件现在仍相同", prompt)
         self.assertIn("检查当前文件。\n[", prompt)
 
-class TestTaskRecoveryPrompt(unittest.TestCase):
     def test_document_delivery_prompt_binds_approval_to_current_task_step(self):
         task = {"goal": "生成研究报告", "id": "task-doc-123"}
         step = {"index": 3, "description": "交付 Markdown 报告", "status": "in_progress"}
