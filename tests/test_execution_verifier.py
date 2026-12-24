@@ -695,5 +695,37 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertTrue(result["ready_for_owner_review"])
         self.assertFalse(result["goal_completed"])
 
+
+    def test_file_inspection_must_match_declared_evidence_target_path(self):
+        step = {
+            "required_evidence": ["file_inspection"],
+            "evidence_target_paths": ["src/jarvis/config.py"],
+            "execution_attempts": [{
+                "status": "reported",
+                "tool_events": [{
+                    "tool_name": "inspect_file",
+                    "status": "success",
+                    "result_evidence": {
+                        "kind": "file_inspection",
+                        "path": "README.md",
+                        "sha256": "a" * 64,
+                    },
+                }],
+            }],
+        }
+        result = verify_execution_evidence(step)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertFalse(result["ready_for_owner_review"])
+        self.assertFalse(any(
+            item.get("type") == "file_inspection"
+            for item in result["verified_checks"]
+        ))
+
+        step["execution_attempts"][0]["tool_events"][0]["result_evidence"]["path"] = "src/jarvis/config.py"
+        matched = verify_execution_evidence(step)
+        self.assertEqual(matched["status"], "evidence_verified")
+        self.assertTrue(matched["ready_for_owner_review"])
+
+
 if __name__ == "__main__":
     unittest.main()
