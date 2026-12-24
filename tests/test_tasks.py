@@ -54,6 +54,93 @@ class TaskStoreTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_global_ready_queue_prioritizes_priority_then_least_recently_started(self):
+        older = self.store.create("较早调度任务", ["继续工作"], priority="normal")
+        newer = self.store.create("较晚调度任务", ["继续工作"], priority="normal")
+        urgent = self.store.create("紧急任务", ["立即处理"], priority="urgent")
+        for task in (older, newer, urgent):
+            self.store.update_step(task["id"], 1, "in_progress")
+        tasks = self.store._read()
+        for item in tasks:
+            if item["id"] == older["id"]:
+                item["global_scheduler_last_started_at"] = "2026-12-24T01:00:00Z"
+            elif item["id"] == newer["id"]:
+                item["global_scheduler_last_started_at"] = "2026-12-24T02:00:00Z"
+        self.store._write(tasks)
+
+        queue = self.store.global_ready_steps()
+
+        self.assertEqual(
+            [(item["task_id"], item["step_index"]) for item in queue],
+            [(urgent["id"], 1), (older["id"], 1), (newer["id"], 1)],
+        )
+
+    def test_global_ready_queue_preserves_per_task_round_robin_order(self):
+        task = self.store.create("分支轮询", ["步骤一", "步骤二", "步骤三"])
+        for index in (1, 2, 3):
+            self.store.update_step(task["id"], index, "in_progress")
+        tasks = self.store._read()
+        next(item for item in tasks if item["id"] == task["id"])["scheduler_cursor"] = 2
+        self.store._write(tasks)
+
+        queue = self.store.global_ready_steps()
+
+        self.assertEqual([item["step_index"] for item in queue], [3, 1, 2])
+
+    def test_global_ready_queue_surfaces_independent_branch_and_skips_owner_review(self):
+        task = self.store.create(
+            "独立分支", ["被阻塞前置", "独立可执行", "依赖前置"],
+            step_dependencies={3: [1]},
+        )
+        self.store.update_step(task["id"], 1, "blocked", reason="等待主人")
+        self.store.update_step(task["id"], 2, "in_progress")
+        review = self.store.create("等待审阅", ["检查结果"])
+        self.store.update_step(review["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(review["id"], 1)
+        self.store.finish_step_attempt(review["id"], 1, attempt["id"], "reported", "等待主人核验")
+
+        queue = self.store.global_ready_steps()
+
+        self.assertEqual([(item["task_id"], item["step_index"]) for item in queue], [(task["id"], 2)])
+
+    def test_global_ready_queue_requires_owner_authorization_after_interruption(self):
+        task = self.store.create("中断任务", ["核对外部状态"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "interrupted", "进程中断",
+        )
+        self.assertEqual(self.store.global_ready_steps(), [])
+
+        self.store.authorize_interrupted_retry(
+            task["id"], 1, attempt["id"], "已核对外部文件和网页状态，未发现重复副作用。",
+        )
+        queue = self.store.global_ready_steps()
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["task_id"], task["id"])
+        self.assertTrue(queue[0]["retry_authorized"])
+
+    def test_global_ready_queue_records_last_started_timestamp_and_is_read_only(self):
+        task = self.store.create("记录全局调度", ["执行一步"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        before = self.store.get(task["id"])
+        self.assertEqual(self.store.global_ready_steps(), [
+            {
+                "task_id": task["id"], "goal": "记录全局调度",
+                "task_priority": "normal", "task_status": "in_progress",
+                "step_index": 1, "step_description": "执行一步",
+                "step_status": "in_progress", "depends_on": [],
+                "latest_attempt_status": None, "retry_authorized": False,
+                "last_started_at": None,
+            },
+        ])
+        self.assertEqual(self.store.get(task["id"]), before)
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        updated = self.store.get(task["id"])
+        self.assertEqual(updated["global_scheduler_last_started_at"], attempt["started_at"])
+        with self.assertRaises(ValueError):
+            self.store.global_ready_steps(limit=0)
+
     def test_pending_plan_can_be_revised_and_previous_version_is_persisted(self):
         task = self.store.create("旧目标", ["旧步骤"])
         revised = self.store.revise_pending_task(

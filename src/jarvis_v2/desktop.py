@@ -2551,6 +2551,100 @@ class JarvisDesktop:
                 explanation.configure(state="normal")
                 explanation.insert("1.0", "暂无任务推荐。")
                 explanation.configure(state="disabled")
+        def open_global_ready_queue() -> None:
+            from tkinter import messagebox, ttk
+
+            candidates = self.tools.task_store.global_ready_steps(limit=100)
+            popup = self._tk.Toplevel(window)
+            popup.title("JARVIS / GLOBAL READY QUEUE")
+            popup.geometry("940x620")
+            popup.configure(bg="#07111f")
+            panel = ttk.Frame(popup, style="Jarvis.TFrame", padding=14)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(
+                panel, text="GLOBAL READY QUEUE  /  OWNER-DIRECTED",
+                style="Jarvis.TLabel", font=("Consolas", 11, "bold"),
+            ).pack(anchor="w")
+            ttk.Label(
+                panel,
+                text="跨任务按优先级排序；同优先级优先调度较久未启动的任务。只列出依赖已满足且无需额外审阅的步骤。",
+                style="Jarvis.TLabel", wraplength=880,
+            ).pack(anchor="w", pady=(4, 10))
+            body = ttk.Frame(panel, style="Jarvis.TFrame")
+            body.pack(fill="both", expand=True)
+            choices = self._tk.Listbox(
+                body, width=48, bg="#081827", fg="#d8f3ff",
+                selectbackground="#075985", relief="flat", exportselection=False,
+            )
+            choices.pack(side="left", fill="y", padx=(0, 12))
+            explanation = self._tk.Text(
+                body, wrap="word", bg="#081827", fg="#d8f3ff",
+                relief="flat", padx=12, pady=12,
+            )
+            explanation.pack(side="left", fill="both", expand=True)
+            explanation.configure(state="disabled")
+            for item in candidates:
+                choices.insert(
+                    "end",
+                    f"[{item['task_priority'].upper()}] {item['goal'][:30]} / STEP {item['step_index']}",
+                )
+
+            def show_candidate(_event: Any = None) -> None:
+                selected = choices.curselection()
+                if not selected:
+                    return
+                item = candidates[selected[0]]
+                content = "\n".join([
+                    f"TASK  {item['goal']}",
+                    f"TASK ID  {item['task_id']}",
+                    f"PRIORITY  {item['task_priority'].upper()}",
+                    f"TASK STATUS  {str(item['task_status']).upper()}",
+                    f"STEP  {item['step_index']} / {str(item['step_status']).upper()}",
+                    f"DESCRIPTION  {item['step_description']}",
+                    f"DEPENDS ON  {', '.join(str(value) for value in item['depends_on']) or 'NONE'}",
+                    f"LAST ATTEMPT  {str(item['latest_attempt_status'] or 'NONE').upper()}",
+                    f"RETRY AUTHORIZED  {'YES' if item['retry_authorized'] else 'NO'}",
+                    f"LAST TASK START  {item['last_started_at'] or 'NEVER'}",
+                    "", "This queue is a read-only snapshot. The selected step is revalidated before execution.",
+                    "Execution remains limited to one step and requires the normal owner confirmation.",
+                ])
+                explanation.configure(state="normal")
+                explanation.delete("1.0", "end")
+                explanation.insert("1.0", content)
+                explanation.configure(state="disabled")
+
+            def execute_candidate() -> None:
+                selected = choices.curselection()
+                if not selected:
+                    messagebox.showinfo("JARVIS", "请先选择一个可执行步骤。", parent=popup)
+                    return
+                item = candidates[selected[0]]
+                popup.destroy()
+                self._execute_task(item["task_id"], item["step_index"])
+
+            choices.bind("<<ListboxSelect>>", show_candidate)
+            controls = ttk.Frame(panel, style="Jarvis.TFrame")
+            controls.pack(fill="x", pady=(10, 0))
+            ttk.Label(
+                controls, text="执行前会重新检查依赖、尝试状态和主人授权。",
+                style="Jarvis.TLabel",
+            ).pack(side="left")
+            ttk.Button(
+                controls, text="执行所选步骤", style="Jarvis.TButton",
+                command=execute_candidate,
+            ).pack(side="right")
+            if candidates:
+                choices.selection_set(0)
+                show_candidate()
+            else:
+                explanation.configure(state="normal")
+                explanation.insert(
+                    "1.0",
+                    "当前没有可直接执行的步骤。可能原因：任务计划尚待主人审阅、前置依赖未完成、已有执行尝试等待审阅，或所有任务已完成。",
+                )
+                explanation.configure(state="disabled")
+
+        ttk.Button(actions, text="全局可执行队列", command=open_global_ready_queue).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="全局推荐", command=open_recommendations).pack(side="left")
         ttk.Button(actions, text="打开所选任务详情", style="Jarvis.TButton",
                    command=show_selected).pack(side="left", padx=8)
