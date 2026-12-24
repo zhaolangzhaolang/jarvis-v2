@@ -38,8 +38,11 @@ class AgentOrchestratorTests(unittest.TestCase):
 
         execute.assert_called_once()
         self.store.start_step_attempt.assert_called_once_with("task123", 1)
-        self.store.record_step_result.assert_called_once_with("task123", 1, "已检查当前步骤")
-        self.store.finish_step_attempt.assert_called_once()
+        self.store.record_step_result.assert_not_called()
+        self.store.finish_step_attempt.assert_called_once_with(
+            "task123", 1, "attempt123", "reported", "已检查当前步骤",
+            tool_events=[],
+        )
         self.assertEqual(result["status"], "reported")
         self.assertEqual(result["step"]["status"], "in_progress")
         self.assertEqual(result["attempt"]["status"], "reported")
