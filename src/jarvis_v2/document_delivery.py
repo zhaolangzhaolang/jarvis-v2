@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import secrets
+import threading
 from typing import Any
 
 from .workspace import (
@@ -16,6 +17,7 @@ from .workspace import (
 )
 
 _PENDING_DOCUMENTS: dict[str, dict[str, Any]] = {}
+_PENDING_LOCK = threading.RLock()
 _MAX_PENDING = 10
 _MAX_DOCUMENT_BYTES = 256_000
 _ALLOWED_SUFFIXES = {".md", ".markdown", ".txt", ".csv", ".json"}
@@ -67,18 +69,19 @@ def prepare_document_delivery(path: str, content: str, expected_sha256: str = "N
     if not preview.get("changed"):
         raise ValueError("文档内容没有变化，不能创建交付提案")
     approval_id = secrets.token_urlsafe(18)
-    _PENDING_DOCUMENTS[approval_id] = {
-        "path": path,
-        "content": content,
-        "expected_sha256": expected_sha256,
-        "proposed_sha256": preview["proposed_sha256"],
-        "diff_sha256": hashlib.sha256(preview["diff"].encode("utf-8")).hexdigest(),
-        "diff": preview["diff"],
-        "current_sha256": preview.get("current_sha256"),
-        "operation": preview.get("operation", "create"),
-    }
-    while len(_PENDING_DOCUMENTS) > _MAX_PENDING:
-        _PENDING_DOCUMENTS.pop(next(iter(_PENDING_DOCUMENTS)))
+    with _PENDING_LOCK:
+        _PENDING_DOCUMENTS[approval_id] = {
+            "path": path,
+            "content": content,
+            "expected_sha256": expected_sha256,
+            "proposed_sha256": preview["proposed_sha256"],
+            "diff_sha256": hashlib.sha256(preview["diff"].encode("utf-8")).hexdigest(),
+            "diff": preview["diff"],
+            "current_sha256": preview.get("current_sha256"),
+            "operation": preview.get("operation", "create"),
+        }
+        while len(_PENDING_DOCUMENTS) > _MAX_PENDING:
+            _PENDING_DOCUMENTS.pop(next(iter(_PENDING_DOCUMENTS)))
     return json.dumps({
         "status": "awaiting_owner_approval",
         "approval_id": approval_id,
@@ -100,52 +103,57 @@ def prepare_document_delivery(path: str, content: str, expected_sha256: str = "N
 
 def list_pending_document_deliveries() -> list[dict[str, Any]]:
     """Return owner-review metadata and full diffs for pending local document proposals."""
-    return [
-        {
-            "approval_id": approval_id,
-            "path": pending["path"],
-            "operation": pending["operation"],
-            "current_sha256": pending.get("current_sha256"),
-            "proposed_sha256": pending["proposed_sha256"],
-            "diff": pending["diff"],
-            "task_context": pending.get("task_context"),
-        }
-        for approval_id, pending in list(_PENDING_DOCUMENTS.items())[-_MAX_PENDING:]
-    ]
+    with _PENDING_LOCK:
+        return [
+            {
+                "approval_id": approval_id,
+                "path": pending["path"],
+                "operation": pending["operation"],
+                "current_sha256": pending.get("current_sha256"),
+                "proposed_sha256": pending["proposed_sha256"],
+                "diff": pending["diff"],
+                "task_context": pending.get("task_context"),
+            }
+            for approval_id, pending in list(_PENDING_DOCUMENTS.items())[-_MAX_PENDING:]
+        ]
 
 
 def reject_pending_document_delivery(approval_id: str) -> bool:
     """Discard a pending document proposal without writing anything."""
     if not isinstance(approval_id, str) or not approval_id.strip():
         return False
-    return _PENDING_DOCUMENTS.pop(approval_id.strip(), None) is not None
+    with _PENDING_LOCK:
+        return _PENDING_DOCUMENTS.pop(approval_id.strip(), None) is not None
 
 
 def attach_document_delivery_task_context(
     approval_id: str, task_id: str, step_index: int, attempt_id: str,
 ) -> None:
     """Bind a pending document approval to the exact active task execution attempt."""
-    pending = _PENDING_DOCUMENTS.get(approval_id)
-    if pending is None:
-        raise ValueError("待审批文档不存在，无法关联任务")
+    with _PENDING_LOCK:
+        pending = _PENDING_DOCUMENTS.get(approval_id)
+        if pending is None:
+            raise ValueError("待审批文档不存在，无法关联任务")
     if not isinstance(task_id, str) or not task_id.strip():
         raise ValueError("任务 ID 无效")
     if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
         raise ValueError("步骤编号无效")
     if not isinstance(attempt_id, str) or not attempt_id.strip():
         raise ValueError("执行尝试 ID 无效")
-    pending["task_context"] = {
-        "task_id": task_id.strip(),
-        "step_index": step_index,
-        "attempt_id": attempt_id.strip(),
-    }
+    with _PENDING_LOCK:
+        pending["task_context"] = {
+            "task_id": task_id.strip(),
+            "step_index": step_index,
+            "attempt_id": attempt_id.strip(),
+        }
 
 
 def execute_approved_document_delivery(approval_id: str) -> str:
     """Consume one owner approval, revalidate the exact proposal, then write one document."""
     if not isinstance(approval_id, str) or not approval_id.strip():
         raise ValueError("必须提供有效的文档授权码")
-    pending = _PENDING_DOCUMENTS.pop(approval_id.strip(), None)
+    with _PENDING_LOCK:
+        pending = _PENDING_DOCUMENTS.pop(approval_id.strip(), None)
     if pending is None:
         raise ValueError("文档授权不存在、已使用或已过期；请重新生成提案")
     try:
