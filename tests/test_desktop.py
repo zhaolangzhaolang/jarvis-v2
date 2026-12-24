@@ -1040,7 +1040,19 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
             "completion_evidence": "主人已核对输出", "completion_confirmed_at": "2026-12-23T08:00:00Z",
             "execution_attempts": [{"id": "attempt-1", "status": "failed", "summary": "测试未通过",
                                     "started_at": "2026-12-23T07:50:00Z", "ended_at": "2026-12-23T07:51:00Z",
-                                    "tool_events": [{"tool_name": "run_tests", "status": "failed"}]}],
+                                    "tool_events": [{
+                                        "tool_name": "run_tests", "status": "failed",
+                                        "result_length": 320, "error_type": "TestFailure",
+                                        "result_evidence": {
+                                            "kind": "test_report", "result_status": "failed",
+                                            "path": "reports/test-results.xml",
+                                            "sha256": "a" * 64, "exit_code": 1,
+                                            "duration_seconds": 12.5,
+                                            "write_performed": True,
+                                        },
+                                        "arguments": {"token": "never-render-this"},
+                                        "result": "raw tool response never-render-this",
+                                    }]}],
             "owner_approved_repairs": [{"approval_id": "repair-1", "status": "applied",
                                         "verification_status": "verified", "path": "src/example.py"}],
             "browser_evidence": [{"id": "browser-1", "recorded_at": "2026-12-23T09:10:00Z",
@@ -1059,6 +1071,17 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         rendered = desktop.task_evidence_review_snapshot(task)
         self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
         self.assertIn("LATEST ATTEMPT  attempt-1 / failed", rendered)
+        self.assertIn("TOOL  run_tests / failed / test_report", rendered)
+        self.assertIn("RESULT LENGTH  320", rendered)
+        self.assertIn("ERROR TYPE  TestFailure", rendered)
+        self.assertIn("result_status=failed", rendered)
+        self.assertIn("path=reports/test-results.xml", rendered)
+        self.assertIn("sha256=aaaaaaaaaaaaaaaa…", rendered)
+        self.assertIn("exit_code=1", rendered)
+        self.assertIn("duration_seconds=12.5", rendered)
+        self.assertIn("write_performed=True", rendered)
+        self.assertNotIn("never-render-this", rendered)
+        self.assertNotIn("raw tool response", rendered)
         self.assertIn("执行报告已保存", rendered)
         self.assertIn("主人已核对输出", rendered)
         self.assertIn("OWNER-APPROVED REPAIR  repair-1", rendered)
