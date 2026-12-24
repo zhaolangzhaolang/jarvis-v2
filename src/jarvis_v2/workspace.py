@@ -252,7 +252,14 @@ def search_workspace(keyword: str) -> str:
         raise ValueError("搜索关键词至少需要 2 个字符")
     root = workspace_root()
     matches, scanned = [], 0
-    for current, dirs, files in os.walk(root):
+    unreadable_files = 0
+    non_utf8_files = 0
+    traversal_errors: list[str] = []
+
+    def record_walk_error(error: OSError) -> None:
+        traversal_errors.append(type(error).__name__)
+
+    for current, dirs, files in os.walk(root, onerror=record_walk_error):
         dirs[:] = [name for name in dirs if name not in IGNORED_DIRS and not name.startswith(".")]
         for filename in files:
             path = Path(current) / filename
@@ -260,12 +267,31 @@ def search_workspace(keyword: str) -> str:
                 if path.stat().st_size > MAX_FILE_BYTES:
                     continue
                 content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except UnicodeDecodeError:
+                non_utf8_files += 1
+                continue
+            except OSError:
+                unreadable_files += 1
                 continue
             scanned += 1
             for line_no, line in enumerate(content.splitlines(), 1):
                 if term.casefold() in line.casefold():
                     matches.append(f"{path.relative_to(root).as_posix()}:{line_no}: {line.strip()[:240]}")
                     if len(matches) >= MAX_RESULTS:
-                        return f"匹配结果（最多显示 {MAX_RESULTS} 条）：\n" + "\n".join(matches)
-    return f"搜索完成，检查文本文件 {scanned} 个。\n" + ("\n".join(matches) if matches else "没有找到匹配内容。")
+                        summary = (
+                            f"搜索已达到 {MAX_RESULTS} 条结果上限，后续文件未继续扫描；"
+                            "当前结果不完整。"
+                        )
+                        return summary + "\n" + "\n".join(matches)
+
+    incomplete = unreadable_files > 0 or bool(traversal_errors)
+    if incomplete:
+        summary = (
+            f"搜索部分完成，结果可能不完整。检查文本文件 {scanned} 个；"
+            f"读取失败文件 {unreadable_files} 个；无法遍历目录 {len(traversal_errors)} 个。"
+        )
+    else:
+        summary = f"搜索完成，检查文本文件 {scanned} 个。"
+    if non_utf8_files:
+        summary += f" 跳过非 UTF-8/二进制文件 {non_utf8_files} 个。"
+    return summary + "\n" + ("\n".join(matches) if matches else "没有找到匹配内容。")

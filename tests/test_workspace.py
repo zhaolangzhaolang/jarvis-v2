@@ -32,6 +32,45 @@ class WorkspaceTests(unittest.TestCase):
     def test_search_finds_text(self) -> None:
         self.assertIn("src/sample.py:1", search_workspace("workspace"))
 
+    def test_search_reports_incomplete_when_a_file_cannot_be_read(self) -> None:
+        original = Path.read_text
+
+        def read_text_with_one_failure(path, *args, **kwargs):
+            if path.name == "sample.py":
+                raise PermissionError("denied")
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "read_text", read_text_with_one_failure):
+            result = search_workspace("workspace")
+
+        self.assertIn("搜索部分完成", result)
+        self.assertIn("结果可能不完整", result)
+        self.assertIn("读取失败文件 1 个", result)
+
+    def test_search_reports_incomplete_when_directory_traversal_fails(self) -> None:
+        original_walk = os.walk
+
+        def walk_with_error(top, *args, **kwargs):
+            onerror = kwargs.get("onerror")
+            if onerror is not None:
+                onerror(PermissionError("denied"))
+            yield from original_walk(top, *args, **kwargs)
+
+        with patch("jarvis_v2.workspace.os.walk", walk_with_error):
+            result = search_workspace("workspace")
+
+        self.assertIn("搜索部分完成", result)
+        self.assertIn("无法遍历目录 1 个", result)
+
+    def test_search_reports_result_limit_as_incomplete(self) -> None:
+        target = self.root / "src" / "many.txt"
+        target.write_text("workspace\n" * 90, encoding="utf-8")
+
+        result = search_workspace("workspace")
+
+        self.assertIn("已达到 80 条结果上限", result)
+        self.assertIn("当前结果不完整", result)
+
     def test_inspect_returns_exact_sha256_and_content(self) -> None:
         content = (self.root / "src" / "sample.py").read_bytes()
         result = inspect_workspace_file("src/sample.py")
