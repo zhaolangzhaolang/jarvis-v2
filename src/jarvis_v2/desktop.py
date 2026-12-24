@@ -212,6 +212,62 @@ def execute_desktop_task_step(
     return "\n\n".join(lines)[:30000]
 
 
+def task_plan_proposal_snapshot(task: dict, proposal: dict) -> str:
+    """Render a persisted plan proposal for owner review without implying approval."""
+    lines = [
+        "BRAIN PLAN PROPOSAL / OWNER REVIEW",
+        f"TASK  {task.get('goal', '未命名任务')}",
+        f"TASK ID  {task.get('id', 'unknown')}",
+        f"PROPOSAL  {proposal.get('proposal_id', 'unknown')} / {proposal.get('status', 'unknown')}",
+        f"DECISION  {proposal.get('decision', 'unknown')}",
+        f"CREATED  {proposal.get('created_at', '时间未记录')}",
+        "",
+        "RATIONALE",
+        str(proposal.get("rationale", ""))[:2000],
+        "",
+        "PROPOSED APPEND-ONLY STEPS",
+    ]
+    steps = proposal.get("proposed_steps", [])
+    if not isinstance(steps, list) or not steps:
+        lines.append("没有可追加步骤。")
+    for step in steps[:10]:
+        if not isinstance(step, dict):
+            continue
+        lines.append(
+            f"[{step.get('index', '?')}] {str(step.get('description', ''))[:500]} "
+            f"/ DEPENDS ON {step.get('depends_on', [])} "
+            f"/ EVIDENCE {step.get('required_evidence', [])}"
+        )
+    questions = proposal.get("questions", [])
+    if isinstance(questions, list) and questions:
+        lines.extend(["", "OPEN QUESTIONS"])
+        lines.extend(f"- {str(question)[:300]}" for question in questions[:5])
+    lines.extend([
+        "",
+        "BOUNDARY",
+        "批准只会追加步骤，不会改写既有步骤，也不会自动执行新增步骤。",
+        "不批准或关闭窗口不会改变当前任务计划。",
+    ])
+    return "\n".join(lines)
+
+
+def approve_desktop_task_plan_proposal(
+    task_store: Any, task_id: str, proposal_id: str, review_note: str,
+) -> dict:
+    """Apply a selected pending proposal only through TaskStore's owner approval API."""
+    task = task_store.get(task_id)
+    proposal = next(
+        (item for item in task.get("plan_proposals", [])
+         if item.get("proposal_id") == proposal_id),
+        None,
+    )
+    if proposal is None:
+        raise ValueError("没有找到该计划调整提案")
+    if proposal.get("status") != "pending_review" or proposal.get("decision") != "revise_plan":
+        raise ValueError("该提案不是可批准的待审阅计划调整")
+    return task_store.approve_plan_proposal(task_id, proposal_id, review_note)
+
+
 def prepare_desktop_step_confirmation(
     task_store: Any, task_id: str, step_index: int,
 ) -> dict:
@@ -1878,6 +1934,8 @@ class JarvisDesktop:
                    command=self._show_global_activity).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="任务调度", style="Jarvis.TButton",
                    command=self._show_task_scheduler).pack(side="right", padx=(6, 0))
+        ttk.Button(task_heading, text="Brain 计划提案", style="Jarvis.TButton",
+                   command=self._show_task_plan_proposals).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="最近任务详情", style="Jarvis.TButton",
                    command=self._show_latest_task_detail).pack(side="right", padx=(6, 0))
         ttk.Button(task_heading, text="刷新", style="Jarvis.TButton",
@@ -2564,6 +2622,139 @@ class JarvisDesktop:
     def _show_task_lifecycle(self) -> None:
         content = task_lifecycle_snapshot(self.tools.task_store)
         self._show_detail_window("JARVIS / TASK LIFECYCLE", content)
+
+    def _show_task_plan_proposals(self) -> None:
+        """Review persisted Brain plan proposals and apply only explicit owner approvals."""
+        from tkinter import messagebox, simpledialog, ttk
+
+        window = self._tk.Toplevel(self.root)
+        window.title("JARVIS / BRAIN PLAN PROPOSALS")
+        window.geometry("1080x720")
+        window.configure(bg="#07111f")
+        shell = ttk.Frame(window, style="Jarvis.TFrame", padding=14)
+        shell.pack(fill="both", expand=True)
+        ttk.Label(
+            shell, text="BRAIN PLAN PROPOSALS  /  OWNER REVIEW",
+            style="Jarvis.TLabel", font=("Consolas", 11, "bold"),
+        ).pack(anchor="w")
+        ttk.Label(
+            shell,
+            text="仅展示待审阅的 revise_plan 提案。批准会调用 TaskStore 的追加式审批；不会自动执行新增步骤。",
+            style="Jarvis.TLabel",
+        ).pack(anchor="w", pady=(4, 10))
+        body = ttk.Frame(shell, style="Jarvis.TFrame")
+        body.pack(fill="both", expand=True)
+        listing = self._tk.Listbox(
+            body, width=48, bg="#081827", fg="#d8f3ff",
+            selectbackground="#075985", relief="flat",
+            font=("Consolas", 9), exportselection=False,
+        )
+        listing.pack(side="left", fill="y", padx=(0, 12))
+        right = ttk.Frame(body, style="Jarvis.TFrame")
+        right.pack(side="left", fill="both", expand=True)
+        detail = self._tk.Text(
+            right, wrap="word", bg="#081827", fg="#d8f3ff",
+            relief="flat", padx=12, pady=12, font=("Consolas", 9),
+        )
+        detail.pack(fill="both", expand=True)
+        detail.configure(state="disabled")
+        ttk.Label(right, text="主人审阅说明（至少 10 个字符）", style="Jarvis.TLabel").pack(anchor="w", pady=(8, 3))
+        note = self._tk.Text(
+            right, height=4, wrap="word", bg="#081827", fg="#d8f3ff",
+            insertbackground="#ffffff", relief="flat", padx=8, pady=8,
+            font=("Consolas", 9),
+        )
+        note.pack(fill="x")
+        state: dict[str, Any] = {"items": []}
+
+        def set_detail(content: str) -> None:
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", content)
+            detail.configure(state="disabled")
+
+        def selected_item() -> dict | None:
+            selection = listing.curselection()
+            if not selection or selection[0] >= len(state["items"]):
+                return None
+            return state["items"][selection[0]]
+
+        def show_selected(_event: Any = None) -> None:
+            item = selected_item()
+            if item is None:
+                return
+            set_detail(task_plan_proposal_snapshot(item["task"], item["proposal"]))
+
+        def refresh(select_first: bool = True) -> None:
+            items = []
+            try:
+                for task in self.tools.task_store.list_tasks(limit=100):
+                    for proposal in task.get("plan_proposals", []):
+                        if proposal.get("status") == "pending_review" and proposal.get("decision") == "revise_plan":
+                            items.append({"task": task, "proposal": proposal})
+            except Exception as exc:
+                state["items"] = []
+                listing.delete(0, "end")
+                set_detail(f"提案队列暂不可读：{type(exc).__name__}: {exc}")
+                return
+            state["items"] = items
+            listing.delete(0, "end")
+            for item in items:
+                task, proposal = item["task"], item["proposal"]
+                listing.insert(
+                    "end",
+                    f"{str(task.get('goal', '未命名任务'))[:34]} / {proposal.get('proposal_id', 'unknown')}",
+                )
+            if items and select_first:
+                listing.selection_set(0)
+                show_selected()
+            elif not items:
+                set_detail("当前没有待审阅的 Brain 计划调整提案。")
+
+        def approve_selected() -> None:
+            item = selected_item()
+            if item is None:
+                messagebox.showinfo("JARVIS", "请先选择一项待审阅提案。", parent=window)
+                return
+            review_note = note.get("1.0", "end").strip()
+            if len(review_note) < 10:
+                messagebox.showinfo("主人审阅", "请填写至少 10 个字符的审阅说明。", parent=window)
+                return
+            task, proposal = item["task"], item["proposal"]
+            if not messagebox.askyesno(
+                "主人明确批准",
+                "确认批准该提案并将建议步骤追加到现有计划？\n\n"
+                f"任务：{task.get('goal', '')}\n提案：{proposal.get('proposal_id')}\n"
+                "这不会启动或执行新增步骤。",
+                parent=window,
+            ):
+                return
+            try:
+                updated = approve_desktop_task_plan_proposal(
+                    self.tools.task_store, task["id"], proposal["proposal_id"], review_note,
+                )
+            except Exception as exc:
+                messagebox.showerror("JARVIS", f"提案未应用：{type(exc).__name__}: {exc}", parent=window)
+                return
+            messagebox.showinfo(
+                "JARVIS",
+                f"提案已批准并追加 {len(updated.get('steps', [])) - len(task.get('steps', []))} 个步骤；尚未执行。",
+                parent=window,
+            )
+            note.delete("1.0", "end")
+            self._refresh_dashboard()
+            refresh()
+
+        listing.bind("<<ListboxSelect>>", show_selected)
+        actions = ttk.Frame(shell, style="Jarvis.TFrame")
+        actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(actions, text="明确批准并追加步骤", style="Jarvis.TButton",
+                   command=approve_selected).pack(side="left")
+        ttk.Button(actions, text="刷新提案", style="Jarvis.TButton",
+                   command=lambda: refresh(False)).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="关闭", style="Jarvis.TButton",
+                   command=window.destroy).pack(side="right")
+        refresh()
 
     def _show_task_scheduler(self) -> None:
         from tkinter import ttk
