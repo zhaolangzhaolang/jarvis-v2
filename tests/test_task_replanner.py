@@ -101,6 +101,33 @@ class BrainTaskReplannerTests(unittest.TestCase):
                 })
             self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
 
+    def test_structural_revision_is_rejected_before_evidence_is_ready(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            brain = FakeBrain(json.dumps({
+                "decision": "revise_plan",
+                "rationale": "模型试图在当前证据不足时直接改动任务计划。",
+                "proposed_steps": [{
+                    "description": "未经证据门槛的新增步骤",
+                    "depends_on": [1],
+                    "required_evidence": [],
+                }],
+                "questions": [],
+            }, ensure_ascii=False))
+            replanner = BrainTaskReplanner(brain, store)
+            with self.assertRaisesRegex(ValueError, "尚未达到主人审阅门槛"):
+                replanner.propose(
+                    store.get(task["id"]), store.get(task["id"])["steps"][0],
+                    {"status": "reported", "summary": "工具失败", "tool_events": [
+                        {"tool_name": "inspect_file", "status": "failed"}
+                    ]},
+                    {"status": "needs_review", "ready_for_owner_review": False, "issues": ["证据不足"]},
+                    {"decision": "investigate_tool_failure", "recommended_action": "调查失败", "reason": "工具失败"},
+                )
+            self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
+
     def test_non_revise_decision_cannot_smuggle_steps(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
