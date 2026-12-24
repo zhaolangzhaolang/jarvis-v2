@@ -80,7 +80,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - `/model-test`：由主人主动发起一次最小模型请求，验证连接和响应；未配置模型时不会发送网络请求，启动时也不会自动探测
 - `/tasks`、`/task-show <任务ID>`、`/task-resume <任务ID>`：查看和恢复本地持久化任务
 - `/task-work <任务ID>`：仅执行当前一个未完成步骤；执行报告不会自动标记完成，需主人核验
-- 若上次步骤已有 `reported` 或 `failed` 尝试但尚未核验，JARVIS 会停止自动重试。确认允许重试后，主人可用 `/task-step <任务ID> <步骤编号> pending` 显式重置，再运行 `/task-work`；若遗留尝试仍为 `running`，必须先核对副作用并使用 `/task-attempt-interrupt` 结案
+- 若上次步骤已有 `reported` 或 `failed` 尝试但尚未核验，JARVIS 会停止自动重试；若遗留尝试仍为 `running`，必须先确认原进程已停止，再用 `/task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <结案说明>` 结案。对于 `interrupted` 尝试，必须进一步核对文件、网页、网络请求等外部状态，并用 `/task-attempt-retry-authorize <任务ID> <步骤编号> <尝试ID> | <20-1000字核对说明>` 生成一次性重试授权；下一次明确启动时才消费授权，后续再次中断必须重新核对。`reported` / `failed` 尝试仍需按原流程审阅并显式重置步骤
 - `/task-confirm <任务ID> <步骤编号> | <完成证据>`：主人核验真实执行证据后确认步骤完成
 - `/task-require <任务ID> <步骤编号> | test_report,file_write`：为步骤指定必需证据类型；可单独指定其中一种，也可同时指定两种
 - `/task-verify <任务ID> [步骤编号]`：只读核验最近一次执行尝试；配置了必需证据时，必须逐项满足后才允许进入主人复核
