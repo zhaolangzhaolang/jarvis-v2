@@ -91,7 +91,7 @@ class _ReadableHTMLParser(HTMLParser):
         if self._ignored_depth:
             return
         if tag in {"br", "p", "div", "section", "article", "main", "li", "tr", "h1", "h2", "h3", "h4"}:
-            self.parts.append("\n")
+            self.parts.append("\\n")
         if tag == "title":
             self._in_title = True
         if tag == "meta" and values.get("name", "").lower() == "description":
@@ -111,7 +111,7 @@ class _ReadableHTMLParser(HTMLParser):
             self.links.append(self._current_link)
             self._current_link = None
         if tag in {"p", "div", "section", "article", "main", "li", "tr", "h1", "h2", "h3", "h4"}:
-            self.parts.append("\n")
+            self.parts.append("\\n")
 
     def handle_data(self, data: str) -> None:
         if self._ignored_depth:
@@ -143,13 +143,15 @@ def read_webpage(url: str) -> str:
             final_url = _validate_public_url(response.geturl())
             content_type = response.headers.get_content_type().lower()
             if content_type not in {"text/html", "application/xhtml+xml"}:
-                return f"该地址返回的不是 HTML 网页（Content-Type: {content_type}），未读取内容。"
+                raise RuntimeError(f"该地址返回的不是 HTML 网页（Content-Type: {content_type}），未读取内容。")
             raw = response.read(_MAX_RESPONSE_BYTES + 1)
             if len(raw) > _MAX_RESPONSE_BYTES:
-                return f"网页内容超过 {_MAX_RESPONSE_BYTES} 字节上限，已停止读取。"
+                raise RuntimeError(f"网页内容超过 {_MAX_RESPONSE_BYTES} 字节上限，已停止读取。")
             charset = response.headers.get_content_charset() or "utf-8"
+    except RuntimeError:
+        raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        return f"网页读取失败：{type(exc).__name__}: {exc}"
+        raise RuntimeError(f"网页读取失败：{type(exc).__name__}: {exc}") from exc
     try:
         html = raw.decode(charset, errors="replace")
     except LookupError:
@@ -159,10 +161,10 @@ def read_webpage(url: str) -> str:
         parser.feed(html)
         parser.close()
     except Exception as exc:
-        return f"网页 HTML 解析失败：{type(exc).__name__}: {exc}"
-    text = re.sub(r"[ \t\f\v]+", " ", "".join(parser.parts))
-    text = re.sub(r" *\n *", "\n", text)
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+        raise RuntimeError(f"网页 HTML 解析失败：{type(exc).__name__}: {exc}") from exc
+    text = re.sub(r"[ \\t\\f\\v]+", " ", "".join(parser.parts))
+    text = re.sub(r" *\\n *", "\\n", text)
+    text = re.sub(r"\\n{3,}", "\\n\\n", text).strip()
     if not text:
         text = "页面未提取到可读正文；页面可能依赖 JavaScript 渲染。"
     truncated = len(text) > _MAX_TEXT_CHARS
@@ -174,7 +176,7 @@ def read_webpage(url: str) -> str:
             _validate_public_url(href, resolve=False)
         except ValueError:
             continue
-        label = re.sub(r"\s+", " ", item["text"]).strip()[:160]
+        label = re.sub(r"\\s+", " ", item["text"]).strip()[:160]
         links.append({"text": label, "url": href})
     import json
     return json.dumps(
