@@ -369,9 +369,9 @@ class ToolRegistry:
                     inspected = self.inspect_file(path)
                     match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
                     current_hash = match.group(1) if match else None
-                    content_marker = "--- 文件内容开始 ---\\n"
+                    content_marker = "--- 文件内容开始 ---\n"
                     content_start = inspected.find(content_marker)
-                    content_end = inspected.rfind("\\n--- 文件内容结束 ---")
+                    content_end = inspected.rfind("\n--- 文件内容结束 ---")
                     if current_hash != approved_file.get("proposed_sha256"):
                         status = "inconclusive"
                         reason = "文件当前哈希已不同于最近一次批准批次核验，内容检查结果不可用"
