@@ -432,6 +432,20 @@ class TaskStoreTests(unittest.TestCase):
 
         self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
 
+    def test_update_step_cannot_bypass_required_evidence_with_completion_text(self):
+        task = self.store.create(
+            "禁止绕过证据确认", ["复现失败"],
+            step_evidence_requirements={1: ["test_report"]},
+        )
+
+        with self.assertRaisesRegex(ValueError, "未通过核验"):
+            self.store.update_step(
+                task["id"], 1, "completed",
+                completion_evidence="仅有文字声明，不包含真实测试报告",
+            )
+
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
+
     def test_required_evidence_accepts_a_verified_report_from_latest_attempt(self):
         task = self.store.create(
             "调查报告通过", ["复现失败"],
