@@ -430,8 +430,8 @@ class TaskStoreTests(unittest.TestCase):
     def test_owner_approved_brain_replan_persists_into_global_ready_queue(self):
         task = self.store.create(
             "完成分阶段项目检查",
-            ["读取项目现状", "核验关键配置"],
-            step_dependencies={2: [1]},
+            ["读取项目现状", "核验关键配置", "整理核验结论"],
+            step_dependencies={2: [1], 3: [2]},
         )
         self.store.approve_plan(task["id"], "已审阅初始目标、步骤依赖和执行边界。")
 
@@ -462,10 +462,10 @@ class TaskStoreTests(unittest.TestCase):
         )
         self.assertEqual(
             [step["index"] for step in approved["steps"]],
-            [1, 2, 3],
+            [1, 2, 3, 4],
         )
-        self.assertEqual(approved["steps"][2]["depends_on"], [2])
-        self.assertEqual(approved["steps"][2]["status"], "pending")
+        self.assertEqual(approved["steps"][3]["depends_on"], [2])
+        self.assertEqual(approved["steps"][3]["status"], "pending")
 
         reopened = TaskStore(Path(self.temp.name))
         queued = [
@@ -473,7 +473,7 @@ class TaskStoreTests(unittest.TestCase):
             if item["task_id"] == task["id"]
         ]
         self.assertEqual([(item["step_index"], item["depends_on"]) for item in queued],
-                         [(3, [2])])
+                         [(3, [2]), (4, [2])])
         self.assertEqual(
             reopened.get(task["id"])["plan_proposals"][0]["status"],
             "approved_applied",
