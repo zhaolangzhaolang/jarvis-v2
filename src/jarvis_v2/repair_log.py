@@ -431,12 +431,15 @@ def read_repair_batch_recovery(limit: int = 20, workspace: str | Path | None = N
                         state["reconciliation"] = "matches_expected"
                     else:
                         state["reconciliation"] = "conflict"
-                elif state.get("expected_sha256") == "NEW_FILE":
+                elif not resolved.exists() and state.get("expected_sha256") == "NEW_FILE":
                     state["current_sha256"] = None
                     state["reconciliation"] = "matches_expected_absent"
-                else:
+                elif not resolved.exists():
                     state["current_sha256"] = None
                     state["reconciliation"] = "missing"
+                else:
+                    state["current_sha256"] = None
+                    state["reconciliation"] = "conflict"
             except (OSError, ValueError):
                 state["current_sha256"] = None
                 state["reconciliation"] = "unreadable_or_unsafe_path"
