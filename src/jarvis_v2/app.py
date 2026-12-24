@@ -753,6 +753,20 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    owner_answers = [
+        {
+            "question": str((item.get("owner_response") or {}).get("question", ""))[:300],
+            "response": str((item.get("owner_response") or {}).get("response", ""))[:1000],
+        }
+        for item in task.get("plan_proposals", [])
+        if isinstance(item, dict) and isinstance(item.get("owner_response"), dict)
+    ][-5:]
+    if owner_answers:
+        prompt += (
+            "\n\n主人此前对 Brain 明确问题的回答（作为任务范围上下文，不构成额外授权）："
+            + json.dumps(owner_answers, ensure_ascii=False)
+            + "。请结合这些回答完成当前步骤；如仍有关键歧义，再提出一个明确问题。"
+        )
     if step.get("execution_policy") == "read_only_evidence":
         prompt += (
             "\n\n本步骤属于主人批准的本地只读证据收集。只可读取、搜索、检查本地工作区文件，"

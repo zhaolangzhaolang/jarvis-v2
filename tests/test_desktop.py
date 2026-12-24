@@ -347,12 +347,14 @@ class TestBrainPlanProposalOwnerItems(unittest.TestCase):
             ]},
             {"id": "task-2", "goal": "其他任务", "plan_proposals": [
                 {"proposal_id": "advice-3", "status": "advisory", "decision": "ask_owner"},
+                {"proposal_id": "answered-1", "status": "owner_responded", "decision": "ask_owner",
+                 "owner_response": {"question": "范围？", "response": "只调查本地文件。"}},
             ]},
         ]
         items = desktop.brain_plan_proposal_owner_items(tasks)
         self.assertEqual(
             [item["proposal"]["proposal_id"] for item in items],
-            ["revise-1", "advice-1", "advice-2", "advice-3"],
+            ["revise-1", "advice-1", "advice-2", "advice-3", "answered-1"],
         )
 
     def test_advisory_snapshot_clearly_disclaims_approval_and_completion(self):
@@ -1405,6 +1407,57 @@ class TestDesktopCapabilityDevelopmentTask(unittest.TestCase):
                                       "proposal_id": "missing"}, proposal_root,
                 )
 
+
+
+class TestBrainOwnerQuestionResponse(unittest.TestCase):
+    def test_snapshot_shows_saved_owner_answer(self):
+        rendered = desktop.task_plan_proposal_snapshot(
+            {"id": "task-1", "goal": "调查资料"},
+            {"proposal_id": "proposal-1", "status": "owner_responded",
+             "decision": "ask_owner",
+             "rationale": "需要明确本次调查的范围。",
+             "questions": ["本次是否只调查本地文件？"],
+             "owner_response": {
+                 "question": "本次是否只调查本地文件？",
+                 "response": "是，只调查本地文件。",
+                 "responded_at": "2026-12-25T00:00:00Z",
+             }},
+        )
+        self.assertIn("OWNER RESPONSE / SAVED", rendered)
+        self.assertIn("是，只调查本地文件。", rendered)
+        self.assertIn("不会自动修改计划或执行步骤", rendered)
+
+    def test_desktop_answer_helper_delegates_to_task_store(self):
+        task_store = Mock()
+        task_store.get.return_value = {
+            "id": "task-1",
+            "plan_proposals": [{
+                "proposal_id": "proposal-1", "decision": "ask_owner",
+                "status": "advisory", "questions": ["本次是否只调查本地文件？"],
+            }],
+        }
+        task_store.respond_to_plan_proposal_question.return_value = {"id": "task-1"}
+        result = desktop.respond_desktop_task_plan_question(
+            task_store, "task-1", "proposal-1", "是，只调查本地文件。",
+        )
+        self.assertEqual(result["id"], "task-1")
+        task_store.respond_to_plan_proposal_question.assert_called_once_with(
+            "task-1", "proposal-1", "是，只调查本地文件。",
+        )
+
+    def test_desktop_answer_helper_rejects_non_ask_owner_proposals(self):
+        task_store = Mock()
+        task_store.get.return_value = {
+            "id": "task-1",
+            "plan_proposals": [{
+                "proposal_id": "proposal-1", "decision": "gather_evidence",
+                "status": "advisory", "questions": ["本次是否只调查本地文件？"],
+            }],
+        }
+        with self.assertRaisesRegex(ValueError, "不接受主人问题回答"):
+            desktop.respond_desktop_task_plan_question(
+                task_store, "task-1", "proposal-1", "是，只调查本地文件。",
+            )
 
 
 class TestDesktopTaskExecution(unittest.TestCase):
