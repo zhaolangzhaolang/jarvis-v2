@@ -186,6 +186,32 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
                     normalized_duration = 86400.0
                 summary["duration_seconds"] = min(normalized_duration, 86400.0)
             return summary
+    if tool_name == "read_file":
+        summary.update({
+            "kind": "workspace_file_read",
+            "result_status": "read",
+            "content_chars": len(raw),
+        })
+        return summary
+    if tool_name == "search_files":
+        first_line = raw.splitlines()[0] if raw.splitlines() else ""
+        if first_line.startswith("搜索已达到 "):
+            result_status = "incomplete_batch"
+        elif first_line.startswith("搜索部分完成"):
+            result_status = "incomplete"
+        elif first_line.startswith("搜索完成"):
+            result_status = "searched"
+        else:
+            result_status = "unknown"
+        if result_status != "unknown":
+            scanned_match = re.search(r"检查文本文件 (\d+) 个", first_line)
+            summary.update({
+                "kind": "workspace_search",
+                "result_status": result_status,
+                "scanned_files": int(scanned_match.group(1)) if scanned_match else 0,
+                "match_count": max(0, len(raw.splitlines()) - 1),
+            })
+            return summary
     if tool_name == "inspect_file":
         path_match = re.search(r"^文件：([^\r\n]+)", raw, re.MULTILINE)
         digest_match = re.search(r"^SHA-256：([0-9a-fA-F]{64})$", raw, re.MULTILINE)
@@ -511,6 +537,17 @@ def format_tool_result_evidence(event: dict) -> str | None:
         )
     if kind == "file_inspection":
         return f"文件核验：{evidence.get('path', 'unknown')}；SHA-256：{evidence.get('sha256', 'unknown')}"
+    if kind == "workspace_file_read":
+        return (
+            f"本地文件读取：{evidence.get('result_status', 'unknown')}；"
+            f"字符数：{evidence.get('content_chars', 0)}；未持久化文件正文"
+        )
+    if kind == "workspace_search":
+        return (
+            f"本地文件搜索：{evidence.get('result_status', 'unknown')}；"
+            f"扫描文件：{evidence.get('scanned_files', 0)}；"
+            f"匹配条目：{evidence.get('match_count', 0)}；未持久化匹配行正文"
+        )
     if kind == "file_write":
         return (
             f"文件写入结果：{evidence.get('path', 'unknown')}；"
@@ -937,6 +974,10 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                             value = evidence.get(key)
                             if isinstance(value, str):
                                 safe_evidence[key] = value[:120]
+                        for key in ("content_chars", "scanned_files", "match_count"):
+                            value = evidence.get(key)
+                            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
+                                safe_evidence[key] = value
                         for key in ("sha256", "before_sha256", "after_sha256",
                                     "current_sha256", "proposed_sha256"):
                             value = evidence.get(key)

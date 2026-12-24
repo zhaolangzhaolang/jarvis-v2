@@ -813,6 +813,20 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
                             "kind": "file_inspection",
                             "sha256": "a" * 64,
                         },
+                    }, {
+                        "tool_name": "read_file", "status": "success",
+                        "result_length": 1234,
+                        "result_evidence": {
+                            "kind": "workspace_file_read", "result_status": "read",
+                            "content_chars": 1234,
+                        },
+                    }, {
+                        "tool_name": "search_files", "status": "success",
+                        "result_length": 200,
+                        "result_evidence": {
+                            "kind": "workspace_search", "result_status": "searched",
+                            "scanned_files": 17, "match_count": 3,
+                        },
                     }],
                 },
                 {
@@ -835,6 +849,9 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("write_file", prompt)
         self.assertIn("permission_denied", prompt)
         self.assertIn("inspect_file", prompt)
+        self.assertIn('"content_chars": 1234', prompt)
+        self.assertIn('"scanned_files": 17', prompt)
+        self.assertIn('"match_count": 3', prompt)
         self.assertIn("later_success_after_failure", prompt)
         self.assertIn("外部观察和元数据", prompt)
         self.assertIn("不能证明当前环境状态", prompt)
@@ -2309,3 +2326,34 @@ class TestGlobalTaskWorkTargetPreservation(unittest.TestCase):
             self.assertEqual(
                 store.get(task["id"])["steps"][1]["status"], "in_progress",
             )
+
+
+class TestLocalReadOnlyToolEvidence(unittest.TestCase):
+    def test_read_file_summary_never_persists_file_contents(self):
+        private_text = "API_KEY=private-value\\nproject notes"
+        summary = app.summarize_tool_result("read_file", private_text)
+        self.assertEqual(summary["kind"], "workspace_file_read")
+        self.assertEqual(summary["result_status"], "read")
+        self.assertEqual(summary["content_chars"], len(private_text))
+        self.assertNotIn("private-value", str(summary))
+        rendered = app.format_tool_result_evidence({"result_evidence": summary})
+        self.assertIn("未持久化文件正文", rendered)
+        self.assertNotIn("private-value", rendered)
+
+    def test_search_file_summary_distinguishes_complete_and_incomplete_scans(self):
+        complete = app.summarize_tool_result(
+            "search_files", "搜索完成，检查文本文件 12 个。\\nsecret match line"
+        )
+        partial = app.summarize_tool_result(
+            "search_files", "搜索部分完成，结果可能不完整。检查文本文件 8 个；读取失败文件 2 个；无法遍历目录 1 个。\\nsecret match line"
+        )
+        capped = app.summarize_tool_result(
+            "search_files", "搜索已达到 100 条结果上限，后续文件未继续扫描；当前结果不完整。\\nsecret match line"
+        )
+        self.assertEqual(complete["result_status"], "searched")
+        self.assertEqual(complete["scanned_files"], 12)
+        self.assertEqual(partial["result_status"], "incomplete")
+        self.assertEqual(capped["result_status"], "incomplete_batch")
+        self.assertNotIn("secret match line", str(complete))
+        self.assertNotIn("secret match line", str(partial))
+        self.assertNotIn("secret match line", str(capped))
