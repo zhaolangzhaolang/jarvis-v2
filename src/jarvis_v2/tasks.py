@@ -152,7 +152,7 @@ class TaskStore:
         for index in range(1, len(steps) + 1):
             visit(index)
         evidence_requirements = {} if step_evidence_requirements is None else step_evidence_requirements
-        allowed_evidence = {"test_report", "file_write", "webpage_read", "file_batch", "file_content"}
+        allowed_evidence = {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
         if not isinstance(evidence_requirements, dict):
             raise ValueError("步骤证据要求必须是步骤编号到证据类型列表的对象")
         normalized_evidence_requirements = {}
@@ -164,7 +164,7 @@ class TaskStore:
                 or any(not isinstance(item, str) or item not in allowed_evidence for item in required)
                 or len(set(required)) != len(required)
             ):
-                raise ValueError("步骤证据要求必须是去重后的 test_report、file_write、webpage_read、file_batch、file_content 非空列表")
+                raise ValueError("步骤证据要求必须是去重后的 test_report、file_write、webpage_read、file_batch、file_content、document_delivery 非空列表")
             normalized_evidence_requirements[step_index] = list(required)
         tasks = self._read()
         task = {
@@ -1015,6 +1015,124 @@ class TaskStore:
             task["updated_at"] = recorded_at
             self._write(tasks)
             return expectation
+        raise ValueError("没有找到该任务")
+
+    def record_document_delivery_result(
+        self, task_id: str, step_index: int, attempt_id: str, result: dict,
+    ) -> dict:
+        """Attach a separately owner-approved document write to its originating reported attempt."""
+        if not isinstance(result, dict):
+            raise ValueError("文档交付结果必须是对象")
+        approval_id = result.get("approval_id")
+        path = result.get("path")
+        digest = result.get("proposed_sha256")
+        operation = result.get("operation")
+        task_context = result.get("task_context")
+        if (
+            result.get("status") != "delivered"
+            or result.get("artifact_type") != "document"
+            or result.get("approval_consumed") is not True
+            or result.get("write_performed") is not True
+            or result.get("tests_scheduled") is not False
+            or not isinstance(approval_id, str) or not approval_id.strip()
+            or not isinstance(path, str) or not path.strip() or len(path) > 300
+            or isinstance(digest, str) is False
+            or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest.lower())
+            or operation not in {"create", "replace"}
+            or not isinstance(task_context, dict)
+            or task_context.get("task_id") != task_id
+            or task_context.get("step_index") != step_index
+            or task_context.get("attempt_id") != attempt_id
+        ):
+            raise ValueError("文档交付结果缺少有效主人审批、文件哈希或任务关联信息")
+        suffix = Path(path).suffix.lower()
+        if suffix not in {".md", ".markdown", ".txt", ".csv", ".json"}:
+            raise ValueError("文档交付路径格式无效")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            attempts = step.get("execution_attempts", [])
+            attempt = next(
+                (item for item in attempts if isinstance(item, dict) and item.get("id") == attempt_id),
+                None,
+            )
+            if attempt is None or attempt.get("status") != "reported":
+                raise ValueError("文档交付必须关联已正常报告的原始执行尝试")
+            if not attempts or attempts[-1].get("id") != attempt_id:
+                raise ValueError("已有更新的执行尝试；拒绝把旧文档交付证据关联到新尝试")
+            events = attempt.setdefault("tool_events", [])
+            if any(
+                isinstance(event, dict)
+                and event.get("tool_name") == "approve_document_delivery"
+                and isinstance(event.get("result_evidence"), dict)
+                and event["result_evidence"].get("approval_id") == approval_id
+                for event in events
+            ):
+                raise ValueError("该文档授权结果已经记录，不能重复关联")
+            recorded_at = self._now()
+            evidence = {
+                "kind": "document_delivery",
+                "result_status": "delivered",
+                "path": path.replace("\\", "/"),
+                "sha256": digest.lower(),
+                "operation": operation,
+                "approval_id": approval_id[:100],
+                "artifact_format": suffix.lstrip(".")[:20],
+                "write_performed": True,
+            }
+            event = {
+                "tool_name": "approve_document_delivery",
+                "status": "success",
+                "result_length": 0,
+                "result_evidence": evidence,
+                "recorded_at": recorded_at,
+            }
+            events.append(event)
+            attempt["tool_events"] = events[-20:]
+            assessment = attempt.get("tool_call_assessment", {})
+            if not isinstance(assessment, dict):
+                assessment = {}
+            prior_failed = any(item.get("status") == "failed" for item in attempt["tool_events"] if isinstance(item, dict))
+            successful = sum(item.get("status") == "success" for item in attempt["tool_events"] if isinstance(item, dict))
+            failed = sum(item.get("status") == "failed" for item in attempt["tool_events"] if isinstance(item, dict))
+            attempt["tool_call_assessment"] = {
+                "call_count": len(attempt["tool_events"]),
+                "successful_returns": successful,
+                "failed_calls": failed,
+                "later_success_after_failure": prior_failed,
+            }
+            record = {
+                "id": uuid.uuid4().hex[:12],
+                "approval_id": approval_id[:100],
+                "attempt_id": attempt_id,
+                "path": path.replace("\\", "/"),
+                "sha256": digest.lower(),
+                "operation": operation,
+                "artifact_format": suffix.lstrip("."),
+                "owner_approved": True,
+                "write_performed": True,
+                "tests_scheduled": False,
+                "recorded_at": recorded_at,
+            }
+            deliveries = step.setdefault("document_deliveries", [])
+            deliveries.append(record)
+            step["document_deliveries"] = deliveries[-10:]
+            history = step.setdefault("status_history", [])
+            history.append({
+                "type": "document_delivery_owner_approved",
+                "delivery_id": record["id"],
+                "attempt_id": attempt_id,
+                "at": recorded_at,
+            })
+            step["status_history"] = history[-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return record
         raise ValueError("没有找到该任务")
 
     def record_file_content_verification(
