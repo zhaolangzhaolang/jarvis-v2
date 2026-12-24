@@ -46,6 +46,23 @@ class TaskPlannerTests(unittest.TestCase):
         )
         self.assertIn("document_delivery", brain.reply.call_args.args[0][1]["content"])
 
+    def test_plan_can_require_document_structure_evidence(self):
+        brain = Mock(is_configured=True)
+        brain.reply.return_value = (
+            '{"steps":[{"description":"核验报告章节","depends_on":[],'
+            '"required_evidence":["document_structure"]}]}'
+        )
+        store = Mock()
+        store.list_tasks.return_value = []
+        store.create.return_value = {"id": "task-document-structure"}
+        result = create_task_plan(brain, store, "生成完整研究报告")
+        self.assertEqual(result["id"], "task-document-structure")
+        store.create.assert_called_once_with(
+            "生成完整研究报告", ["核验报告章节"],
+            priority="normal", step_dependencies={},
+            step_evidence_requirements={1: ["document_structure"]},
+        )
+
     def test_plan_rejects_unknown_required_evidence(self):
         brain = Mock(is_configured=True)
         brain.reply.return_value = (
