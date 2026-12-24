@@ -790,6 +790,91 @@ class TaskStore:
             return task
         raise ValueError("没有找到该任务")
 
+    def record_file_deliverable_verification(
+        self, task_id: str, step_index: int, approval_id: str, verification: dict,
+    ) -> dict:
+        """Persist bounded current-file hash checks without completing the task step."""
+        if not isinstance(approval_id, str) or not approval_id.strip():
+            raise ValueError("文件交付核验必须关联有效审批编号")
+        if not isinstance(verification, dict):
+            raise ValueError("文件交付核验结果必须是对象")
+        status = verification.get("status")
+        allowed = {"matched", "mismatch", "incomplete_batch", "tests_not_passed", "no_files"}
+        if status not in allowed:
+            raise ValueError("文件交付核验状态无效")
+        files = verification.get("files", [])
+        if not isinstance(files, list) or len(files) > 20:
+            raise ValueError("文件交付核验摘要必须是最多20项的数组")
+        safe_files = []
+        seen = set()
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError("文件交付核验摘要格式无效")
+            path, expected, current, file_status = (
+                item.get("path"), item.get("expected_sha256"),
+                item.get("current_sha256"), item.get("status"),
+            )
+            if not isinstance(path, str) or not path.strip() or path in seen:
+                raise ValueError("文件交付核验路径无效或重复")
+            if not isinstance(expected, str) or len(expected) != 64 or any(
+                char not in "0123456789abcdef" for char in expected.lower()
+            ):
+                raise ValueError("文件交付核验 expected_sha256 无效")
+            if current is not None and (
+                not isinstance(current, str) or len(current) != 64 or any(
+                    char not in "0123456789abcdef" for char in current.lower()
+                )
+            ):
+                raise ValueError("文件交付核验 current_sha256 无效")
+            if file_status not in {"matched", "changed", "unavailable", "not_written"}:
+                raise ValueError("文件交付核验文件状态无效")
+            seen.add(path)
+            safe_files.append({
+                "path": path.strip()[:300],
+                "expected_sha256": expected.lower(),
+                "current_sha256": current.lower() if isinstance(current, str) else None,
+                "status": file_status,
+            })
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            batches = step.get("owner_approved_repair_batches", [])
+            batch = next(
+                (item for item in batches if isinstance(item, dict) and item.get("approval_id") == approval_id),
+                None,
+            )
+            if batch is None:
+                raise ValueError("找不到对应的主人审批批次")
+            record = {
+                "status": status,
+                "batch_status": str(verification.get("batch_status", batch.get("status", "unknown")))[:80],
+                "files": safe_files,
+                "file_count": len(safe_files),
+                "verified_at": self._now(),
+                "read_only": True,
+                "task_completion_authorized": False,
+            }
+            history = batch.setdefault("verification_history", [])
+            history.append(record)
+            batch["verification_history"] = history[-10:]
+            batch["latest_verification"] = record
+            status_history = step.setdefault("status_history", [])
+            status_history.append({
+                "type": "file_deliverables_verified",
+                "approval_id": approval_id,
+                "verification_status": status,
+                "at": record["verified_at"],
+            })
+            step["status_history"] = status_history[-100:]
+            task["updated_at"] = record["verified_at"]
+            self._write(tasks)
+            return record
+        raise ValueError("没有找到该任务")
+
     def record_browser_evidence(
         self, task_id: str, step_index: int, evidence: str,
     ) -> dict:
