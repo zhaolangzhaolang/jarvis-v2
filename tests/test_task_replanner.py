@@ -242,6 +242,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     "description": "只读检查项目配置文件",
                     "depends_on": [1],
                     "required_evidence": ["file_inspection"],
+                    "target_paths": ["config/settings.json"],
                 }],
                 "questions": [],
             })
@@ -516,6 +517,7 @@ if __name__ == "__main__":
                     "description": "只读检查 src/jarvis/config.py 的实际内容",
                     "depends_on": [1],
                     "required_evidence": ["file_inspection"],
+                    "target_paths": ["src/jarvis/config.py"],
                 }],
                 "questions": [],
             }, ensure_ascii=False))
