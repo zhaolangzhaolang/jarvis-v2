@@ -361,9 +361,12 @@ class ToolRegistry:
 
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
+            dependencies = arguments.get("step_dependencies")
             if not isinstance(goal, str) or not isinstance(steps, list) or any(not isinstance(x, str) for x in steps):
                 raise ValueError("create_task 需要文本 goal 和字符串数组 steps")
-            return self.create_task(goal, steps)
+            if dependencies is not None and not isinstance(dependencies, dict):
+                raise ValueError("create_task 参数 step_dependencies 必须是对象")
+            return self.create_task(goal, steps, step_dependencies=dependencies)
         if name == "update_task_step":
             task_id, step_index, status = arguments.get("task_id"), arguments.get("step_index"), arguments.get("status")
             if not isinstance(task_id, str) or isinstance(step_index, bool) or not isinstance(step_index, int) or not isinstance(status, str):
