@@ -632,12 +632,28 @@ def task_evidence_review_snapshot(task: dict) -> str:
             lines.append(f"  {str(expectation.get('text', ''))[:300]}")
         else:
             lines.append("OWNER-CONFIRMED BROWSER EXPECTATION  NOT SET")
+        current_expectation_id = expectation.get("id") if isinstance(expectation, dict) else None
+        browser_records = step.get("browser_evidence", [])
+        latest_browser_record = (
+            browser_records[-1]
+            if browser_records and isinstance(browser_records[-1], dict)
+            else None
+        )
+        latest_browser_evidence_id = latest_browser_record.get("id") if latest_browser_record else None
         for verification in step.get("browser_verifications", [])[-5:]:
             if isinstance(verification, dict):
+                is_current = (
+                    verification.get("expectation_owner_confirmed") is True
+                    and verification.get("expectation_id") == current_expectation_id
+                    and verification.get("evidence_id") == latest_browser_evidence_id
+                    and latest_browser_evidence_id is not None
+                )
+                freshness = "CURRENT" if is_current else "HISTORICAL / STALE"
                 lines.append(
-                    f"BROWSER VERIFICATION  {verification.get('status', 'unknown')} "
+                    f"BROWSER VERIFICATION  {freshness} / {verification.get('status', 'unknown')} "
                     f"/ {verification.get('id', 'unknown')} "
-                    f"/ expectation {verification.get('expectation_id', 'none')}"
+                    f"/ expectation {verification.get('expectation_id', 'none')} "
+                    f"/ evidence {verification.get('evidence_id', 'none')}"
                 )
                 lines.append(f"  {str(verification.get('reason', ''))[:300]}")
         if step.get('last_result'): lines.append(f"LATEST STEP REPORT  {str(step['last_result'])[:1000]}")
