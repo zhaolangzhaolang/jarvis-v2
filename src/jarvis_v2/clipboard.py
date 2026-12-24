@@ -1,9 +1,6 @@
 """Write explicitly requested text to the local desktop clipboard."""
 from __future__ import annotations
 
-import os
-
-
 _MAX_CLIPBOARD_CHARS = 100_000
 
 
@@ -17,8 +14,8 @@ def copy_to_clipboard(text: str) -> str:
         raise ValueError(f"复制内容不能超过 {_MAX_CLIPBOARD_CHARS} 个字符")
     try:
         import tkinter
-    except ImportError:
-        return "当前 Python 环境未安装 Tk 支持，无法访问桌面剪贴板。"
+    except ImportError as exc:
+        raise RuntimeError("当前 Python 环境未安装 Tk 支持，无法访问桌面剪贴板。") from exc
     root = None
     try:
         root = tkinter.Tk(className="JarvisClipboard")
@@ -27,7 +24,7 @@ def copy_to_clipboard(text: str) -> str:
         root.clipboard_append(text)
         root.update()
     except tkinter.TclError as exc:
-        return f"剪贴板写入失败：{type(exc).__name__}: {exc}"
+        raise RuntimeError(f"剪贴板写入失败：{type(exc).__name__}: {exc}") from exc
     finally:
         if root is not None:
             try:
