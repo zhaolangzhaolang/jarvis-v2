@@ -165,7 +165,10 @@ label,input,button{display:block;margin:12px 0;padding:10px}</style></head>
             "JARVIS offline smoke passed", controls["snapshot_id"],
         ))
         if fill.get("status") != "text_filled":
-            raise RuntimeError(f"主人批准的单步填写未成功：{fill.get('status', 'invalid_response')}")
+            raise RuntimeError(
+                f"主人批准的单步填写未成功：{fill.get('status', 'invalid_response')}；"
+                f"{str(fill.get('error') or fill.get('message') or '')[:240]}"
+            )
 
         page_after = json.loads(controller.inspect())
         controls_after = json.loads(controller.inspect_controls())
