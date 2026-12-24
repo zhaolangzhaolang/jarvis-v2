@@ -291,6 +291,60 @@ class CapabilityRegistry:
         self._write(items)
         return item
 
+    def confirm_investigation_root_cause(
+        self, capability_id: str, version: str, *, investigation_task_id: str,
+        diagnosis: dict,
+    ) -> dict:
+        """Mirror an owner-confirmed, evidence-bound diagnosis onto its failed verification."""
+        if not isinstance(diagnosis, dict) or diagnosis.get("status") != "owner_confirmed":
+            raise ValueError("能力清单只接受已由主人确认的结构化根因诊断")
+        review = diagnosis.get("owner_review") or {}
+        binding = diagnosis.get("evidence_binding") or {}
+        if (review.get("status") != "approved"
+                or not isinstance(review.get("note"), str) or not review["note"].strip()
+                or not isinstance(review.get("reviewed_at"), str) or not review["reviewed_at"]):
+            raise ValueError("根因诊断缺少有效的主人审阅记录")
+        report_evidence = binding.get("test_report") or {}
+        if (report_evidence.get("type") != "test_report"
+                or report_evidence.get("exit_code") != 0
+                or not isinstance(report_evidence.get("duration_seconds"), (int, float))
+                or isinstance(report_evidence.get("duration_seconds"), bool)
+                or not 0 <= report_evidence["duration_seconds"] <= 300
+                or not isinstance(report_evidence.get("target"), str)
+                or not report_evidence["target"]):
+            raise ValueError("根因诊断缺少有效的结构化复现通过报告")
+        items = self._read()
+        item = next((entry for entry in items if entry.get("capability_id") == capability_id), None)
+        if item is None:
+            raise ValueError("没有找到该能力")
+        if item.get("version") != version:
+            raise ValueError("根因诊断版本与当前能力版本不一致")
+        report = item.get("verification") or {}
+        follow_up = report.get("follow_up") or {}
+        if (report.get("version") != version
+                or report.get("target") != binding.get("target")
+                or report.get("execution_attempt_id") != binding.get("original_execution_attempt_id")
+                or report.get("status") not in {"failed", "timeout"}
+                or follow_up.get("status") != "investigation_required"
+                or follow_up.get("investigation_task_id") != investigation_task_id
+                or not binding.get("reproduction_execution_attempt_id")):
+            raise ValueError("根因诊断未绑定当前能力的原始失败验收和调查任务")
+        follow_up["root_cause_verified"] = True
+        follow_up["root_cause_diagnosis"] = diagnosis
+        follow_up["root_cause_reviewed_at"] = review["reviewed_at"]
+        report["follow_up"] = follow_up
+        item["verification"] = report
+        history = item.setdefault("verification_history", [])
+        for entry in reversed(history):
+            if (entry.get("execution_attempt_id") == report.get("execution_attempt_id")
+                    and entry.get("target") == report.get("target")
+                    and entry.get("version") == version):
+                entry["follow_up"] = dict(follow_up)
+                break
+        item["updated_at"] = self._now()
+        self._write(items)
+        return item
+
     def approve(self, capability_id: str, version: str) -> dict:
         key = self._validate_id(capability_id)
         items = self._read()
