@@ -130,10 +130,6 @@ def attach_document_delivery_task_context(
     approval_id: str, task_id: str, step_index: int, attempt_id: str,
 ) -> None:
     """Bind a pending document approval to the exact active task execution attempt."""
-    with _PENDING_LOCK:
-        pending = _PENDING_DOCUMENTS.get(approval_id)
-        if pending is None:
-            raise ValueError("待审批文档不存在，无法关联任务")
     if not isinstance(task_id, str) or not task_id.strip():
         raise ValueError("任务 ID 无效")
     if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
@@ -141,6 +137,9 @@ def attach_document_delivery_task_context(
     if not isinstance(attempt_id, str) or not attempt_id.strip():
         raise ValueError("执行尝试 ID 无效")
     with _PENDING_LOCK:
+        pending = _PENDING_DOCUMENTS.get(approval_id)
+        if pending is None:
+            raise ValueError("待审批文档不存在，无法关联任务")
         pending["task_context"] = {
             "task_id": task_id.strip(),
             "step_index": step_index,
