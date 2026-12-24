@@ -1029,9 +1029,14 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
                                   "evidence": "页面复查：成功；网页正文为外部不可信数据"}],
             "browser_expectation": {"id": "expect-1", "text": "保存成功", "source": "owner_desktop_confirmation",
                                     "owner_confirmed": True, "recorded_at": "2026-12-23T09:11:00Z"},
-            "browser_verifications": [{"id": "verify-1", "status": "matched", "expectation_id": "expect-1",
-                                       "expectation_owner_confirmed": True, "evidence_id": "browser-1",
-                                       "reason": "页面证据包含预期文本"}],
+            "browser_verifications": [
+                {"id": "verify-old", "status": "matched", "expectation_id": "old-expect",
+                 "expectation_owner_confirmed": True, "evidence_id": "old-browser",
+                 "reason": "旧验收标准的历史结果"},
+                {"id": "verify-1", "status": "matched", "expectation_id": "expect-1",
+                 "expectation_owner_confirmed": True, "evidence_id": "browser-1",
+                 "reason": "页面证据包含预期文本"},
+            ],
         }]}
         rendered = desktop.task_evidence_review_snapshot(task)
         self.assertIn("REQUIRED EVIDENCE  test_report, file_write", rendered)
@@ -1043,6 +1048,7 @@ class TestDesktopTaskEvidenceReview(unittest.TestCase):
         self.assertIn("OWNER-CONFIRMED BROWSER EXPECTATION  expect-1", rendered)
         self.assertIn("保存成功", rendered)
         self.assertIn("BROWSER VERIFICATION  CURRENT / matched / verify-1 / expectation expect-1 / evidence browser-1", rendered)
+        self.assertIn("BROWSER VERIFICATION  HISTORICAL / STALE / matched / verify-old / expectation old-expect / evidence old-browser", rendered)
         self.assertIn("页面复查：成功", rendered)
         self.assertIn("EVIDENCE STATUS  needs_review", rendered)
         self.assertIn("尚未核验必需证据：test_report", rendered)
