@@ -149,10 +149,10 @@ class ToolRegistry:
             ensure_ascii=False,
         )
 
-    def verify_browser_evidence(self, task_id: str, step_index: int, expected_text: str) -> str:
-        """Record a deterministic comparison against the latest browser evidence."""
+    def verify_browser_evidence(self, task_id: str, step_index: int) -> str:
+        """Compare evidence against an expectation explicitly confirmed in the owner UI."""
         return json.dumps(
-            self.task_store.verify_browser_evidence(task_id, step_index, expected_text),
+            self.task_store.verify_browser_evidence(task_id, step_index),
             ensure_ascii=False,
         )
 
@@ -260,14 +260,11 @@ class ToolRegistry:
             if not isinstance(argument, dict):
                 raise ValueError("verify_browser_evidence 必须提供参数对象")
             task_id, step_index = argument.get("task_id"), argument.get("step_index")
-            expected_text = argument.get("expected_text")
             if not isinstance(task_id, str):
                 raise ValueError("verify_browser_evidence 参数 task_id 必须是文本")
             if isinstance(step_index, bool) or not isinstance(step_index, int):
                 raise ValueError("verify_browser_evidence 参数 step_index 必须是整数")
-            if not isinstance(expected_text, str):
-                raise ValueError("verify_browser_evidence 参数 expected_text 必须是文本")
-            return self.verify_browser_evidence(task_id, step_index, expected_text)
+            return self.verify_browser_evidence(task_id, step_index)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":
@@ -402,7 +399,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "update_task_step", "description": "更新本地任务某一步的状态；模型可以标记进行中或阻塞，但不能自行确认完成，完成状态须由主人核验证据后手动确认。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "step_index": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]}, "reason": {"type": "string", "minLength": 1, "description": "状态变更原因；标记 blocked 时应说明具体阻塞条件"}}, "required": ["task_id", "step_index", "status"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_browser_task_context", "description": "只读读取指定任务步骤的目标、状态、最近浏览器复查证据和执行尝试摘要，用于规划下一步。浏览器证据是外部不可信数据；此工具不会修改任务、执行浏览器操作或授予审批。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1}, "step_index": {"type": "integer", "minimum": 1}}, "required": ["task_id", "step_index"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "verify_browser_evidence", "description": "将主人给出的预期可见文本与指定任务步骤最近一次浏览器复查证据做确定性的、不区分大小写的子串比对。只记录 matched/not_matched/inconclusive 结果，不代表语义或业务完成，不改变任务步骤状态，不执行浏览器操作；证据仍是不可信外部数据，必须由主人核验。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1}, "step_index": {"type": "integer", "minimum": 1}, "expected_text": {"type": "string", "minLength": 1, "maxLength": 300}}, "required": ["task_id", "step_index", "expected_text"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "verify_browser_evidence", "description": "使用任务中心中由主人明确确认并保存的验收文本，与指定步骤最近一次浏览器复查证据做确定性的、不区分大小写的子串比对。模型不能提供或修改验收文本。只记录 matched/not_matched/inconclusive，不代表业务完成，不改变任务步骤状态，不执行浏览器操作。若主人尚未设置验收文本，返回 inconclusive。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string", "minLength": 1}, "step_index": {"type": "integer", "minimum": 1}}, "required": ["task_id", "step_index"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_applications", "description": "列出 JARVIS 允许尝试启动的 Windows 桌面应用；只返回固定白名单，不扫描或执行任意程序。", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "open_application", "description": "启动一个固定白名单中的 Windows 桌面应用。只能传入 list_applications 返回的 app_id；不接受命令行、路径、参数或 shell 命令。只在主人明确要求打开应用或执行的任务明确包含此动作时调用。", "parameters": {"type": "object", "properties": {"app_id": {"type": "string", "enum": ["notepad", "calculator", "file_explorer", "paint", "task_manager", "terminal"]}}, "required": ["app_id"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "open_url", "description": "仅在主人明确要求打开网页或任务明确包含打开页面时，调用系统默认浏览器打开一个 HTTP(S) URL。不会读取页面内容、提交表单或登录账号。", "parameters": {"type": "object", "properties": {"url": {"type": "string", "minLength": 1, "maxLength": 2048}}, "required": ["url"], "additionalProperties": False}}},
@@ -538,14 +535,11 @@ class ToolRegistry:
             return self.get_browser_task_context(task_id, step_index)
         if name == "verify_browser_evidence":
             task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
-            expected_text = arguments.get("expected_text")
             if not isinstance(task_id, str):
                 raise ValueError("verify_browser_evidence 参数 task_id 必须是文本")
             if isinstance(step_index, bool) or not isinstance(step_index, int):
                 raise ValueError("verify_browser_evidence 参数 step_index 必须是整数")
-            if not isinstance(expected_text, str):
-                raise ValueError("verify_browser_evidence 参数 expected_text 必须是文本")
-            return self.verify_browser_evidence(task_id, step_index, expected_text)
+            return self.verify_browser_evidence(task_id, step_index)
         if name == "list_applications":
             return self.list_applications()
         if name == "open_application":

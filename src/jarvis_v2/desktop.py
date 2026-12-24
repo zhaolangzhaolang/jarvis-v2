@@ -623,6 +623,23 @@ def task_evidence_review_snapshot(task: dict) -> str:
         lines.append(f"STEP {index}  {str(step.get('status', 'unknown')).upper()}  {str(step.get('description', ''))[:160]}")
         required = step.get('required_evidence', [])
         lines.append(f"REQUIRED EVIDENCE  {', '.join(str(item) for item in required) or 'NONE RECORDED'}")
+        expectation = step.get("browser_expectation")
+        if isinstance(expectation, dict):
+            lines.append(
+                f"OWNER-CONFIRMED BROWSER EXPECTATION  {expectation.get('id', 'unknown')} "
+                f"/ {expectation.get('recorded_at', '时间未记录')}"
+            )
+            lines.append(f"  {str(expectation.get('text', ''))[:300]}")
+        else:
+            lines.append("OWNER-CONFIRMED BROWSER EXPECTATION  NOT SET")
+        for verification in step.get("browser_verifications", [])[-5:]:
+            if isinstance(verification, dict):
+                lines.append(
+                    f"BROWSER VERIFICATION  {verification.get('status', 'unknown')} "
+                    f"/ {verification.get('id', 'unknown')} "
+                    f"/ expectation {verification.get('expectation_id', 'none')}"
+                )
+                lines.append(f"  {str(verification.get('reason', ''))[:300]}")
         if step.get('last_result'): lines.append(f"LATEST STEP REPORT  {str(step['last_result'])[:1000]}")
         browser_records = step.get("browser_evidence", [])
         for record in browser_records[-3:]:
@@ -2488,6 +2505,59 @@ class JarvisDesktop:
             self._execute_task(task["id"])
         ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
                    command=execute_selected_task).pack(side="left", padx=8)
+        def set_selected_browser_expectation() -> None:
+            from tkinter import messagebox, simpledialog
+
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            selected_step = step_filter_var.get()
+            if selected_step == "all":
+                messagebox.showinfo("JARVIS", "请先在 STEP SCOPE 中选择一个具体步骤。", parent=window)
+                return
+            try:
+                step_index = int(selected_step)
+                current = self.tools.task_store.get(task["id"])
+                step = next(item for item in current.get("steps", []) if item.get("index") == step_index)
+            except (ValueError, OSError, RuntimeError, StopIteration) as exc:
+                messagebox.showerror("JARVIS", f"无法读取所选步骤：{exc}", parent=window)
+                return
+            existing = step.get("browser_expectation")
+            initial = existing.get("text", "") if isinstance(existing, dict) else ""
+            expected = simpledialog.askstring(
+                "设置浏览器验收文本",
+                f"任务：{current.get('goal', task['id'])}\n步骤：{step.get('description', '')}\n\n"
+                "请输入你亲自指定的页面可见文本（最多300字符）。JARVIS 模型不能代替你设置此标准。",
+                initialvalue=initial, parent=window,
+            )
+            if not expected or not expected.strip():
+                return
+            if not messagebox.askyesno(
+                "确认验收标准",
+                f"确认将以下文本作为本步骤的主人验收标准？\n\n{expected.strip()[:500]}\n\n"
+                "此标准将持久保存；模型只能使用它进行只读比对，不能修改。",
+                parent=window,
+            ):
+                return
+            try:
+                saved = self.tools.task_store.set_browser_expectation(
+                    task["id"], step_index, expected.strip(),
+                )
+                current = self.tools.task_store.get(task["id"])
+                render_task_workspace(current)
+                show_content(
+                    f"OWNER-CONFIRMED BROWSER EXPECTATION\nTASK {task['id']} / STEP {step_index}\n"
+                    f"EXPECTATION {saved['id']}\nTEXT {saved['text']}\n"
+                    "来源：桌面任务中心主人明确确认。模型不可修改。",
+                    "evidence",
+                )
+                messagebox.showinfo("JARVIS", "主人验收标准已保存。", parent=window)
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror("JARVIS", f"保存验收标准失败：{exc}", parent=window)
+
+        ttk.Button(actions, text="设置浏览器验收标准", style="Jarvis.TButton",
+                   command=set_selected_browser_expectation).pack(side="left", padx=8)
         def confirm_selected_step() -> None:
             from tkinter import messagebox, simpledialog
 
