@@ -91,7 +91,7 @@ class _ReadableHTMLParser(HTMLParser):
         if self._ignored_depth:
             return
         if tag in {"br", "p", "div", "section", "article", "main", "li", "tr", "h1", "h2", "h3", "h4"}:
-            self.parts.append("\\n")
+            self.parts.append("\n")
         if tag == "title":
             self._in_title = True
         if tag == "meta" and values.get("name", "").lower() == "description":
@@ -111,7 +111,7 @@ class _ReadableHTMLParser(HTMLParser):
             self.links.append(self._current_link)
             self._current_link = None
         if tag in {"p", "div", "section", "article", "main", "li", "tr", "h1", "h2", "h3", "h4"}:
-            self.parts.append("\\n")
+            self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
         if self._ignored_depth:
@@ -162,9 +162,9 @@ def read_webpage(url: str) -> str:
         parser.close()
     except Exception as exc:
         raise RuntimeError(f"网页 HTML 解析失败：{type(exc).__name__}: {exc}") from exc
-    text = re.sub(r"[ \\t\\f\\v]+", " ", "".join(parser.parts))
-    text = re.sub(r" *\\n *", "\\n", text)
-    text = re.sub(r"\\n{3,}", "\\n\\n", text).strip()
+    text = re.sub(r"[ \t\f\v]+", " ", "".join(parser.parts))
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
         text = "页面未提取到可读正文；页面可能依赖 JavaScript 渲染。"
     truncated = len(text) > _MAX_TEXT_CHARS
@@ -176,7 +176,7 @@ def read_webpage(url: str) -> str:
             _validate_public_url(href, resolve=False)
         except ValueError:
             continue
-        label = re.sub(r"\\s+", " ", item["text"]).strip()[:160]
+        label = re.sub(r"\s+", " ", item["text"]).strip()[:160]
         links.append({"text": label, "url": href})
     import json
     return json.dumps(
