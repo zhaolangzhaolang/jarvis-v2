@@ -1203,7 +1203,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
+            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /investigation-diagnose <调查任务ID> | <JSON诊断>  /investigation-confirm <调查任务ID> | <审阅说明>  /investigation-propose <调查任务ID> | <JSON提案>  /investigation-proposal-approve <调查任务ID> | <审阅说明>  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -2293,6 +2293,33 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError, KeyError) as exc:
                 print(f"根因确认/同步未完成：{exc}")
                 print("JARVIS: 任务会保留待同步状态，根因不会提前标记为已验证；请核对能力记录后重试同一命令。")
+            continue
+        if user_text.startswith("/investigation-propose "):
+            payload = user_text[len("/investigation-propose "):]
+            parts = payload.split("|", 1)
+            if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+                print("用法：/investigation-propose <调查任务ID> | <JSON最小修复提案>")
+                continue
+            try:
+                proposal = json.loads(parts[1].strip())
+                task = task_store.record_minimal_repair_proposal(parts[0].strip(), proposal)
+                print("JARVIS: 最小修复提案已保存（只读），并绑定已由主人确认的根因及两次执行证据。")
+                print(json.dumps(task["context"]["minimal_repair_proposal"], ensure_ascii=False, indent=2))
+                print("JARVIS: 提案尚未批准；此操作不会修改文件或运行修复。")
+            except (ValueError, OSError, RuntimeError, json.JSONDecodeError) as exc:
+                print(f"最小修复提案保存失败：{exc}")
+            continue
+        if user_text.startswith("/investigation-proposal-approve "):
+            payload = user_text[len("/investigation-proposal-approve "):]
+            parts = payload.split("|", 1)
+            if len(parts) != 2 or not parts[0].strip() or not parts[1].strip():
+                print("用法：/investigation-proposal-approve <调查任务ID> | <主人审阅说明>")
+                continue
+            try:
+                task_store.approve_minimal_repair_proposal(parts[0].strip(), parts[1].strip())
+                print("JARVIS: 最小修复提案已由主人批准；批准仅允许进入后续独立授权流程，不会自动修改代码或执行修复。")
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"最小修复提案批准失败：{exc}")
             continue
         if user_text.startswith("/task-confirm "):
             payload = user_text[len("/task-confirm "):]
