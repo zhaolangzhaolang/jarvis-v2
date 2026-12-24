@@ -803,8 +803,12 @@ class TaskStore:
             return task
         raise ValueError("没有找到该调查任务")
 
-    def finalize_investigation_root_cause_sync(self, task_id: str) -> dict:
-        """Mark the diagnosis verified only after the capability registry write succeeds."""
+    def finalize_investigation_root_cause_sync(
+        self, task_id: str, registry_result: dict,
+    ) -> dict:
+        """Finalize only when the returned registry record proves the matching diagnosis was stored."""
+        if not isinstance(registry_result, dict):
+            raise ValueError("缺少能力记录同步结果，不能最终确认根因")
         tasks = self._read()
         for task in tasks:
             if task.get("id") != task_id:
@@ -827,6 +831,28 @@ class TaskStore:
             review = diagnosis.get("owner_review") or {}
             if review.get("status") != "approved" or not review.get("reviewed_at"):
                 raise ValueError("待同步诊断缺少有效的主人审阅记录")
+            verification = registry_result.get("verification") or {}
+            follow_up = verification.get("follow_up") or {}
+            stored = follow_up.get("root_cause_diagnosis") or {}
+            expected_binding = diagnosis.get("evidence_binding") or {}
+            stored_binding = stored.get("evidence_binding") or {}
+            if (
+                registry_result.get("capability_id") != context.get("capability_id")
+                or registry_result.get("version") != context.get("capability_version")
+                or follow_up.get("status") != "investigation_required"
+                or follow_up.get("investigation_task_id") != task_id
+                or follow_up.get("root_cause_verified") is not True
+                or stored.get("status") != "owner_confirmed"
+                or (stored.get("registry_sync") or {}).get("status") != "succeeded"
+                or stored_binding.get("original_execution_attempt_id")
+                    != expected_binding.get("original_execution_attempt_id")
+                or stored_binding.get("reproduction_execution_attempt_id")
+                    != expected_binding.get("reproduction_execution_attempt_id")
+                or stored_binding.get("target") != expected_binding.get("target")
+                or (stored.get("owner_review") or {}).get("reviewed_at")
+                    != review.get("reviewed_at")
+            ):
+                raise ValueError("能力记录未证明已同步当前调查任务的根因诊断")
             diagnosis["status"] = "owner_confirmed"
             diagnosis["registry_sync"] = {
                 "status": "succeeded",
