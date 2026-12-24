@@ -364,5 +364,50 @@ class BrainTaskReplannerTests(unittest.TestCase):
                 })
 
 
+    def test_complete_decision_is_rejected_without_verified_evidence(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("完成项目核验", ["检查项目资料"])
+            store.approve_plan(task["id"], "已审阅任务目标和步骤范围。")
+            brain = FakeBrain(json.dumps({
+                "decision": "complete",
+                "rationale": "模型认为当前任务可能已经达到目标，建议主人复核现有执行结果。",
+                "proposed_steps": [], "evidence_steps": [], "questions": [],
+            }, ensure_ascii=False))
+            with self.assertRaisesRegex(ValueError, "必须先通过证据核验"):
+                BrainTaskReplanner(brain, store).propose(
+                    store.get(task["id"]), store.get(task["id"])["steps"][0],
+                    {"status": "reported", "summary": "工具报告称检查完成", "tool_events": []},
+                    {"status": "needs_review", "ready_for_owner_review": False,
+                     "issues": ["缺少必需证据"]},
+                    {"decision": "gather_evidence", "recommended_action": "补充证据"},
+                )
+            self.assertEqual(store.get(task["id"]).get("plan_proposals", []), [])
+
+    def test_verified_complete_decision_remains_owner_advisory_not_task_completion(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("完成项目核验", ["检查项目资料"])
+            store.approve_plan(task["id"], "已审阅任务目标和步骤范围。")
+            before = store.get(task["id"])
+            brain = FakeBrain(json.dumps({
+                "decision": "complete",
+                "rationale": "必需证据已经核验，当前步骤达到主人审阅条件，建议主人确认是否结束任务。",
+                "proposed_steps": [], "evidence_steps": [], "questions": [],
+            }, ensure_ascii=False))
+            proposal = BrainTaskReplanner(brain, store).propose(
+                before, before["steps"][0],
+                {"status": "reported", "summary": "本次检查已报告", "tool_events": []},
+                {"status": "evidence_verified", "ready_for_owner_review": True,
+                 "issues": [], "verified_checks": [{"type": "file_inspection"}]},
+                {"decision": "owner_review", "recommended_action": "请主人复核证据"},
+            )
+            updated = store.get(task["id"])
+            self.assertEqual(proposal["decision"], "complete")
+            self.assertEqual(proposal["status"], "advisory")
+            self.assertEqual(updated["status"], before["status"])
+            self.assertEqual(updated["steps"], before["steps"])
+            self.assertEqual(updated["plan_proposals"][-1]["status"], "advisory")
+
 if __name__ == "__main__":
     unittest.main()
