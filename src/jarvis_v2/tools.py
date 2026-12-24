@@ -805,6 +805,8 @@ class ToolRegistry:
                 raise ValueError("prepare_repair_batch 需要 changes 数组和文本 test_target")
             return self.prepare_repair_batch(changes, target)
         if name == "prepare_document_delivery":
+            if set(arguments) - {"path", "content", "expected_sha256"}:
+                raise ValueError("prepare_document_delivery 包含未支持的参数")
             path, content = arguments.get("path"), arguments.get("content")
             digest = arguments.get("expected_sha256", "NEW_FILE")
             if not isinstance(path, str) or not isinstance(content, str) or not isinstance(digest, str):
