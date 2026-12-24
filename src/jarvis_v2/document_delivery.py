@@ -118,6 +118,14 @@ def list_pending_document_deliveries() -> list[dict[str, Any]]:
         ]
 
 
+def pending_document_delivery_task_context(approval_id: str) -> dict | None:
+    """Read the originating task binding without exposing the staged document content."""
+    with _PENDING_LOCK:
+        pending = _PENDING_DOCUMENTS.get(approval_id)
+        context = pending.get("task_context") if isinstance(pending, dict) else None
+        return dict(context) if isinstance(context, dict) else None
+
+
 def reject_pending_document_delivery(approval_id: str) -> bool:
     """Discard a pending document proposal without writing anything."""
     if not isinstance(approval_id, str) or not approval_id.strip():
