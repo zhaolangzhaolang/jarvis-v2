@@ -973,6 +973,100 @@ class TaskStore:
             return expectation
         raise ValueError("没有找到该任务")
 
+    def set_file_content_expectation(
+        self, task_id: str, step_index: int, path: str, expected_text: str,
+    ) -> dict:
+        """Persist an exact document-content criterion explicitly supplied by the owner."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("任务 ID 必须是非空文本")
+        if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+            raise ValueError("步骤编号必须是正整数")
+        if not isinstance(path, str) or not path.strip() or len(path.strip()) > 300:
+            raise ValueError("文件路径必须是 1 到 300 个字符")
+        if not isinstance(expected_text, str) or not expected_text.strip() or len(expected_text.strip()) > 300:
+            raise ValueError("预期文本必须为 1 到 300 个字符")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            if step.get("status") == "completed":
+                raise ValueError("已完成步骤不能修改文件内容验收标准；请先重新打开步骤")
+            if any(item.get("status") == "running" for item in step.get("execution_attempts", [])):
+                raise ValueError("步骤正在执行，不能修改文件内容验收标准")
+            recorded_at = self._now()
+            expectation = {
+                "id": uuid.uuid4().hex[:12],
+                "path": path.strip().replace("\\", "/"),
+                "text": " ".join(expected_text.split()),
+                "source": "owner_cli_confirmation",
+                "owner_confirmed": True,
+                "recorded_at": recorded_at,
+            }
+            step["file_content_expectation"] = expectation
+            step.setdefault("status_history", []).append({
+                "type": "file_content_expectation_owner_confirmed",
+                "expectation_id": expectation["id"],
+                "at": recorded_at,
+            })
+            step["status_history"] = step["status_history"][-100:]
+            task["updated_at"] = recorded_at
+            self._write(tasks)
+            return expectation
+        raise ValueError("没有找到该任务")
+
+    def record_file_content_verification(
+        self, task_id: str, step_index: int, verification: dict,
+    ) -> dict:
+        """Persist a bounded content check tied to the current owner-approved file batch."""
+        if not isinstance(verification, dict):
+            raise ValueError("文件内容核验结果必须是对象")
+        if verification.get("status") not in {"matched", "not_matched", "inconclusive"}:
+            raise ValueError("文件内容核验状态无效")
+        tasks = self._read()
+        for task in tasks:
+            if task.get("id") != task_id:
+                continue
+            step = next((item for item in task.get("steps", []) if item.get("index") == step_index), None)
+            if step is None:
+                raise ValueError("步骤编号不存在")
+            expectation = step.get("file_content_expectation")
+            if not isinstance(expectation, dict) or expectation.get("id") != verification.get("expectation_id"):
+                raise ValueError("文件内容验收标准已变化，拒绝记录过期核验")
+            batches = step.get("owner_approved_repair_batches", [])
+            batch = batches[-1] if isinstance(batches, list) and batches else None
+            if not isinstance(batch, dict) or batch.get("batch_id") != verification.get("batch_id"):
+                raise ValueError("主人审批文件批次已变化，拒绝记录过期核验")
+            record = {
+                "id": uuid.uuid4().hex[:12],
+                "status": verification["status"],
+                "path": str(verification.get("path", ""))[:300],
+                "expectation_id": expectation["id"],
+                "batch_id": batch.get("batch_id"),
+                "current_sha256": verification.get("current_sha256"),
+                "verified_at": self._now(),
+                "method": "owner_confirmed_case_insensitive_whitespace_normalized_substring",
+                "owner_expectation_confirmed": True,
+                "read_only": True,
+                "task_completion_authorized": False,
+            }
+            records = step.setdefault("file_content_verifications", [])
+            records.append(record)
+            step["file_content_verifications"] = records[-10:]
+            step.setdefault("status_history", []).append({
+                "type": "file_content_verification_recorded",
+                "verification_id": record["id"],
+                "verification_status": record["status"],
+                "at": record["verified_at"],
+            })
+            step["status_history"] = step["status_history"][-100:]
+            task["updated_at"] = record["verified_at"]
+            self._write(tasks)
+            return record
+        raise ValueError("没有找到该任务")
+
     def verify_browser_evidence(
         self, task_id: str, step_index: int,
     ) -> dict:
