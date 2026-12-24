@@ -419,9 +419,11 @@ class TaskStore:
         for task in tasks:
             if task.get("id") != task_id:
                 continue
+            if task.get("plan_approval", {}).get("status") == "approved":
+                raise ValueError("该计划已经由主人批准")
             steps = task.get("steps", [])
-            if task.get("status") != "pending" or not isinstance(steps, list) or not steps:
-                raise ValueError("只有尚未开始的 pending 计划可以进行主人审阅")
+            if not isinstance(steps, list) or not steps:
+                raise ValueError("计划步骤无效，不能进行主人审阅")
             if any(
                 not isinstance(step, dict)
                 or step.get("status") != "pending"
@@ -429,8 +431,8 @@ class TaskStore:
                 for step in steps
             ):
                 raise ValueError("计划已有步骤状态变化或执行尝试，不能作为未开始计划批准")
-            if task.get("plan_approval", {}).get("status") == "approved":
-                raise ValueError("该计划已经由主人批准")
+            if task.get("status") != "pending":
+                raise ValueError("只有尚未开始的 pending 计划可以进行主人审阅")
             approved_at = self._now()
             approval = {
                 "status": "approved",
