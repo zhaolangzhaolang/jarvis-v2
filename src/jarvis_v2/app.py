@@ -577,6 +577,20 @@ def format_tool_result_evidence(event: dict) -> str | None:
 
 
 
+def resolve_task_work_target(task_store: TaskStore, task_argument: str) -> dict | None:
+    """Resolve an explicit task ID or the next globally eligible step."""
+    argument = task_argument.strip()
+    if argument != "next":
+        if not argument:
+            raise ValueError("请提供任务 ID，或使用 /task-work next")
+        return {"task_id": argument, "step_index": None}
+    items = task_store.global_ready_steps(limit=1)
+    if not items:
+        return None
+    item = items[0]
+    return {"task_id": item["task_id"], "step_index": item["step_index"]}
+
+
 def format_task_queue(items: list[dict]) -> list[str]:
     """Format the read-only global ready-step queue for the interactive owner."""
     if not items:
@@ -1228,7 +1242,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-queue [条数]  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /investigation-diagnose <调查任务ID> | <JSON诊断>  /investigation-confirm <调查任务ID> | <审阅说明>  /investigation-propose <调查任务ID> | <JSON提案>  /investigation-proposal-approve <调查任务ID> | <审阅说明>  /exit")
+            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-queue [条数]  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID|next>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /investigation-diagnose <调查任务ID> | <JSON诊断>  /investigation-confirm <调查任务ID> | <审阅说明>  /investigation-propose <调查任务ID> | <JSON提案>  /investigation-proposal-approve <调查任务ID> | <审阅说明>  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -2203,9 +2217,21 @@ def main() -> None:
             continue
         if user_text.startswith("/task-work "):
             try:
-                task_id = user_text[len("/task-work "):].strip()
+                target = resolve_task_work_target(task_store, user_text[len("/task-work "):])
+                if target is None:
+                    print("JARVIS: 当前没有通过调度门槛的可执行步骤；请先审阅新计划或核验待处理尝试。")
+                    continue
+                task_id = target["task_id"]
+                expected_step_index = target["step_index"]
+                if expected_step_index is not None:
+                    print(f"JARVIS: 全局调度选择任务 {task_id} 的第 {expected_step_index} 步；本次只执行一个步骤。")
                 prepared = prepare_task_step(task_store, task_id)
                 task, step = prepared["task"], prepared["step"]
+                if expected_step_index is not None and (
+                    prepared.get("status") != "ready" or step.get("index") != expected_step_index
+                ):
+                    print("JARVIS: 全局队列在执行前发生变化；未启动任何步骤，请重新运行 /task-work next。")
+                    continue
                 if prepared["status"] == "completed":
                     print(f"JARVIS: 任务 {task_id} 已全部完成。")
                 elif prepared["status"] == "blocked":
