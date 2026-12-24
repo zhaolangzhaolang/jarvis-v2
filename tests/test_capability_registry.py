@@ -21,6 +21,7 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
 
     def test_timeout_records_investigation_guidance_without_claiming_root_cause(self):
         self.register()
+        self.registry.link_development_task("windows_core", "task-123")
         result = self.registry.record_verification(
             "windows_core", "1.0", target="tests/test_core.py",
             status="timeout", exit_code=None, duration_seconds=301,
@@ -84,6 +85,16 @@ class TestCapabilityRegistry(unittest.TestCase):
         self.assertEqual(restored["verification"]["task_id"], "task-123")
         self.assertEqual(restored["verification"]["step_index"], 4)
         self.assertEqual(restored["status"], "planned")
+
+    def test_verification_rejects_task_not_linked_to_capability(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-current")
+        with self.assertRaisesRegex(ValueError, "当前能力关联的开发任务"):
+            self.registry.record_verification(
+                "windows_core", "1.0", target="tests/test_core.py",
+                status="passed", exit_code=0, duration_seconds=1,
+                task_id="task-stale", step_index=4,
+            )
 
     def test_verification_rejects_incomplete_or_invalid_task_association(self):
         self.register()
