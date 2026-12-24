@@ -1594,6 +1594,49 @@ class TestDesktopModelConnectionProbe(unittest.TestCase):
 
 
 
+class TestDesktopTaskPlanProposalReview(unittest.TestCase):
+    def test_snapshot_exposes_rationale_steps_dependencies_and_owner_boundary(self):
+        rendered = desktop.task_plan_proposal_snapshot(
+            {"id": "task-1", "goal": "完成项目检查"},
+            {"proposal_id": "proposal-1", "status": "pending_review",
+             "decision": "revise_plan", "rationale": "执行结果显示还需核对配置。",
+             "proposed_steps": [{"index": 2, "description": "检查配置",
+                                 "depends_on": [1], "required_evidence": ["file_inspection"]}]},
+        )
+        self.assertIn("执行结果显示还需核对配置", rendered)
+        self.assertIn("检查配置", rendered)
+        self.assertIn("DEPENDS ON [1]", rendered)
+        self.assertIn("file_inspection", rendered)
+        self.assertIn("不会自动执行新增步骤", rendered)
+
+    def test_approval_uses_task_store_owner_approval_api(self):
+        task_store = Mock()
+        task_store.get.return_value = {
+            "plan_proposals": [{"proposal_id": "proposal-1", "status": "pending_review",
+                                "decision": "revise_plan"}],
+        }
+        task_store.approve_plan_proposal.return_value = {"id": "task-1", "steps": [{}, {}, {}]}
+        result = desktop.approve_desktop_task_plan_proposal(
+            task_store, "task-1", "proposal-1", "我已审阅新增步骤及其依赖关系。",
+        )
+        self.assertEqual(result["id"], "task-1")
+        task_store.approve_plan_proposal.assert_called_once_with(
+            "task-1", "proposal-1", "我已审阅新增步骤及其依赖关系。",
+        )
+
+    def test_advisory_or_already_processed_proposal_cannot_be_approved(self):
+        task_store = Mock()
+        task_store.get.return_value = {
+            "plan_proposals": [{"proposal_id": "proposal-1", "status": "advisory",
+                                "decision": "continue"}],
+        }
+        with self.assertRaises(ValueError):
+            desktop.approve_desktop_task_plan_proposal(
+                task_store, "task-1", "proposal-1", "我已审阅但这不是可批准的调整提案。",
+            )
+        task_store.approve_plan_proposal.assert_not_called()
+
+
 class TestDesktopBrainTaskReplanning(unittest.TestCase):
     def test_desktop_execution_uses_brain_replanner_and_surfaces_owner_proposal(self):
         task_store = Mock()
