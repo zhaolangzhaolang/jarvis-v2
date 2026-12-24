@@ -803,7 +803,6 @@ class TaskStore:
             else:
                 # Preserve the original owner decision while allowing idempotent registry retries.
                 pass
-                raise ValueError("没有可供主人确认的结构化根因诊断，或该诊断已完成同步")
             return task
         raise ValueError("没有找到该调查任务")
 
