@@ -34,6 +34,8 @@ class DocumentDeliveryTests(unittest.TestCase):
                 result = json.loads(execute_approved_document_delivery(proposal["approval_id"]))
                 self.assertEqual(result["status"], "delivered")
                 self.assertTrue(result["write_performed"])
+                self.assertEqual(result["verification_status"], "matched")
+                self.assertEqual(result["verified_sha256"], result["proposed_sha256"])
                 self.assertFalse(result["tests_scheduled"])
                 self.assertEqual((workspace / "report.json").read_text(encoding="utf-8"), content)
                 self.assertEqual(
