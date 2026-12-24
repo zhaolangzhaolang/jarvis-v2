@@ -2874,6 +2874,10 @@ class JarvisDesktop:
             if proposal.get("decision") != "ask_owner" or proposal.get("status") != "advisory":
                 messagebox.showinfo("Brain 问题", "当前选择不是待回答的主人问题。", parent=window)
                 return
+            questions = proposal.get("questions")
+            if not isinstance(questions, list) or len(questions) != 1:
+                messagebox.showinfo("Brain 问题", "当前提案没有一个有效的待回答问题。", parent=window)
+                return
             response = note.get("1.0", "end").strip()
             if len(response) < 3:
                 messagebox.showinfo("主人回答", "请填写至少 3 个字符的回答。", parent=window)
@@ -2881,7 +2885,7 @@ class JarvisDesktop:
             if not messagebox.askyesno(
                 "保存主人回答",
                 "确认将回答保存到该任务，供 Brain 后续动态判断参考？\n\n"
-                f"问题：{proposal.get('questions', [''])[0]}\n回答：{response[:1000]}\n\n"
+                f"问题：{questions[0]}\n回答：{response[:1000]}\n\n"
                 "这不会批准计划变更或执行任何步骤。",
                 parent=window,
             ):
