@@ -3190,10 +3190,13 @@ class JarvisDesktop:
             initial_path = existing.get("path", "") if isinstance(existing, dict) else ""
             batches = step.get("owner_approved_repair_batches", [])
             latest_batch = batches[-1] if isinstance(batches, list) and batches and isinstance(batches[-1], dict) else None
+            latest_files = latest_batch.get("files", []) if latest_batch else []
+            if not isinstance(latest_files, list):
+                latest_files = []
             approved_paths = [
-                str(item.get("path", "")) for item in latest_batch.get("files", [])
+                str(item.get("path", "")) for item in latest_files
                 if isinstance(item, dict) and item.get("write_status") == "written"
-            ] if latest_batch else []
+            ]
             path = simpledialog.askstring(
                 "设置文件内容验收路径",
                 f"任务：{current.get('goal', task['id'])}\n步骤：{step.get('description', '')}\n"
