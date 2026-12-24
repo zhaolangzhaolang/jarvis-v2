@@ -29,6 +29,7 @@ from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .tools import ToolRegistry
 from .browser_panel import BrowserPanel
+from .document_delivery_panel import DocumentDeliveryPanel
 from .execution_verifier import verify_execution_evidence
 from .repair_execution import (
     list_pending_repair_approvals, reject_pending_repair_approval,
@@ -1758,6 +1759,7 @@ class JarvisDesktop:
         self._closed = False
         self._pending_chat_tool_names: list[str] | None = None
         self._browser_panel = BrowserPanel(root, tools, on_evidence=self._send_browser_evidence)
+        self._document_delivery_panel = DocumentDeliveryPanel(root, tools)
 
         root.title("JARVIS V2")
         root.geometry("1180x820")
@@ -1789,6 +1791,10 @@ class JarvisDesktop:
             header, text="PRIVATE INTELLIGENCE", font=("Segoe UI", 9),
             style="Jarvis.TLabel",
         ).pack(side="left", padx=(12, 0), pady=(8, 0))
+        ttk.Button(
+            header, text="DOCS", style="Jarvis.TButton",
+            command=self._open_document_delivery_panel,
+        ).pack(side="right", padx=(0, 8))
         ttk.Button(
             header, text="BROWSER", style="Jarvis.TButton",
             command=self._open_browser_panel,
@@ -1930,6 +1936,10 @@ class JarvisDesktop:
         self.input.focus_set()
         root.protocol("WM_DELETE_WINDOW", self.close)
         self._poll_queue()
+
+    def _open_document_delivery_panel(self) -> None:
+        """Open the owner-only document diff and approval panel."""
+        self._document_delivery_panel.open()
 
     def _open_browser_panel(self) -> None:
         """Open the dedicated browser panel without blocking the chat HUD."""
