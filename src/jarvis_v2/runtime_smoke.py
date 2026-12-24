@@ -113,6 +113,11 @@ def format_report(report: dict[str, Any]) -> str:
 
 
 def main() -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
     parser = argparse.ArgumentParser(description="Run real Windows GUI/runtime smoke checks.")
     parser.add_argument(
         "--browser", action="store_true",
