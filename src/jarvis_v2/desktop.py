@@ -3284,7 +3284,7 @@ class JarvisDesktop:
             existing = step.get("document_structure_expectation")
             path = simpledialog.askstring(
                 "设置文档结构验收路径",
-                f"任务：{current.get('goal', task['id'])}\\n步骤：{step.get('description', '')}\\n"
+                f"任务：{current.get('goal', task['id'])}\n步骤：{step.get('description', '')}\n"
                 "请输入 Markdown、TXT、CSV 或 JSON 交付文件的工作区相对路径。",
                 initialvalue=existing.get("path", "") if isinstance(existing, dict) else "",
                 parent=window,
@@ -3294,22 +3294,22 @@ class JarvisDesktop:
             initial_sections = "，".join(existing.get("required_sections", [])) if isinstance(existing, dict) else ""
             raw_sections = simpledialog.askstring(
                 "设置必需章节 / 字段",
-                f"文件：{path.strip()}\\n\\n"
+                f"文件：{path.strip()}\n\n"
                 "请输入 1 到 20 个必需章节标题（Markdown/TXT）、CSV 表头或 JSON 顶层键，使用逗号分隔。"
                 "匹配不判断章节内容的语义或事实准确性。",
                 initialvalue=initial_sections, parent=window,
             )
             if not raw_sections or not raw_sections.strip():
                 return
-            sections = [item.strip() for item in re.split(r"[,，;；\\n]+", raw_sections) if item.strip()]
+            sections = [item.strip() for item in re.split(r"[,，;；\n]+", raw_sections) if item.strip()]
             if not 1 <= len(sections) <= 20:
                 messagebox.showwarning("JARVIS", "必需章节必须是 1 到 20 项。", parent=window)
                 return
             if not messagebox.askyesno(
                 "确认文档结构验收标准",
-                f"路径：{path.strip()}\\n必需章节 / 字段：\\n"
-                + "\\n".join(f"• {item}" for item in sections[:20])
-                + "\\n\\n确认后模型只能核验这些项目是否存在，不能修改标准。",
+                f"路径：{path.strip()}\n必需章节 / 字段：\n"
+                + "\n".join(f"• {item}" for item in sections[:20])
+                + "\n\n确认后模型只能核验这些项目是否存在，不能修改标准。",
                 parent=window,
             ):
                 return
@@ -3320,10 +3320,10 @@ class JarvisDesktop:
                 current = self.tools.task_store.get(task["id"])
                 render_task_workspace(current)
                 show_content(
-                    f"OWNER-CONFIRMED DOCUMENT STRUCTURE EXPECTATION\\n"
-                    f"TASK {task['id']} / STEP {step_index}\\n"
-                    f"EXPECTATION {saved['id']}\\nPATH {saved['path']}\\n"
-                    f"REQUIRED SECTIONS / FIELDS {', '.join(saved['required_sections'])}\\n"
+                    f"OWNER-CONFIRMED DOCUMENT STRUCTURE EXPECTATION\n"
+                    f"TASK {task['id']} / STEP {step_index}\n"
+                    f"EXPECTATION {saved['id']}\nPATH {saved['path']}\n"
+                    f"REQUIRED SECTIONS / FIELDS {', '.join(saved['required_sections'])}\n"
                     "来源：桌面任务中心主人明确确认。只核验标题、表头或 JSON 顶层键是否存在。",
                     "evidence",
                 )
