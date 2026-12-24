@@ -1416,6 +1416,21 @@ class TestPrepareExplicitTaskStep(unittest.TestCase):
         }
         return store
 
+    def test_interrupted_attempt_requires_unconsumed_owner_retry_authorization(self):
+        store = self._store()
+        step = store.resume.return_value["steps"][0]
+        step["execution_attempts"] = [{"id": "attempt-1", "status": "interrupted"}]
+        result = app.prepare_task_step(store, "task-1", 1)
+        self.assertEqual(result["status"], "needs_review")
+        step["execution_attempts"][-1]["retry_authorization"] = {
+            "authorized_at": "now", "consumed_at": None,
+        }
+        result = app.prepare_task_step(store, "task-1", 1)
+        self.assertEqual(result["status"], "ready")
+        step["execution_attempts"][-1]["retry_authorization"]["consumed_at"] = "later"
+        result = app.prepare_task_step(store, "task-1", 1)
+        self.assertEqual(result["status"], "needs_review")
+
     def test_explicit_index_selects_requested_independent_branch(self):
         store = self._store()
         result = app.prepare_task_step(store, "task-1", 2)
