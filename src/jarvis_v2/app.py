@@ -681,7 +681,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         and file_content_expectation.get("owner_confirmed") is True
     ):
         prompt += (
-            "\\n\\n主人确认的文件内容验收标准（不可由模型修改）："
+            "\n\n主人确认的文件内容验收标准（不可由模型修改）："
             + json.dumps({
                 "path": str(file_content_expectation.get("path", ""))[:300],
                 "expected_text": str(file_content_expectation.get("text", ""))[:300],
