@@ -15,6 +15,37 @@ class ToolRegistryTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tools = ToolRegistry()
 
+    def test_create_task_exposes_explicit_dependency_graph(self):
+        import json
+
+        result = json.loads(self.tools.call_from_model(
+            "create_task",
+            {
+                "goal": "Collect information then prepare a report",
+                "steps": ["Read source material", "Inspect local notes", "Prepare report"],
+                "step_dependencies": {"3": [1, 2]},
+            },
+        ))
+        self.assertEqual(result["steps"][2]["depends_on"], [1, 2])
+        self.assertEqual(result["steps"][0]["depends_on"], [])
+        spec = next(
+            item["function"] for item in self.tools.model_tool_specs()
+            if item["function"]["name"] == "create_task"
+        )
+        self.assertIn("step_dependencies", spec["parameters"]["properties"])
+        self.assertFalse(spec["parameters"]["additionalProperties"])
+
+    def test_create_task_rejects_invalid_dependency_graph(self):
+        with self.assertRaisesRegex(ValueError, "不能形成循环"):
+            self.tools.call_from_model(
+                "create_task",
+                {
+                    "goal": "Invalid plan",
+                    "steps": ["A", "B"],
+                    "step_dependencies": {"1": [2], "2": [1]},
+                },
+            )
+
     def test_browser_control_inspection_is_registered_and_read_only(self):
         self.assertIn("browser_inspect_controls", self.tools.names())
         with patch.object(
