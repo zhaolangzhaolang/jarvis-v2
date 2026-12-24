@@ -35,6 +35,7 @@ SYSTEM = (
     "单文件变更使用 prepare_repair_change；同一开发任务涉及多个文件时使用 prepare_repair_batch，一次提交 1 到 20 个文件并展示全部 diff。批次每项包含 path、content、expected_sha256；新文件使用 NEW_FILE，已有文件使用 inspect_file 返回的 SHA-256。"
     "prepare_repair_change 和 prepare_repair_batch 只预览并暂存，不会写入；绝不能调用 write_file，也不能把模型工具调用当作主人授权。"
     "必须把完整 diff、操作类型、授权码和批准后将运行的 test_target 清楚展示给主人；单文件只有主人亲自在本地终端输入 /approve-repair 授权码才执行，批次只有主人输入 /approve-repair-batch 授权码才执行。批次执行前会预检所有文件；中途失败会报告部分写入，不自动回滚或重试。没有对应命令就绝不写入。"
+    "主人批准的多文件批次执行后，可调用 verify_file_deliverables 只读比对当前工作区文件 SHA-256 与获批提案；该核验只证明文件字节是否仍匹配，不判断报告内容是否正确，也不确认任务完成。必须如实区分 matched、mismatch、incomplete_batch 和 tests_not_passed；最终步骤仍需主人检查并使用 /task-confirm 确认。"
     "默认优先指定最小精确测试目标 test_file.py::TestClass::test_method；无法准确定位时才选单个测试文件，最后才选 all。验证最多 300 秒；failed/timeout 都保留现场并如实报告，不自动回滚或重试。"
     "授权绑定精确路径、原文件 SHA-256 或目标不存在状态、拟议内容和 diff；文件状态变化、授权重复使用或授权无效均拒绝执行。现有文件替换前自动备份；新文件使用独占创建，绝不覆盖已有路径。"
     "不得越出工作区或绕过工作区保护。"
