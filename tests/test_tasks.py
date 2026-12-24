@@ -454,7 +454,11 @@ class TaskStoreTests(unittest.TestCase):
                 "required_evidence": ["file_inspection"],
             }],
         })
-        self.assertEqual(self.store.global_ready_steps(), [])
+        before_approval = [
+            item for item in self.store.global_ready_steps()
+            if item["task_id"] == task["id"]
+        ]
+        self.assertEqual([item["step_index"] for item in before_approval], [3])
 
         approved = approve_desktop_task_plan_proposal(
             self.store, task["id"], proposal["proposal_id"],
