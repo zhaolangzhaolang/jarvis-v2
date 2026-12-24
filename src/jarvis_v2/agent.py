@@ -114,7 +114,7 @@ class AgentOrchestrator:
         )
         try:
             verification = verify_evidence(updated_step)
-        except (ValueError, TypeError, KeyError) as exc:
+        except (OSError, ValueError, TypeError, KeyError) as exc:
             verification = {
                 "status": "needs_review",
                 "verified_checks": [],
