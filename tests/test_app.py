@@ -1821,7 +1821,7 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
             {"index": 2, "description": "只读检查配置文件",
              "execution_policy": "read_only_evidence"},
         )
-        self.assertIn("主人批准的只读证据收集", prompt)
+        self.assertIn("主人批准的本地只读证据收集", prompt)
         self.assertIn("不得访问网络", prompt)
         self.assertIn("不得运行测试或命令", prompt)
         self.assertIn("不得尝试其他工具", prompt)
