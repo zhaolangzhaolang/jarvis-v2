@@ -38,7 +38,7 @@ def create_task_plan(brain: Any, task_store: Any, goal: str) -> dict:
         "请把主人的目标拆解为可执行、可验收的任务计划。只返回一个 JSON 对象，不要 Markdown。"
         "格式：{\"priority\":\"urgent|high|normal|low\",\"steps\":["
         "{\"description\":\"步骤说明\",\"depends_on\":[1],\"required_evidence\":[\"document_delivery\"]}]}。"
-        "required_evidence 可选，只为确实需要验收的步骤声明 test_report、file_write、webpage_read、file_batch、file_content 或 document_delivery；普通分析步骤省略或使用空数组。"
+        "required_evidence 可选，只为确实需要验收的步骤声明 test_report、file_write、webpage_read、file_batch、file_content 或 document_delivery、document_structure；普通分析步骤省略或使用空数组。"
         "步骤编号从 1 开始，depends_on 使用步骤编号；无依赖使用空数组。"
         "依赖关系必须表达真实的数据或前置条件，而不是步骤显示顺序：可以将互不依赖的只读调查安排为并行就绪步骤；汇总、比较或综合步骤应依赖其需要的调查结果。"
         "只声明直接必要的前置步骤，不要把所有步骤机械地串成一条链，也不要遗漏真实依赖。依赖只影响调度，不代表步骤已经执行或验收。"
@@ -61,7 +61,7 @@ def create_task_plan(brain: Any, task_store: Any, goal: str) -> dict:
     descriptions = []
     dependencies: dict[int, list[int]] = {}
     evidence_requirements: dict[int, list[str]] = {}
-    allowed_evidence = {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
+    allowed_evidence = {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery", "document_structure"}
     for index, item in enumerate(raw_steps, 1):
         if not isinstance(item, dict):
             raise ValueError(f"第 {index} 步格式无效；未创建任务")
