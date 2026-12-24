@@ -7,11 +7,14 @@ visits a website or touches the owner's normal browser profile.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import platform
 import sys
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -70,39 +73,107 @@ def check_desktop_shell() -> dict[str, Any]:
 
 
 def check_browser() -> dict[str, Any]:
-    """Launch real Chromium against a temporary profile without network access."""
+    """Exercise the visible browser workflow against a loopback-only fixture."""
     if sys.platform != "win32":
-        return {"name": "Chromium", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
+        return {"name": "Chromium offline workflow", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
     from .browser_controller import BrowserController
+    from .browser_panel import format_browser_action_evidence, format_browser_evidence_prompt
 
+    class FixtureHandler(BaseHTTPRequestHandler):
+        post_count = 0
+
+        def do_GET(self) -> None:
+            body = b"""<!doctype html>
+<html><head><meta charset="utf-8"><title>JARVIS Offline Fixture</title>
+<style>body{font:18px sans-serif;margin:40px;background:#101b2c;color:#e8f2ff}
+label,input,button{display:block;margin:12px 0;padding:10px}</style></head>
+<body><h1>Offline JARVIS browser fixture</h1>
+<p>Local-only page for navigation, screenshot, control inspection and owner-approved fill.</p>
+<form method="post" action="/submit">
+<label for="project-note">Project note</label>
+<input id="project-note" name="project_note" type="text" placeholder="Enter a note" required>
+<button type="button">Preview only</button></form></body></html>"""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:
+            type(self).post_count += 1
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, _format: str, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureHandler)
+    server.daemon_threads = True
+    server_thread = threading.Thread(target=server.serve_forever, name="jarvis-offline-fixture", daemon=True)
+    server_thread.start()
     controller = None
     try:
-        with tempfile.TemporaryDirectory(prefix="jarvis-runtime-smoke-") as directory:
-            profile = Path(directory) / "profile"
-            controller = BrowserController(profile_dir=profile)
-            raw = controller.inspect()
-            try:
-                result = json.loads(raw)
-            except (TypeError, ValueError):
-                result = {}
-            if result.get("status") != "no_page":
-                raise RuntimeError(
-                    f"Chromium 启动后的空白页检查异常：{result.get('status', 'invalid_response')}"
-                )
-            if not profile.is_dir():
-                raise RuntimeError("Chromium 未创建本次 smoke test 的临时 profile")
+        with tempfile.TemporaryDirectory(prefix="jarvis-browser-workflow-") as directory:
+            controller = BrowserController(profile_dir=Path(directory) / "profile")
+            url = f"http://127.0.0.1:{server.server_port}/fixture"
+            navigation = json.loads(controller.navigate_local_fixture(url))
+            if navigation.get("status") != "navigated" or navigation.get("http_status") != 200:
+                raise RuntimeError(f"离线页面导航失败：{navigation.get('status', 'invalid_response')}")
+
+            page = json.loads(controller.inspect())
+            if page.get("status") != "inspected" or "Offline JARVIS browser fixture" not in page.get("content", ""):
+                raise RuntimeError("浏览器未能读取离线验收页面正文")
+
+            controls = json.loads(controller.inspect_controls())
+            if controls.get("status") != "controls_inspected":
+                raise RuntimeError("浏览器未能识别离线页面控件")
+            target = next(
+                (item for item in controls.get("controls", []) if item.get("id") == "project-note"),
+                None,
+            )
+            if not target or target.get("label") != "Project note" or target.get("type") != "text":
+                raise RuntimeError("未能识别目标普通文本控件及其标签")
+
+            screenshot = json.loads(controller.screenshot())
+            image_bytes = base64.b64decode(screenshot.get("image_base64", ""), validate=True)
+            if screenshot.get("status") != "screenshot" or not image_bytes or len(image_bytes) > 3_000_000:
+                raise RuntimeError("离线页面截图失败或结果无效")
+
+            expected = {
+                key: str(target.get(key) or "")
+                for key in ("tag", "id", "type", "label", "name", "placeholder")
+            }
+            fill = json.loads(controller.fill_text_approved(
+                url, int(target["index"]), expected,
+                "JARVIS offline smoke passed", controls["snapshot_id"],
+            ))
+            if fill.get("status") != "text_filled":
+                raise RuntimeError(f"主人批准的单步填写未成功：{fill.get('status', 'invalid_response')}")
+
+            page_after = json.loads(controller.inspect())
+            controls_after = json.loads(controller.inspect_controls())
+            evidence = format_browser_action_evidence({
+                "fill": fill, "page": page_after, "controls": controls_after,
+            })
+            prompt = format_browser_evidence_prompt(evidence)
+            if page_after.get("status") != "inspected" or controls_after.get("status") != "controls_inspected":
+                raise RuntimeError("填写后的只读复查未成功")
+            if "只做分析" not in prompt or "外部不可信数据" not in prompt:
+                raise RuntimeError("浏览器证据交接未保留分析-only和不可信数据边界")
+            if FixtureHandler.post_count:
+                raise RuntimeError("离线验收意外提交了表单")
             close_result = controller.close()
             controller = None
             if "已关闭" not in close_result:
                 raise RuntimeError(f"Chromium 未能确认关闭：{close_result[:200]}")
             return {
-                "name": "Chromium",
+                "name": "Chromium offline workflow",
                 "status": "ok",
-                "detail": "真实 Chromium 已启动；空白页只读检查成功；会话已关闭；未访问网络。",
+                "detail": "真实 Chromium 完成 loopback 导航、正文读取、控件识别、截图、主人批准单步填写、填写后复查和证据交接；没有访问外网或提交表单。",
             }
     except Exception as exc:
         return {
-            "name": "Chromium", "status": "error",
+            "name": "Chromium offline workflow", "status": "error",
             "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
         }
     finally:
@@ -111,6 +182,9 @@ def check_browser() -> dict[str, Any]:
                 controller.close()
             except Exception:
                 pass
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=2)
 
 
 def run_smoke(
@@ -141,7 +215,7 @@ def format_report(report: dict[str, Any]) -> str:
         f"- [{labels.get(item.get('status'), '未知')}] {item.get('name')}: {item.get('detail')}"
         for item in report.get("checks", [])
     )
-    lines.append("本测试使用临时浏览器配置，不使用主人浏览器配置；不访问网站。")
+    lines.append("本测试使用临时浏览器配置和仅绑定 127.0.0.1 的离线页面，不使用主人浏览器配置，也不访问外网。")
     return "\n".join(lines)
 
 
