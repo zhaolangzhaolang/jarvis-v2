@@ -60,6 +60,27 @@ def format_unfinished_attempts_review(attempts: list[dict]) -> str:
     return "\n".join(lines)[:12000]
 
 
+
+def format_startup_recovery_summary(attempts: list[dict]) -> str:
+    """Summarize persisted running attempts without implying their processes are alive."""
+    if not attempts:
+        return "没有遗留的未结束执行记录。"
+    lines = [
+        f"检测到 {len(attempts)} 条未结束执行记录。",
+        "这些记录仅表示持久化状态仍为 running；不能据此判断原进程是否仍在运行。",
+        "请先核实原执行进程和外部副作用，再决定是否标记 interrupted。",
+        "",
+    ]
+    for item in attempts[:20]:
+        lines.append(
+            f"• {str(item.get('goal', '未命名任务'))[:100]} "
+            f"/ STEP {item.get('step_index', '?')} "
+            f"/ {str(item.get('started_at', 'unknown'))[:32]}"
+        )
+    if len(attempts) > 20:
+        lines.append(f"其余 {len(attempts) - 20} 条请在恢复中心查看。")
+    return "\\n".join(lines)
+
 def execute_desktop_task_step(
     brain: Any, memory: Any, tools: Any, capabilities: Any,
     evolution: Any, task_id: str, step_index: int | None = None,
@@ -1694,6 +1715,11 @@ class JarvisDesktop:
             header, text="BROWSER", style="Jarvis.TButton",
             command=self._open_browser_panel,
         ).pack(side="right")
+        self.recovery_button = ttk.Button(
+            header, text="RECOVERY", style="Jarvis.TButton",
+            command=self._show_startup_recovery_center,
+        )
+        self.recovery_button.pack(side="right", padx=(0, 8))
         hud = ttk.Frame(shell, style="Jarvis.TFrame")
         hud.pack(fill="x", pady=(0, 12))
         self.hud = tk.Canvas(hud, height=190, bg="#07111f",
@@ -1840,7 +1866,140 @@ class JarvisDesktop:
         self.owner_queue_value.configure(text=snapshot["owner_queue"])
         self.activity_value.configure(text=snapshot["activity"])
         self.model_value.configure(text=snapshot["model"])
+        self._refresh_recovery_status()
 
+
+    def _refresh_recovery_status(self) -> list[dict]:
+        """Read unfinished attempts and update the startup recovery indicator."""
+        try:
+            attempts = self.tools.task_store.list_unfinished_attempts()
+        except (ValueError, OSError, RuntimeError) as exc:
+            self.recovery_button.configure(text="RECOVERY (?)")
+            self.recovery_button.configure(state="normal")
+            return []
+        self.recovery_button.configure(text=f"RECOVERY ({len(attempts)})")
+        return attempts
+
+    def _show_startup_recovery_center(self) -> None:
+        """Show persisted unfinished attempts for explicit owner review only."""
+        from tkinter import messagebox, ttk
+
+        try:
+            attempts = self.tools.task_store.list_unfinished_attempts()
+        except (ValueError, OSError, RuntimeError) as exc:
+            messagebox.showerror(
+                "JARVIS / RECOVERY",
+                f"读取遗留执行记录失败：{type(exc).__name__}: {exc}",
+                parent=self.root,
+            )
+            return
+
+        popup = self._tk.Toplevel(self.root)
+        popup.title("JARVIS / STARTUP RECOVERY CENTER")
+        popup.geometry("980x600")
+        popup.configure(bg="#07111f")
+        panel = ttk.Frame(popup, style="Jarvis.TFrame", padding=14)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(
+            panel, text="STARTUP RECOVERY / OWNER REVIEW",
+            style="Jarvis.TLabel", font=("Consolas", 12, "bold"),
+        ).pack(anchor="w")
+        ttk.Label(
+            panel,
+            text=(
+                "启动检查只读取持久化记录，不会自动中断、重试或完成任务。"
+                "running 不代表原进程仍在运行；标记中断前必须由主人核实原进程已停止，"
+                "并检查文件、网页、网络请求等外部状态。"
+            ),
+            style="Jarvis.TLabel", wraplength=920, justify="left",
+        ).pack(anchor="w", pady=(6, 12))
+        body = ttk.Frame(panel, style="Jarvis.TFrame")
+        body.pack(fill="both", expand=True)
+        choices = self._tk.Listbox(
+            body, width=58, bg="#081827", fg="#d8f3ff",
+            selectbackground="#075985", relief="flat", exportselection=False,
+        )
+        choices.pack(side="left", fill="y", padx=(0, 12))
+        detail = self._tk.Text(
+            body, wrap="word", bg="#081827", fg="#d8f3ff",
+            relief="flat", padx=12, pady=12,
+        )
+        detail.pack(side="left", fill="both", expand=True)
+        detail.configure(state="disabled")
+        feedback = ttk.Label(panel, text="", style="Jarvis.TLabel")
+        feedback.pack(anchor="w", pady=(8, 0))
+
+        def show_selected(_event: Any = None) -> None:
+            selected = choices.curselection()
+            if not selected or selected[0] >= len(attempts):
+                return
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", format_unfinished_attempts_review([attempts[selected[0]]]))
+            detail.configure(state="disabled")
+
+        def refresh() -> None:
+            nonlocal attempts
+            try:
+                attempts = self.tools.task_store.list_unfinished_attempts()
+            except (ValueError, OSError, RuntimeError) as exc:
+                feedback.configure(text=f"刷新失败：{type(exc).__name__}")
+                return
+            choices.delete(0, "end")
+            for item in attempts:
+                choices.insert(
+                    "end",
+                    f"TASK {item.get('task_id')} / STEP {item.get('step_index')} "
+                    f"/ {item.get('started_at', '')}",
+                )
+            if attempts:
+                choices.selection_set(0)
+                show_selected()
+            else:
+                detail.configure(state="normal")
+                detail.delete("1.0", "end")
+                detail.insert("1.0", "没有遗留的未结束执行记录。")
+                detail.configure(state="disabled")
+            feedback.configure(text=f"未结束记录：{len(attempts)}")
+            self._refresh_recovery_status()
+
+        def mark_interrupted() -> None:
+            selected = choices.curselection()
+            if not selected or selected[0] >= len(attempts):
+                return
+            item = attempts[selected[0]]
+            if not messagebox.askyesno(
+                "确认中断执行记录",
+                f"任务：{item.get('goal', '')}\\n步骤：{item.get('step_index')} "
+                f"{item.get('step_description', '')}\\n尝试：{item.get('id')}\\n\\n"
+                "请确认原执行进程已经停止，并已核对相关外部状态。"
+                "确认后只会标记 interrupted，不会重试或完成任务。",
+                parent=popup,
+            ):
+                return
+            try:
+                self.tools.task_store.interrupt_step_attempt(
+                    item["task_id"], item["step_index"], item["id"],
+                    "主人在启动恢复中心核实原执行进程已停止，并确认本次仅标记 interrupted；未自动重试。",
+                )
+                feedback.configure(text="已标记 interrupted；任务步骤仍未完成。")
+                refresh()
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror(
+                    "JARVIS / RECOVERY",
+                    f"标记中断失败：{type(exc).__name__}: {exc}",
+                    parent=popup,
+                )
+
+        choices.bind("<<ListboxSelect>>", show_selected)
+        controls = ttk.Frame(panel, style="Jarvis.TFrame")
+        controls.pack(fill="x", pady=(10, 0))
+        ttk.Button(controls, text="刷新", command=refresh).pack(side="left")
+        ttk.Button(
+            controls, text="确认进程已停止并标记中断",
+            command=mark_interrupted,
+        ).pack(side="right")
+        refresh()
 
     def _show_detail_window(self, title: str, content: str) -> None:
         from tkinter import scrolledtext, ttk
