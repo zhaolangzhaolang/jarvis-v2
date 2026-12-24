@@ -826,6 +826,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
                         "result_evidence": {
                             "kind": "workspace_search", "result_status": "searched",
                             "scanned_files": 17, "match_count": 3,
+                            "matched_paths": ["src/jarvis/core.py"],
                         },
                     }],
                 },
@@ -852,6 +853,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn('"content_chars": 1234', prompt)
         self.assertIn('"scanned_files": 17', prompt)
         self.assertIn('"match_count": 3', prompt)
+        self.assertIn('"matched_paths": ["src/jarvis/core.py"]', prompt)
         self.assertIn("later_success_after_failure", prompt)
         self.assertIn("外部观察和元数据", prompt)
         self.assertIn("不能证明当前环境状态", prompt)
@@ -2342,18 +2344,39 @@ class TestLocalReadOnlyToolEvidence(unittest.TestCase):
 
     def test_search_file_summary_distinguishes_complete_and_incomplete_scans(self):
         complete = app.summarize_tool_result(
-            "search_files", "搜索完成，检查文本文件 12 个。\\nsecret match line"
+            "search_files",
+            "搜索完成，检查文本文件 12 个。\nsrc/jarvis/core.py:7: secret match line\n没有找到匹配内容。",
         )
         partial = app.summarize_tool_result(
-            "search_files", "搜索部分完成，结果可能不完整。检查文本文件 8 个；读取失败文件 2 个；无法遍历目录 1 个。\\nsecret match line"
+            "search_files", "搜索部分完成，结果可能不完整。检查文本文件 8 个；读取失败文件 2 个；无法遍历目录 1 个。\nsecret match line"
         )
         capped = app.summarize_tool_result(
-            "search_files", "搜索已达到 100 条结果上限，后续文件未继续扫描；当前结果不完整。\\nsecret match line"
+            "search_files", "搜索已达到 100 条结果上限，后续文件未继续扫描；当前结果不完整。\nsecret match line"
         )
         self.assertEqual(complete["result_status"], "searched")
         self.assertEqual(complete["scanned_files"], 12)
+        self.assertEqual(complete["match_count"], 1)
+        self.assertEqual(complete["matched_paths"], ["src/jarvis/core.py"])
+        self.assertNotIn("secret match line", str(complete))
         self.assertEqual(partial["result_status"], "incomplete")
         self.assertEqual(capped["result_status"], "incomplete_batch")
+        empty = app.summarize_tool_result(
+            "search_files", "搜索完成，检查文本文件 1 个。\n没有找到匹配内容。"
+        )
+        self.assertEqual(empty["match_count"], 0)
+        self.assertEqual(empty["matched_paths"], [])
         self.assertNotIn("secret match line", str(complete))
         self.assertNotIn("secret match line", str(partial))
         self.assertNotIn("secret match line", str(capped))
+
+
+    def test_search_summary_rejects_unsafe_or_unbounded_paths(self):
+        summary = app.summarize_tool_result(
+            "search_files",
+            "搜索完成，检查文本文件 3 个。\n"
+            "/etc/passwd:1: secret\n"
+            "../outside.txt:2: secret\n"
+            "C:/private/notes.txt:3: secret",
+        )
+        self.assertEqual(summary["match_count"], 3)
+        self.assertEqual(summary["matched_paths"], [])

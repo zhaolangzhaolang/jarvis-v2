@@ -205,11 +205,32 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
             result_status = "unknown"
         if result_status != "unknown":
             scanned_match = re.search(r"检查文本文件 (\d+) 个", first_line)
+            matched_paths = []
+            match_count = 0
+            for line in raw.splitlines()[1:]:
+                match = re.match(r"^(.+):\d+: ", line)
+                if not match:
+                    continue
+                match_count += 1
+                candidate = match.group(1).strip()
+                parts = candidate.split("/")
+                if (
+                    candidate and len(candidate) <= 240
+                    and not candidate.startswith("/")
+                    and not re.match(r"^[A-Za-z]:", candidate)
+                    and "\\" not in candidate
+                    and all(part not in {"", ".", ".."} for part in parts)
+                    and not any(ord(char) < 32 for char in candidate)
+                    and candidate not in matched_paths
+                    and len(matched_paths) < 10
+                ):
+                    matched_paths.append(candidate)
             summary.update({
                 "kind": "workspace_search",
                 "result_status": result_status,
                 "scanned_files": int(scanned_match.group(1)) if scanned_match else 0,
-                "match_count": max(0, len(raw.splitlines()) - 1),
+                "match_count": match_count,
+                "matched_paths": matched_paths,
             })
             return summary
     if tool_name == "inspect_file":
@@ -546,7 +567,9 @@ def format_tool_result_evidence(event: dict) -> str | None:
         return (
             f"本地文件搜索：{evidence.get('result_status', 'unknown')}；"
             f"扫描文件：{evidence.get('scanned_files', 0)}；"
-            f"匹配条目：{evidence.get('match_count', 0)}；未持久化匹配行正文"
+            f"匹配条目：{evidence.get('match_count', 0)}；"
+            f"匹配文件（最多10个）：{', '.join(evidence.get('matched_paths', [])) or '未提取'}；"
+            "未持久化匹配行正文"
         )
     if kind == "file_write":
         return (
@@ -978,6 +1001,24 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                             value = evidence.get(key)
                             if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 1000000000:
                                 safe_evidence[key] = value
+                        matched_paths = evidence.get("matched_paths")
+                        if isinstance(matched_paths, list):
+                            safe_paths = []
+                            for candidate in matched_paths[:10]:
+                                if not isinstance(candidate, str) or not candidate or len(candidate) > 240:
+                                    continue
+                                parts = candidate.split("/")
+                                if (
+                                    candidate.startswith("/") or re.match(r"^[A-Za-z]:", candidate)
+                                    or "\\" in candidate
+                                    or any(part in {"", ".", ".."} for part in parts)
+                                    or any(ord(char) < 32 for char in candidate)
+                                ):
+                                    continue
+                                if candidate not in safe_paths:
+                                    safe_paths.append(candidate)
+                            if safe_paths:
+                                safe_evidence["matched_paths"] = safe_paths
                         for key in ("sha256", "before_sha256", "after_sha256",
                                     "current_sha256", "proposed_sha256"):
                             value = evidence.get(key)
