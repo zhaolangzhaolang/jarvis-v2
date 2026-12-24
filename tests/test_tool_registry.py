@@ -666,7 +666,19 @@ class ToolRegistryTests(unittest.TestCase):
                     "verify_file_deliverables", {"task_id": task["id"], "step_index": 1},
                 ))
             self.assertEqual(result["status"], "incomplete_batch")
-
+            store.record_approved_repair_batch_result(task["id"], 1, {
+                "approval_id": "approval-tests-failed", "batch_id": "batch-tests-failed",
+                "status": "verification_failed", "verification_target": "test_sample.py",
+                "verification_status": "failed",
+                "files": [{
+                    "path": "report.md", "operation": "create",
+                    "proposed_sha256": digest, "write_status": "written",
+                }],
+            })
+            failed_tests = json.loads(tools.call_from_model(
+                "verify_file_deliverables", {"task_id": task["id"], "step_index": 1},
+            ))
+            self.assertEqual(failed_tests["status"], "tests_not_passed")
     def test_model_can_verify_browser_evidence_without_changing_task_status(self):
         import json
         from jarvis_v2.tasks import TaskStore
