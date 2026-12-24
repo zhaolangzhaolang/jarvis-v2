@@ -752,6 +752,49 @@ def task_evidence_review_snapshot(task: dict) -> str:
                 f"APPROVED {delivery.get('owner_approved') is True} / "
                 f"POST-WRITE VERIFIED {delivery.get('post_write_verified') is True}"
             )
+        document_expectation = step.get("document_structure_expectation")
+        if isinstance(document_expectation, dict) and document_expectation.get("owner_confirmed") is True:
+            lines.append(
+                f"OWNER-CONFIRMED DOCUMENT STRUCTURE  {document_expectation.get('id', 'unknown')} "
+                f"/ {document_expectation.get('path', '')}"
+            )
+            lines.append(
+                "  REQUIRED SECTIONS / FIELDS: "
+                + " | ".join(str(item)[:120] for item in document_expectation.get("required_sections", [])[:20])
+            )
+        else:
+            lines.append("OWNER-CONFIRMED DOCUMENT STRUCTURE  NOT SET")
+        structure_records = step.get("document_structure_verifications", [])
+        latest_structure = (
+            structure_records[-1]
+            if isinstance(structure_records, list) and structure_records
+            and isinstance(structure_records[-1], dict) else None
+        )
+        latest_delivery = (
+            step.get("document_deliveries", [])[-1]
+            if step.get("document_deliveries") and isinstance(step.get("document_deliveries")[-1], dict)
+            else None
+        )
+        structure_current = (
+            isinstance(document_expectation, dict)
+            and document_expectation.get("owner_confirmed") is True
+            and isinstance(latest_structure, dict)
+            and latest_structure.get("expectation_id") == document_expectation.get("id")
+            and latest_structure.get("delivery_id") == (latest_delivery or {}).get("id")
+            and latest_structure.get("current_sha256") == (latest_delivery or {}).get("sha256")
+        )
+        if isinstance(latest_structure, dict):
+            freshness = "CURRENT" if structure_current else "HISTORICAL / STALE"
+            lines.append(
+                f"DOCUMENT STRUCTURE VERIFICATION  {freshness} / {latest_structure.get('status', 'unknown')} "
+                f"/ {latest_structure.get('id', 'unknown')} / {latest_structure.get('path', '')}"
+            )
+            if latest_structure.get("missing_sections"):
+                lines.append(
+                    "  MISSING: " + " | ".join(str(item)[:120] for item in latest_structure["missing_sections"][:20])
+                )
+        else:
+            lines.append("DOCUMENT STRUCTURE VERIFICATION  NOT RUN")
         current_expectation_id = expectation.get("id") if isinstance(expectation, dict) else None
         browser_records = step.get("browser_evidence", [])
         latest_browser_record = (
