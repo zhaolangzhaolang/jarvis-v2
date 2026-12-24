@@ -194,6 +194,24 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(proposal["evidence_steps"][0]["required_evidence"],
                              ["file_inspection"])
 
+    def test_evidence_gathering_rejects_network_and_test_execution_evidence(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            for evidence_type in ("webpage_read", "test_report"):
+                with self.subTest(evidence_type=evidence_type):
+                    with self.assertRaisesRegex(ValueError, "本地只读文件证据类型"):
+                        store.save_plan_proposal(task["id"], {
+                            "decision": "gather_evidence",
+                            "rationale": "本次证据收集不应擅自接入网络或执行测试。",
+                            "evidence_steps": [{
+                                "description": "尝试收集额外证据",
+                                "depends_on": [1],
+                                "required_evidence": [evidence_type],
+                            }],
+                        })
+
     def test_evidence_steps_are_rejected_for_other_decisions(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
