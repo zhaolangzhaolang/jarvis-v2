@@ -88,7 +88,7 @@ class TaskStoreTests(unittest.TestCase):
             "evidence": ["证据"], "uncertainties": [],
         }
 
-        with self.assertRaisesRegex(ValueError, "执行证据未通过核验"):
+        with self.assertRaisesRegex(ValueError, "必须先完成并由主人确认第 2 步复现诊断"):
             self.store.record_investigation_diagnosis(task["id"], diagnosis)
 
     def test_investigation_root_cause_review_rejects_stale_reproduction_attempt(self):
