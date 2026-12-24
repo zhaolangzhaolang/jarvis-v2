@@ -506,7 +506,7 @@ def dashboard_snapshot(
         if item["proposal"].get("status") == "advisory"
     )
     owner_queue_text = (
-        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending + brain_plan_pending}\\n"
+        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending + brain_plan_pending}\n"
         f"MEMORY {memory_pending}   REPAIR {repair_pending}   "
         f"BRAIN PLAN {brain_plan_pending}   BRAIN ADVISORY {brain_advisories}"
     )
@@ -2768,6 +2768,7 @@ class JarvisDesktop:
                 listing.selection_set(0)
                 show_selected()
             elif not items:
+                approve_button.configure(state="disabled")
                 set_detail("当前没有 Brain 计划调整提案或执行后判断。")
 
         def approve_selected() -> None:
