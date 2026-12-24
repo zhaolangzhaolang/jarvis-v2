@@ -1,0 +1,124 @@
+"""Opt-in Windows desktop and Chromium runtime smoke checks.
+
+This command creates a temporary browser profile, launches a real visible
+Chromium instance, inspects its blank initial page, and closes it. It never
+visits a website or touches the owner's normal browser profile.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+
+def check_tkinter() -> dict[str, Any]:
+    """Create and destroy a real Tk root to verify GUI initialization."""
+    if sys.platform != "win32":
+        return {"name": "Tkinter", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
+    root = None
+    try:
+        import tkinter as tk
+
+        root = tk.Tk()
+        root.withdraw()
+        root.update_idletasks()
+        return {"name": "Tkinter", "status": "ok", "detail": "Tk root 已成功创建、初始化并隐藏。"}
+    except Exception as exc:
+        return {
+            "name": "Tkinter", "status": "error",
+            "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
+        }
+    finally:
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
+
+
+def check_browser() -> dict[str, Any]:
+    """Launch real Chromium against a temporary profile without network access."""
+    if sys.platform != "win32":
+        return {"name": "Chromium", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
+    from .browser_controller import BrowserController
+
+    controller = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="jarvis-runtime-smoke-") as directory:
+            profile = Path(directory) / "profile"
+            controller = BrowserController(profile_dir=profile)
+            raw = controller.inspect()
+            try:
+                result = json.loads(raw)
+            except (TypeError, ValueError):
+                result = {}
+            if result.get("status") != "no_page":
+                raise RuntimeError(
+                    f"Chromium 启动后的空白页检查异常：{result.get('status', 'invalid_response')}"
+                )
+            if not profile.is_dir():
+                raise RuntimeError("Chromium 未创建本次 smoke test 的临时 profile")
+            return {
+                "name": "Chromium",
+                "status": "ok",
+                "detail": "真实 Chromium 已启动；空白页只读检查成功；未访问网络。",
+            }
+    except Exception as exc:
+        return {
+            "name": "Chromium", "status": "error",
+            "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
+        }
+    finally:
+        if controller is not None:
+            try:
+                controller.close()
+            except Exception:
+                pass
+
+
+def run_smoke(*, include_browser: bool = False) -> dict[str, Any]:
+    checks = [check_tkinter()]
+    if include_browser:
+        checks.append(check_browser())
+    errors = [item for item in checks if item["status"] == "error"]
+    return {
+        "status": "error" if errors else "ok",
+        "platform": platform.platform(),
+        "checks": checks,
+        "network_access": False,
+        "owner_profile_used": False,
+    }
+
+
+def format_report(report: dict[str, Any]) -> str:
+    labels = {"ok": "通过", "error": "失败", "skipped": "跳过"}
+    lines = [
+        f"JARVIS Windows Runtime Smoke Test：{labels.get(report.get('status'), '未知')}",
+        f"系统：{report.get('platform', '未知')}",
+    ]
+    lines.extend(
+        f"- [{labels.get(item.get('status'), '未知')}] {item.get('name')}: {item.get('detail')}"
+        for item in report.get("checks", [])
+    )
+    lines.append("本测试使用临时浏览器配置，不使用主人浏览器配置；不访问网站。")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run real Windows GUI/runtime smoke checks.")
+    parser.add_argument(
+        "--browser", action="store_true",
+        help="also launch the installed Playwright Chromium and inspect its blank page",
+    )
+    args = parser.parse_args()
+    report = run_smoke(include_browser=args.browser)
+    print(format_report(report))
+    return 1 if report["status"] == "error" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
