@@ -419,7 +419,8 @@ def verify_execution_evidence(step: dict) -> dict:
                 "测试通过报告（test_report）。" if item == "test_report"
                 else "文件写入后哈希复核（file_write）。" if item == "file_write"
                 else "成功的公开网页来源读取（webpage_read）。" if item == "webpage_read"
-                else "主人批准的完整文件批次哈希核验（file_batch）。" if item == "file_batch"\n                else "主人确认的文件字面内容核验（file_content）。"
+                else "主人批准的完整文件批次哈希核验（file_batch）。" if item == "file_batch"
+                else "主人确认的文件字面内容核验（file_content）。"
             )
         )
 
