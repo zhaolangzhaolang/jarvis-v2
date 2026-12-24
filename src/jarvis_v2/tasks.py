@@ -439,7 +439,8 @@ class TaskStore:
                         "evidence_truncated": bool(item.get("evidence_truncated")),
                         "reason": item.get("reason", "")[:300],
                         "recorded_at": item.get("recorded_at"),
-                        "task_step_status_changed": False, "browser_actions_performed": False,\n                        "owner_confirmation_required": True,
+                        "task_step_status_changed": False, "browser_actions_performed": False,
+                        "owner_confirmation_required": True,
                     }
                     for item in step.get("browser_verifications", [])[-5:]
                     if isinstance(item, dict)
@@ -693,7 +694,8 @@ class TaskStore:
                 "method": "case_insensitive_whitespace_normalized_substring",
                 "expected_text": expected, "evidence_id": evidence_id,
                 "evidence_truncated": truncated, "reason": reason,
-                "recorded_at": recorded_at, "read_only": True,
+                "recorded_at": recorded_at,
+                "task_step_status_changed": False, "browser_actions_performed": False,
                 "external_evidence_untrusted": True, "owner_confirmation_required": True,
             }
             verifications = step.setdefault("browser_verifications", [])
