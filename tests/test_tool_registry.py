@@ -936,8 +936,8 @@ class ToolRegistryTests(unittest.TestCase):
             )
             tools = ToolRegistry(task_store=store)
             inspected = (
-                f"文件：reports/structure.md\\nSHA-256：{digest}\\n"
-                "--- 文件内容开始 ---\\n# Summary\\n\\n# Findings\\nDone.\\n"
+                f"文件：reports/structure.md\nSHA-256：{digest}\n"
+                "--- 文件内容开始 ---\n# Summary\n\n# Findings\nDone.\n"
                 "--- 文件内容结束 ---"
             )
             with patch.object(tools, "inspect_file", return_value=inspected):
@@ -982,8 +982,8 @@ class ToolRegistryTests(unittest.TestCase):
             )
             tools = ToolRegistry(task_store=store)
             inspected = (
-                "文件：reports/stale.md\\nSHA-256：" + "b" * 64
-                + "\\n--- 文件内容开始 ---\\n# Summary\\n--- 文件内容结束 ---"
+                "文件：reports/stale.md\nSHA-256：" + "b" * 64
+                + "\n--- 文件内容开始 ---\n# Summary\n--- 文件内容结束 ---"
             )
             with patch.object(tools, "inspect_file", return_value=inspected):
                 result = json.loads(tools.call_from_model("verify_document_structure", {
