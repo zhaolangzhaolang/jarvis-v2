@@ -11,9 +11,11 @@ import base64
 import json
 import os
 import platform
+import shutil
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -72,6 +74,21 @@ def check_desktop_shell() -> dict[str, Any]:
                 pass
 
 
+def _remove_temporary_profile(path: Path) -> bool:
+    """Wait briefly for Chromium's Windows file handles before removing its profile."""
+    deadline = time.monotonic() + 10
+    while True:
+        try:
+            shutil.rmtree(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.25)
+
+
 def check_browser() -> dict[str, Any]:
     """Exercise the visible browser workflow against a loopback-only fixture."""
     if sys.platform != "win32":
@@ -112,65 +129,68 @@ label,input,button{display:block;margin:12px 0;padding:10px}</style></head>
     server_thread = threading.Thread(target=server.serve_forever, name="jarvis-offline-fixture", daemon=True)
     server_thread.start()
     controller = None
+    profile_root = Path(tempfile.mkdtemp(prefix="jarvis-browser-workflow-"))
     try:
-        with tempfile.TemporaryDirectory(prefix="jarvis-browser-workflow-") as directory:
-            controller = BrowserController(profile_dir=Path(directory) / "profile")
-            url = f"http://127.0.0.1:{server.server_port}/fixture"
-            navigation = json.loads(controller.navigate_local_fixture(url))
-            if navigation.get("status") != "navigated" or navigation.get("http_status") != 200:
-                raise RuntimeError(f"离线页面导航失败：{navigation.get('status', 'invalid_response')}")
+        controller = BrowserController(profile_dir=profile_root / "profile")
+        url = f"http://127.0.0.1:{server.server_port}/fixture"
+        navigation = json.loads(controller.navigate_local_fixture(url))
+        if navigation.get("status") != "navigated" or navigation.get("http_status") != 200:
+            raise RuntimeError(f"离线页面导航失败：{navigation.get('status', 'invalid_response')}")
 
-            page = json.loads(controller.inspect())
-            if page.get("status") != "inspected" or "Offline JARVIS browser fixture" not in page.get("content", ""):
-                raise RuntimeError("浏览器未能读取离线验收页面正文")
+        page = json.loads(controller.inspect())
+        if page.get("status") != "inspected" or "Offline JARVIS browser fixture" not in page.get("content", ""):
+            raise RuntimeError("浏览器未能读取离线验收页面正文")
 
-            controls = json.loads(controller.inspect_controls())
-            if controls.get("status") != "controls_inspected":
-                raise RuntimeError("浏览器未能识别离线页面控件")
-            target = next(
-                (item for item in controls.get("controls", []) if item.get("id") == "project-note"),
-                None,
-            )
-            if not target or target.get("label") != "Project note" or target.get("type") != "text":
-                raise RuntimeError("未能识别目标普通文本控件及其标签")
+        controls = json.loads(controller.inspect_controls())
+        if controls.get("status") != "controls_inspected":
+            raise RuntimeError("浏览器未能识别离线页面控件")
+        target = next(
+            (item for item in controls.get("controls", []) if item.get("id") == "project-note"),
+            None,
+        )
+        if not target or target.get("label") != "Project note" or target.get("type") != "text":
+            raise RuntimeError("未能识别目标普通文本控件及其标签")
 
-            screenshot = json.loads(controller.screenshot())
-            image_bytes = base64.b64decode(screenshot.get("image_base64", ""), validate=True)
-            if screenshot.get("status") != "screenshot" or not image_bytes or len(image_bytes) > 3_000_000:
-                raise RuntimeError("离线页面截图失败或结果无效")
+        screenshot = json.loads(controller.screenshot())
+        image_bytes = base64.b64decode(screenshot.get("image_base64", ""), validate=True)
+        if screenshot.get("status") != "screenshot" or not image_bytes or len(image_bytes) > 3_000_000:
+            raise RuntimeError("离线页面截图失败或结果无效")
 
-            expected = {
-                key: str(target.get(key) or "")
-                for key in ("tag", "id", "type", "label", "name", "placeholder")
-            }
-            fill = json.loads(controller.fill_text_approved(
-                url, int(target["index"]), expected,
-                "JARVIS offline smoke passed", controls["snapshot_id"],
-            ))
-            if fill.get("status") != "text_filled":
-                raise RuntimeError(f"主人批准的单步填写未成功：{fill.get('status', 'invalid_response')}")
+        expected = {
+            key: str(target.get(key) or "")
+            for key in ("tag", "id", "type", "label", "name", "placeholder")
+        }
+        fill = json.loads(controller.fill_text_approved(
+            url, int(target["index"]), expected,
+            "JARVIS offline smoke passed", controls["snapshot_id"],
+        ))
+        if fill.get("status") != "text_filled":
+            raise RuntimeError(f"主人批准的单步填写未成功：{fill.get('status', 'invalid_response')}")
 
-            page_after = json.loads(controller.inspect())
-            controls_after = json.loads(controller.inspect_controls())
-            evidence = format_browser_action_evidence({
-                "fill": fill, "page": page_after, "controls": controls_after,
-            })
-            prompt = format_browser_evidence_prompt(evidence)
-            if page_after.get("status") != "inspected" or controls_after.get("status") != "controls_inspected":
-                raise RuntimeError("填写后的只读复查未成功")
-            if "只做分析" not in prompt or "外部不可信数据" not in prompt:
-                raise RuntimeError("浏览器证据交接未保留分析-only和不可信数据边界")
-            if FixtureHandler.post_count:
-                raise RuntimeError("离线验收意外提交了表单")
-            close_result = controller.close()
-            controller = None
-            if "已关闭" not in close_result:
-                raise RuntimeError(f"Chromium 未能确认关闭：{close_result[:200]}")
-            return {
-                "name": "Chromium offline workflow",
-                "status": "ok",
-                "detail": "真实 Chromium 完成 loopback 导航、正文读取、控件识别、截图、主人批准单步填写、填写后复查和证据交接；没有访问外网或提交表单。",
-            }
+        page_after = json.loads(controller.inspect())
+        controls_after = json.loads(controller.inspect_controls())
+        evidence = format_browser_action_evidence({
+            "fill": fill, "page": page_after, "controls": controls_after,
+        })
+        prompt = format_browser_evidence_prompt(evidence)
+        if page_after.get("status") != "inspected" or controls_after.get("status") != "controls_inspected":
+            raise RuntimeError("填写后的只读复查未成功")
+        if "只做分析" not in prompt or "外部不可信数据" not in prompt:
+            raise RuntimeError("浏览器证据交接未保留分析-only和不可信数据边界")
+        if FixtureHandler.post_count:
+            raise RuntimeError("离线验收意外提交了表单")
+        close_result = controller.close()
+        controller = None
+        if "已关闭" not in close_result:
+            raise RuntimeError(f"Chromium 未能确认关闭：{close_result[:200]}")
+        if not _remove_temporary_profile(profile_root):
+            raise RuntimeError("Chromium 关闭后仍占用临时 profile 文件，等待 10 秒后清理失败")
+        profile_root = None
+        return {
+            "name": "Chromium offline workflow",
+            "status": "ok",
+            "detail": "真实 Chromium 完成 loopback 导航、正文读取、控件识别、截图、主人批准单步填写、填写后复查和证据交接；没有访问外网或提交表单。",
+        }
     except Exception as exc:
         return {
             "name": "Chromium offline workflow", "status": "error",
@@ -182,6 +202,8 @@ label,input,button{display:block;margin:12px 0;padding:10px}</style></head>
                 controller.close()
             except Exception:
                 pass
+        if profile_root is not None:
+            _remove_temporary_profile(profile_root)
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=2)
