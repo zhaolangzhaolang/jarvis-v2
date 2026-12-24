@@ -52,6 +52,85 @@ def _valid_public_webpage_url(value: object) -> bool:
         return False
 
 
+def _verified_file_batch_check(step: dict) -> dict | None:
+    """Accept only a complete, latest, read-only hash match for an approved batch."""
+    batches = step.get("owner_approved_repair_batches", [])
+    if not isinstance(batches, list) or not batches:
+        return None
+    batch = batches[-1]
+    if not isinstance(batch, dict) or batch.get("status") != "verified":
+        return None
+    approval_id = batch.get("approval_id")
+    batch_id = batch.get("batch_id")
+    planned_files = batch.get("files")
+    verification = batch.get("latest_verification")
+    if (
+        not isinstance(approval_id, str) or not approval_id
+        or not isinstance(batch_id, str) or not batch_id
+        or not isinstance(planned_files, list) or not planned_files or len(planned_files) > 20
+        or not isinstance(verification, dict)
+        or verification.get("status") != "matched"
+        or verification.get("batch_status") != "verified"
+        or verification.get("read_only") is not True
+        or verification.get("task_completion_authorized") is not False
+        or not isinstance(verification.get("verified_at"), str)
+        or not verification.get("verified_at")
+    ):
+        return None
+    verified_files = verification.get("files")
+    if (
+        not isinstance(verified_files, list)
+        or len(verified_files) != len(planned_files)
+        or verification.get("file_count") != len(planned_files)
+    ):
+        return None
+    planned_by_path = {}
+    for item in planned_files:
+        if not isinstance(item, dict):
+            return None
+        path = item.get("path")
+        digest = item.get("proposed_sha256")
+        if (
+            not isinstance(path, str) or not path
+            or path in planned_by_path
+            or item.get("write_status") != "written"
+            or not isinstance(digest, str) or not _HASH.fullmatch(digest.lower())
+        ):
+            return None
+        planned_by_path[path] = digest.lower()
+    verified_by_path = {}
+    for item in verified_files:
+        if not isinstance(item, dict):
+            return None
+        path = item.get("path")
+        expected = item.get("expected_sha256")
+        current = item.get("current_sha256")
+        if (
+            not isinstance(path, str) or path not in planned_by_path
+            or path in verified_by_path
+            or item.get("status") != "matched"
+            or not isinstance(expected, str) or not _HASH.fullmatch(expected.lower())
+            or not isinstance(current, str) or not _HASH.fullmatch(current.lower())
+            or expected.lower() != planned_by_path[path]
+            or current.lower() != expected.lower()
+        ):
+            return None
+        verified_by_path[path] = current.lower()
+    if set(verified_by_path) != set(planned_by_path):
+        return None
+    return {
+        "type": "file_batch",
+        "batch_id": batch_id[:80],
+        "approval_id": approval_id[:80],
+        "file_count": len(planned_by_path),
+        "verified_at": verification["verified_at"][:40],
+        "message": (
+            "最近一次主人批准批次的全部文件曾通过只读 SHA-256 匹配核验；"
+            "这是带时间戳的历史证据，主人确认前仍需检查当前文件。"
+        ),
+    }
+
+
 def verify_execution_evidence(step: dict) -> dict:
     """Verify evidence consistency; never infer that the task goal is complete.
 
@@ -65,7 +144,7 @@ def verify_execution_evidence(step: dict) -> dict:
     if (
         not isinstance(required, list)
         or any(
-            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read"}
+            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch"}
             for item in required
         )
         or len(set(required)) != len(required)
@@ -209,6 +288,11 @@ def verify_execution_evidence(step: dict) -> dict:
             inspections.append((index, path, digest))
 
     checks.extend(webpage_reads)
+    file_batch_check = _verified_file_batch_check(step)
+    if file_batch_check is not None:
+        checks.append(file_batch_check)
+    elif "file_batch" in required and step.get("owner_approved_repair_batches"):
+        issues.append("最近的主人审批文件批次没有完整、匹配且成功的只读哈希核验。")
 
     # Only the latest write to each path is eligible. An inspection that
     # corroborated an earlier write must not mask a later, unverified rewrite.
@@ -241,12 +325,13 @@ def verify_execution_evidence(step: dict) -> dict:
             "缺少必需证据：" + (
                 "测试通过报告（test_report）。" if item == "test_report"
                 else "文件写入后哈希复核（file_write）。" if item == "file_write"
-                else "成功的公开网页来源读取（webpage_read）。"
+                else "成功的公开网页来源读取（webpage_read）。" if item == "webpage_read"
+                else "主人批准的完整文件批次哈希核验（file_batch）。"
             )
         )
 
     if not checks and not issues:
-        issues.append("没有发现足以独立核验的测试通过报告、写入后文件哈希复核或公开网页来源读取。")
+        issues.append("没有发现足以独立核验的测试通过报告、写入后文件哈希复核、公开网页来源读取或主人批准文件批次核验。")
     requirements_met = not missing
 
     return {
