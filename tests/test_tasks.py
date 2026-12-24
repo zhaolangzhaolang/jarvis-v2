@@ -12,6 +12,111 @@ from jarvis_v2.tools import ToolRegistry
 
 
 class TaskStoreTests(unittest.TestCase):
+    def _completed_investigation_reproduction(self):
+        task = self.store.create(
+            "调查能力验收失败",
+            ["检查原始证据", "复现并诊断", "提出最小修复"],
+            context={
+                "type": "capability_investigation",
+                "execution_attempt_id": "original-attempt",
+                "target": "tests/test_core.py",
+                "root_cause_verified": False,
+            },
+            step_dependencies={2: [1], 3: [2]},
+            step_evidence_requirements={2: ["test_report"]},
+        )
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.confirm_step(task["id"], 1, "已只读检查原始失败记录")
+        self.store.update_step(task["id"], 2, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 2)
+        self.store.finish_step_attempt(
+            task["id"], 2, attempt["id"], "reported", "复现通过",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 30,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "passed",
+                    "target": "tests/test_core.py", "exit_code": 0,
+                    "duration_seconds": 2.0,
+                },
+            }],
+        )
+        self.store.confirm_step(task["id"], 2, "已复现，结构化测试报告通过核验")
+        return task["id"], attempt["id"]
+
+    def test_investigation_diagnosis_requires_structured_evidence_and_owner_review(self):
+        task_id, attempt_id = self._completed_investigation_reproduction()
+        diagnosis = {
+            "root_cause": "初始化顺序导致依赖尚未就绪",
+            "reproduction_summary": "在干净环境中重复运行目标测试，问题稳定复现。",
+            "impact": "影响 Windows 启动阶段。",
+            "evidence": ["失败栈指向初始化入口", "最新复现报告对应 tests/test_core.py"],
+            "uncertainties": ["尚未验证低权限账户下的表现"],
+        }
+
+        saved = self.store.record_investigation_diagnosis(task_id, diagnosis)
+
+        self.assertFalse(saved["context"]["root_cause_verified"])
+        self.assertEqual(
+            saved["context"]["root_cause_diagnosis"]["status"], "awaiting_owner_review"
+        )
+        self.assertEqual(
+            saved["context"]["root_cause_diagnosis"]["evidence_binding"]["reproduction_execution_attempt_id"],
+            attempt_id,
+        )
+
+        reviewed = self.store.confirm_investigation_root_cause(
+            task_id, "已核对原始失败记录和复现报告，认可该根因判断。"
+        )
+        self.assertTrue(reviewed["context"]["root_cause_verified"])
+        self.assertEqual(
+            reviewed["context"]["root_cause_diagnosis"]["status"], "owner_confirmed"
+        )
+
+    def test_investigation_diagnosis_rejects_missing_or_unverified_evidence(self):
+        task = self.store.create(
+            "调查任务", ["检查原始证据", "复现诊断"],
+            context={"type": "capability_investigation", "execution_attempt_id": "original", "target": "tests/test_core.py"},
+            step_evidence_requirements={2: ["test_report"]},
+        )
+        self.store.update_step(task["id"], 1, "in_progress")
+        self.store.confirm_step(task["id"], 1, "检查完成")
+        self.store.update_step(task["id"], 2, "in_progress")
+        self.store.confirm_step(task["id"], 2, "没有报告的文字说明")
+        diagnosis = {
+            "root_cause": "原因", "reproduction_summary": "复现", "impact": "影响",
+            "evidence": ["证据"], "uncertainties": [],
+        }
+
+        with self.assertRaisesRegex(ValueError, "执行证据未通过核验"):
+            self.store.record_investigation_diagnosis(task["id"], diagnosis)
+
+    def test_investigation_root_cause_review_rejects_stale_reproduction_attempt(self):
+        task_id, _attempt_id = self._completed_investigation_reproduction()
+        diagnosis = {
+            "root_cause": "初始化顺序错误",
+            "reproduction_summary": "复现通过",
+            "impact": "启动受影响",
+            "evidence": ["最新结构化测试报告"],
+            "uncertainties": [],
+        }
+        self.store.record_investigation_diagnosis(task_id, diagnosis)
+        self.store.update_step(task_id, 2, "pending")
+        self.store.update_step(task_id, 2, "in_progress")
+        newer = self.store.start_step_attempt(task_id, 2)
+        self.store.finish_step_attempt(
+            task_id, 2, newer["id"], "reported", "后续复现失败",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 30,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "failed",
+                    "target": "tests/test_core.py", "exit_code": 1,
+                    "duration_seconds": 2.0,
+                },
+            }],
+        )
+        with self.assertRaisesRegex(ValueError, "尚未由主人确认完成"):
+            self.store.confirm_investigation_root_cause(task_id, "确认")
+
     def test_default_storage_uses_shared_jarvis_v2_home_directory(self):
         with tempfile.TemporaryDirectory() as home:
             with patch.dict(os.environ, {}, clear=True), patch(
