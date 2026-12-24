@@ -74,7 +74,7 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
             execution_attempt_id="original-attempt", investigation_task_id="investigation-123",
         )
         diagnosis = {
-            "status": "owner_confirmed",
+            "status": "owner_confirmed_pending_registry_sync",
             "root_cause": "初始化顺序错误",
             "reproduction_summary": "复现报告通过",
             "impact": "启动阶段受影响",
@@ -101,7 +101,10 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
 
         follow_up = result["verification"]["follow_up"]
         self.assertTrue(follow_up["root_cause_verified"])
-        self.assertEqual(follow_up["root_cause_diagnosis"], diagnosis)
+        self.assertEqual(follow_up["root_cause_diagnosis"]["status"], "owner_confirmed")
+        self.assertEqual(
+            follow_up["root_cause_diagnosis"]["registry_sync"]["status"], "succeeded"
+        )
         restored = CapabilityRegistry(self.temp.name).get("windows_core")
         self.assertTrue(restored["verification_history"][-1]["follow_up"]["root_cause_verified"])
 
