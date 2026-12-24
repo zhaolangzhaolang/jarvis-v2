@@ -49,6 +49,9 @@ jobs:
       - name: Install Chromium
         run: python -m playwright install chromium
         timeout-minutes: 5
-      - name: Run real Windows runtime smoke test
-        run: python -m jarvis_v2.runtime_smoke --browser
+      - name: Run full JARVIS desktop HUD smoke test
+        run: python -m jarvis_v2.runtime_smoke
+        timeout-minutes: 5
+      - name: Run isolated Chromium runtime smoke test
+        run: python -m jarvis_v2.runtime_smoke --browser-only
         timeout-minutes: 5

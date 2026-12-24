@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import sys
 import tempfile
@@ -15,25 +16,53 @@ from pathlib import Path
 from typing import Any
 
 
-def check_tkinter() -> dict[str, Any]:
-    """Create and destroy a real Tk root to verify GUI initialization."""
+def check_desktop_shell() -> dict[str, Any]:
+    """Initialize and render the real JARVIS desktop shell in an isolated home."""
     if sys.platform != "win32":
-        return {"name": "Tkinter", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
+        return {"name": "Desktop HUD", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
     root = None
+    app = None
+    previous_home = os.environ.get("JARVIS_HOME")
     try:
         import tkinter as tk
 
-        root = tk.Tk()
-        root.withdraw()
-        root.update_idletasks()
-        return {"name": "Tkinter", "status": "ok", "detail": "Tk root 已成功创建、初始化并隐藏。"}
+        from .desktop import JarvisDesktop, create_runtime
+
+        with tempfile.TemporaryDirectory(prefix="jarvis-desktop-smoke-") as directory:
+            os.environ["JARVIS_HOME"] = directory
+            try:
+                brain, memory, tools = create_runtime()
+                root = tk.Tk()
+                app = JarvisDesktop(root, brain, memory, tools)
+                root.update_idletasks()
+                root.update()
+                if not root.winfo_exists():
+                    raise RuntimeError("JARVIS 桌面窗口初始化后未保持有效")
+                app.close()
+                app = None
+                root = None
+                return {
+                    "name": "Desktop HUD",
+                    "status": "ok",
+                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板和聊天输入区已初始化、完成事件刷新并正常关闭。",
+                }
+            finally:
+                if previous_home is None:
+                    os.environ.pop("JARVIS_HOME", None)
+                else:
+                    os.environ["JARVIS_HOME"] = previous_home
     except Exception as exc:
         return {
-            "name": "Tkinter", "status": "error",
+            "name": "Desktop HUD", "status": "error",
             "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
         }
     finally:
-        if root is not None:
+        if app is not None:
+            try:
+                app.close()
+            except Exception:
+                pass
+        elif root is not None:
             try:
                 root.destroy()
             except Exception:
@@ -84,8 +113,12 @@ def check_browser() -> dict[str, Any]:
                 pass
 
 
-def run_smoke(*, include_browser: bool = False) -> dict[str, Any]:
-    checks = [check_tkinter()]
+def run_smoke(
+    *, include_browser: bool = False, include_desktop: bool = True,
+) -> dict[str, Any]:
+    checks = []
+    if include_desktop:
+        checks.append(check_desktop_shell())
     if include_browser:
         checks.append(check_browser())
     errors = [item for item in checks if item["status"] == "error"]
@@ -123,8 +156,15 @@ def main() -> int:
         "--browser", action="store_true",
         help="also launch the installed Playwright Chromium and inspect its blank page",
     )
+    parser.add_argument(
+        "--browser-only", action="store_true",
+        help="run only the isolated Chromium check (useful in a separate process from Tk)",
+    )
     args = parser.parse_args()
-    report = run_smoke(include_browser=args.browser)
+    report = run_smoke(
+        include_browser=args.browser or args.browser_only,
+        include_desktop=not args.browser_only,
+    )
     print(format_report(report))
     return 1 if report["status"] == "error" else 0
 
