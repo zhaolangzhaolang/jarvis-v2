@@ -1,9 +1,11 @@
 import io
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
 from jarvis_v2 import app
+from jarvis_v2.tasks import TaskStore
 
 
 class TestStartupGuidance(unittest.TestCase):
@@ -2222,3 +2224,33 @@ class TestPrepareExplicitTaskStep(unittest.TestCase):
             with self.subTest(step_index=invalid):
                 with self.assertRaises(ValueError):
                     app.prepare_task_step(store, "task-1", invalid)
+
+
+class TestGlobalTaskWorkTargetPreservation(unittest.TestCase):
+    def test_agent_receives_exact_step_selected_by_global_queue(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("并行调查", ["调查 A", "调查 B"])
+            store.approve_plan(task["id"], "已审阅两个互相独立的调查步骤。")
+            store.update_step(task["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(task["id"], 1)
+            store.finish_step_attempt(
+                task["id"], 1, attempt["id"], "reported", "调查 A 已报告。",
+            )
+
+            selected = store.global_ready_steps(limit=1)[0]
+            self.assertEqual(selected["step_index"], 2)
+
+            class RecordingAgent:
+                def run_one_step(self, task_id, *, prepare_step, **kwargs):
+                    return prepare_step(store, task_id)
+
+            result = app.run_agent_task_work_step(
+                RecordingAgent(), store, selected,
+            )
+
+            self.assertEqual(result["status"], "ready")
+            self.assertEqual(result["step"]["index"], selected["step_index"])
+            self.assertEqual(
+                store.get(task["id"])["steps"][1]["status"], "in_progress",
+            )
