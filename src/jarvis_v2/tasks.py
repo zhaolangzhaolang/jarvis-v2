@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from .execution_verifier import verify_execution_evidence
+
 
 STATUSES = {"pending", "in_progress", "completed", "blocked"}
 
@@ -566,6 +568,11 @@ class TaskStore:
             step = next((item for item in task["steps"] if item["index"] == step_index), None)
             if step is None:
                 raise ValueError("步骤编号不存在")
+            if status == "completed" and step.get("required_evidence"):
+                report = verify_execution_evidence(step)
+                if not report["ready_for_owner_review"]:
+                    details = "；".join(report["issues"]) or "未满足必需证据要求"
+                    raise ValueError("步骤执行证据未通过核验，拒绝确认完成：" + details)
             if status == "completed" and any(
                 item.get("status") == "running"
                 for item in step.get("execution_attempts", [])
@@ -655,9 +662,13 @@ class TaskStore:
         raise ValueError("没有找到该任务")
 
     def confirm_step(self, task_id: str, step_index: int, evidence: str) -> dict:
-        """Mark a step complete while preserving the owner's completion evidence."""
+        """Mark a step complete while preserving owner evidence and enforcing declared proof."""
         if not isinstance(evidence, str) or not evidence.strip():
             raise ValueError("完成确认必须提供非空的执行证据")
+        task = self.get(task_id)
+        step = next((item for item in task["steps"] if item["index"] == step_index), None)
+        if step is None:
+            raise ValueError("步骤编号不存在")
         return self.update_step(
             task_id, step_index, "completed", completion_evidence=evidence.strip()
         )

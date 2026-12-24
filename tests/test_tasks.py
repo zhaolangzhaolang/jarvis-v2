@@ -421,6 +421,89 @@ class TaskStoreTests(unittest.TestCase):
         self.assertTrue(step["completion_confirmed_at"])
         self.assertEqual(confirmed["status"], "completed")
 
+    def test_required_evidence_blocks_owner_confirmation_without_a_report(self):
+        task = self.store.create(
+            "调查必须有复现报告", ["复现失败"],
+            step_evidence_requirements={1: ["test_report"]},
+        )
+
+        with self.assertRaisesRegex(ValueError, "缺少必需证据"):
+            self.store.confirm_step(task["id"], 1, "主人确认")
+
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
+
+    def test_update_step_cannot_bypass_required_evidence_with_completion_text(self):
+        task = self.store.create(
+            "禁止绕过证据确认", ["复现失败"],
+            step_evidence_requirements={1: ["test_report"]},
+        )
+
+        with self.assertRaisesRegex(ValueError, "未通过核验"):
+            self.store.update_step(
+                task["id"], 1, "completed",
+                completion_evidence="仅有文字声明，不包含真实测试报告",
+            )
+
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "pending")
+
+    def test_required_evidence_accepts_a_verified_report_from_latest_attempt(self):
+        task = self.store.create(
+            "调查报告通过", ["复现失败"],
+            step_evidence_requirements={1: ["test_report"]},
+        )
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "复现测试通过",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 20,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "passed",
+                    "target": "tests/test_investigation.py", "exit_code": 0,
+                    "duration_seconds": 2.5,
+                },
+            }],
+        )
+
+        confirmed = self.store.confirm_step(task["id"], 1, "主人已检查复现报告")
+        self.assertEqual(confirmed["steps"][0]["status"], "completed")
+
+    def test_required_evidence_rejects_a_stale_pass_when_latest_attempt_failed(self):
+        task = self.store.create(
+            "最新报告优先", ["复现失败"],
+            step_evidence_requirements={1: ["test_report"]},
+        )
+        self.store.update_step(task["id"], 1, "in_progress")
+        first = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, first["id"], "reported", "首次测试通过",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 20,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "passed",
+                    "target": "tests/test_investigation.py", "exit_code": 0,
+                    "duration_seconds": 2.5,
+                },
+            }],
+        )
+        second = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, second["id"], "reported", "再次测试失败",
+            tool_events=[{
+                "tool_name": "run_tests", "status": "success", "result_length": 20,
+                "result_evidence": {
+                    "kind": "test_report", "result_status": "failed",
+                    "target": "tests/test_investigation.py", "exit_code": 1,
+                    "duration_seconds": 3.0,
+                },
+            }],
+        )
+
+        with self.assertRaisesRegex(ValueError, "未通过核验"):
+            self.store.confirm_step(task["id"], 1, "主人确认")
+
+        self.assertEqual(self.store.get(task["id"])["steps"][0]["status"], "in_progress")
+
     def test_reopening_completed_step_clears_stale_completion_evidence(self):
         task = self.store.create("重新打开已完成步骤", ["执行步骤"])
         completed = self.store.confirm_step(task["id"], 1, "首次执行已核验")
