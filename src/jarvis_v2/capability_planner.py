@@ -29,8 +29,7 @@ _APPLICATION_ALIASES = (
 # words that would otherwise route to repair, application, or browser actions.
 _READ_ONLY_EVIDENCE_TOOLS = {
     "workspace", "read_file", "search_files", "inspect_file", "analyze_project",
-    "read_webpage", "browser_navigate", "browser_inspect",
-    "browser_inspect_controls", "get_browser_task_context",
+    "browser_inspect", "browser_inspect_controls", "get_browser_task_context",
     "verify_browser_evidence", "verify_file_deliverables",
     "verify_file_content_expectation", "search_memory", "search_facts",
     "related_facts", "time", "calc",
