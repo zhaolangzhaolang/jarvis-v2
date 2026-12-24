@@ -64,7 +64,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_search_reports_result_limit_as_incomplete(self) -> None:
         target = self.root / "src" / "many.txt"
-        target.write_text("workspace\\n" * 90, encoding="utf-8")
+        target.write_text("workspace\n" * 90, encoding="utf-8")
 
         result = search_workspace("workspace")
 
