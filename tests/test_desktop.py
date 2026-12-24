@@ -1626,6 +1626,7 @@ class TestDesktopBrainTaskReplanning(unittest.TestCase):
         }
         agent = Mock()
         agent.run_one_step.return_value = outcome
+        brain = Mock(is_configured=True)
         with (
             patch.object(desktop, "prepare_task_step", return_value=prepared),
             patch.object(desktop, "AgentOrchestrator", return_value=agent) as orchestrator,
@@ -1638,14 +1639,13 @@ class TestDesktopBrainTaskReplanning(unittest.TestCase):
             patch.object(desktop, "ask_jarvis", return_value="已读取 README。"),
         ):
             rendered = desktop.execute_desktop_task_step(
-                Mock(is_configured=True), Mock(), tools, Mock(), Mock(),
+                brain, Mock(), tools, Mock(), Mock(),
                 "task-123", 1,
             )
 
         kwargs = orchestrator.call_args.kwargs
-        self.assertIs(kwargs["task_replanner"].brain, orchestrator.call_args.args[0] if orchestrator.call_args.args else kwargs["task_replanner"].brain)
-        replanner.assert_called_once()
-        self.assertIsInstance(kwargs["task_replanner"], replanner.return_value.__class__)
+        replanner.assert_called_once_with(brain, task_store)
+        self.assertIs(kwargs["task_replanner"], replanner.return_value)
         self.assertIn("proposal-123", rendered)
         self.assertIn("检查项目配置文件", rendered)
         self.assertIn("/task-proposal-approve task-123 proposal-123", rendered)
