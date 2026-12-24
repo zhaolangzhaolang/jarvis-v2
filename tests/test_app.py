@@ -813,6 +813,20 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
                             "kind": "file_inspection",
                             "sha256": "a" * 64,
                         },
+                    }, {
+                        "tool_name": "read_file", "status": "success",
+                        "result_length": 1234,
+                        "result_evidence": {
+                            "kind": "workspace_file_read", "result_status": "read",
+                            "content_chars": 1234,
+                        },
+                    }, {
+                        "tool_name": "search_files", "status": "success",
+                        "result_length": 200,
+                        "result_evidence": {
+                            "kind": "workspace_search", "result_status": "searched",
+                            "scanned_files": 17, "match_count": 3,
+                        },
                     }],
                 },
                 {
@@ -835,6 +849,9 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("write_file", prompt)
         self.assertIn("permission_denied", prompt)
         self.assertIn("inspect_file", prompt)
+        self.assertIn('"content_chars": 1234', prompt)
+        self.assertIn('"scanned_files": 17', prompt)
+        self.assertIn('"match_count": 3', prompt)
         self.assertIn("later_success_after_failure", prompt)
         self.assertIn("外部观察和元数据", prompt)
         self.assertIn("不能证明当前环境状态", prompt)
