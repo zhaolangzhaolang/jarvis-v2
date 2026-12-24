@@ -864,6 +864,9 @@ class ToolRegistryTests(unittest.TestCase):
                 }))
                 store.finish_step_attempt(
                     task["id"], 1, attempt["id"], "reported", "文档提案等待主人批准",
+                    tool_events=[{
+                        "tool_name": "prepare_document_delivery", "status": "success", "result_length": 80,
+                    }],
                 )
                 result = json.loads(execute_approved_document_delivery(proposal["approval_id"]))
                 self.assertEqual(result["status"], "delivered")
