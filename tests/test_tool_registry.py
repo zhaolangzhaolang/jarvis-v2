@@ -479,6 +479,10 @@ class ToolRegistryTests(unittest.TestCase):
             )
             self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index"])
 
+    def test_direct_browser_evidence_verification_requires_argument_object(self):
+        with self.assertRaisesRegex(ValueError, "参数对象"):
+            self.tools.call("verify_browser_evidence", "task-id")
+
     def test_model_can_verify_browser_evidence_without_changing_task_status(self):
         import json
         from jarvis_v2.tasks import TaskStore
