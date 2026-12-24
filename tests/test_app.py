@@ -848,6 +848,38 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn("raw result", prompt)
         self.assertIn("不能证明当前环境仍保持相同状态", prompt)
 
+    def test_prompt_includes_ten_dependency_handoffs_and_discloses_omissions(self):
+        steps = []
+        for index in range(1, 12):
+            attempt_id = f"attempt-{index}"
+            steps.append({
+                "index": index,
+                "description": f"前置步骤 {index}",
+                "status": "completed",
+                "last_result": f"前置结果-{index}",
+                "last_result_attempt_id": attempt_id,
+                "execution_attempts": [{
+                    "id": attempt_id,
+                    "status": "reported",
+                    "tool_events": [],
+                }],
+            })
+        steps.append({
+            "index": 12,
+            "description": "综合所有前置结果",
+            "status": "in_progress",
+            "depends_on": list(range(1, 12)),
+            "execution_attempts": [],
+        })
+        prompt = app.build_task_step_prompt(
+            {"goal": "完成多来源综合", "steps": steps}, steps[-1],
+        )
+        self.assertIn("前置结果-4", prompt)
+        self.assertIn("前置结果-10", prompt)
+        self.assertNotIn("前置结果-11", prompt)
+        self.assertIn("未展开的前置步骤编号：11", prompt)
+        self.assertIn("必须停止并明确报告缺少哪些结果", prompt)
+
     def test_prompt_omits_dependency_report_when_attempt_link_is_stale(self):
         task = {
             "goal": "避免引用过期结果",
