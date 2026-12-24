@@ -85,7 +85,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     {"tool_name": "search_files", "status": "success", "result_evidence": {
                         "kind": "workspace_search", "result_status": "searched",
                         "scanned_files": 17, "match_count": 3,
-                        "matched_paths": ["src/jarvis/core.py", "../outside.txt", "/etc/passwd"],
+                        "matched_paths": ["src/jarvis/core.py", "../outside.txt", "/etc/passwd", "src\\\\private.txt"],
                     }},
                     {"tool_name": "search_files", "status": "success", "result_evidence": {
                         "kind": "workspace_search", "result_status": "incomplete",
@@ -120,6 +120,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"matched_paths": ["src/jarvis/core.py"]', prompt)
             self.assertNotIn("../outside.txt", prompt)
             self.assertNotIn("/etc/passwd", prompt)
+            self.assertNotIn("src\\\\private.txt", prompt)
             self.assertIn('"operation_status": "incomplete"', prompt)
             self.assertIn('"operation_status": "incomplete_batch"', prompt)
             self.assertIn("call_status=success 只表示函数正常返回", prompt)
