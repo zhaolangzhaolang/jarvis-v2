@@ -1041,8 +1041,20 @@ class TaskStore:
         )
 
     def resume(self, task_id: str) -> dict:
+        """Return the next actionable step while exposing independent ready work."""
         task = self.get(task_id)
-        task["next_step"] = next(
-            (step for step in task["steps"] if step["status"] != "completed"), None
+        steps = task.get("steps", [])
+        by_index = {item.get("index"): item for item in steps}
+        ready = [
+            step for step in steps
+            if step.get("status") in {"pending", "in_progress"}
+            and all(
+                by_index.get(dependency, {}).get("status") == "completed"
+                for dependency in step.get("depends_on", [])
+            )
+        ]
+        task["ready_steps"] = ready
+        task["next_step"] = ready[0] if ready else next(
+            (step for step in steps if step.get("status") != "completed"), None
         )
         return task
