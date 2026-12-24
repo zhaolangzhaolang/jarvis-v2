@@ -140,8 +140,42 @@ class RepairBatchTests(unittest.TestCase):
         self.assertEqual((self.root / "new_module.py").read_text(encoding="utf-8"), "NEW_VALUE = 3\n")
         self.assertEqual([item["status"] for item in result["repair_records"]], ["saved", "saved"])
         run.assert_called_once_with("test_sample.py")
+        from jarvis_v2.repair_log import read_repair_batch_recovery
+        self.assertEqual(read_repair_batch_recovery(), [])
         with self.assertRaisesRegex(ValueError, "不存在、已使用"):
             repair_batch.execute_approved_repair_batch(proposal["approval_id"])
+
+    def test_process_interruption_is_reconstructed_without_automatic_retry(self):
+        proposal = json.loads(repair_batch.prepare_repair_batch(
+            self._changes(), "test_sample.py"
+        ))
+        repair_batch.attach_repair_batch_task_context(
+            proposal["approval_id"], "task-interrupted", 1
+        )
+        with patch(
+            "jarvis_v2.repair_batch.create_workspace_file",
+            side_effect=KeyboardInterrupt("simulated process interruption"),
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                repair_batch.execute_approved_repair_batch(proposal["approval_id"])
+
+        from jarvis_v2.repair_log import read_repair_batch_recovery
+        recovered = read_repair_batch_recovery()
+        self.assertEqual(len(recovered), 1)
+        batch = recovered[0]
+        self.assertEqual(batch["task_context"], {
+            "task_id": "task-interrupted", "step_index": 1,
+        })
+        self.assertEqual(batch["status"], "interrupted_or_incomplete")
+        self.assertFalse(batch["automatic_retry"])
+        self.assertEqual(
+            [(item["path"], item["state"]) for item in batch["files"]],
+            [("existing.py", "written"), ("new_module.py", "write_started_unconfirmed")],
+        )
+        self.assertEqual(batch["files"][0]["reconciliation"], "matches_proposed")
+        self.assertEqual(batch["files"][1]["reconciliation"], "matches_expected_absent")
+        self.assertIsNone(batch["verification"])
+        self.assertIn("不得自动重试", batch["recommended_action"])
 
     def test_batch_reports_partial_write_without_automatic_rollback(self):
         proposal = json.loads(repair_batch.prepare_repair_batch(
