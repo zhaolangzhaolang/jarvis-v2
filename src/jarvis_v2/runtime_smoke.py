@@ -1,8 +1,8 @@
-"""Opt-in Windows desktop and Chromium runtime smoke checks.
+"""Opt-in Windows desktop and offline Chromium workflow smoke checks.
 
-This command creates a temporary browser profile, launches a real visible
-Chromium instance, inspects its blank initial page, and closes it. It never
-visits a website or touches the owner's normal browser profile.
+The browser check uses a temporary profile and a loopback-only fixture to
+exercise navigation, inspection, screenshot, owner-approved fill and evidence
+handoff. It never accesses the public internet or the owner's browser profile.
 """
 from __future__ import annotations
 
@@ -228,11 +228,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run real Windows GUI/runtime smoke checks.")
     parser.add_argument(
         "--browser", action="store_true",
-        help="also launch the installed Playwright Chromium and inspect its blank page",
+        help="also run the isolated offline Chromium workflow (desktop check runs first)",
     )
     parser.add_argument(
         "--browser-only", action="store_true",
-        help="run only the isolated Chromium check (useful in a separate process from Tk)",
+        help="run only the offline Chromium workflow in a separate process from Tk",
     )
     args = parser.parse_args()
     report = run_smoke(
