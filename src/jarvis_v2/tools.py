@@ -12,7 +12,7 @@ from .repair_log import record_repair_tool_event, find_repair_experience, find_r
 from .repair_planner import build_repair_plan
 from .repair_execution import prepare_repair_change
 from .repair_batch import prepare_repair_batch
-from .document_delivery import prepare_document_delivery
+from .document_delivery import prepare_document_delivery, attach_document_delivery_task_context
 from .memory import Memory
 from .tasks import TaskStore
 from .windows_apps import list_applications as list_windows_applications, launch_application
@@ -123,9 +123,38 @@ class ToolRegistry:
     def prepare_repair_batch(changes: list[dict], test_target: str = "all") -> str:
         return prepare_repair_batch(changes, test_target)
 
-    @staticmethod
-    def prepare_document_delivery(path: str, content: str, expected_sha256: str = "NEW_FILE") -> str:
-        return prepare_document_delivery(path, content, expected_sha256)
+    def prepare_document_delivery(
+        self, path: str, content: str, expected_sha256: str = "NEW_FILE",
+        task_id: str | None = None, step_index: int | None = None,
+    ) -> str:
+        attempt_id = None
+        if task_id is None and step_index is None:
+            pass
+        elif not isinstance(task_id, str) or isinstance(step_index, bool) or not isinstance(step_index, int):
+            raise ValueError("任务关联必须同时提供有效 task_id 和 step_index")
+        else:
+            task = self.task_store.get(task_id)
+            step = next(
+                (item for item in task.get("steps", []) if item.get("index") == step_index),
+                None,
+            )
+            if step is None or step.get("status") not in {"in_progress", "pending"}:
+                raise ValueError("文档交付只能关联存在且尚未完成的任务步骤")
+            attempts = step.get("execution_attempts", [])
+            running = [
+                item for item in attempts
+                if isinstance(item, dict) and item.get("status") == "running"
+            ]
+            if not running or not attempts or attempts[-1].get("status") != "running":
+                raise ValueError("任务关联文档交付必须发生在当前步骤的执行尝试中")
+            attempt_id = running[-1].get("id")
+        result = prepare_document_delivery(path, content, expected_sha256)
+        if attempt_id is not None:
+            approval = json.loads(result)
+            attach_document_delivery_task_context(
+                approval["approval_id"], task_id, step_index, attempt_id,
+            )
+        return result
 
     @staticmethod
     def write_file(path: str, content: str, expected_sha256: str) -> str:
@@ -683,7 +712,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "find_repair_patterns", "description": "聚合历史故障模式和已验证修复知识；只输出有实际文件变更及零退出码复测证据的方案", "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "create_repair_plan", "description": "根据 run_tests 的失败/超时 JSON 报告和可选历史知识生成只读修复调查计划；不修改文件、不运行命令、不代表根因已确认", "parameters": {"type": "object", "properties": {"failure_report": {"type": "string"}, "historical_knowledge": {"type": "string"}}, "required": ["failure_report"], "additionalProperties": False}}},
 
-            {"type": "function", "function": {"name": "create_task", "description": "将主人要求完成的目标拆解为清晰、可执行的步骤并保存到本地任务库；可用 step_dependencies 声明必须先完成的前置步骤，未声明依赖的步骤可独立调度；可用 step_evidence_requirements 为确实需要验收的步骤声明 test_report、file_write、webpage_read、file_batch 或 file_content，不要给普通分析/汇总步骤添加无关要求。只创建计划，不执行步骤；不要为简单问答创建任务。", "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}, "steps": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 50}, "step_dependencies": {"type": "object", "description": "可选依赖图，键为步骤编号（字符串形式），值为必须先完成的步骤编号数组；例如 {\"3\":[1,2]} 表示第3步依赖第1和第2步。只能引用现有步骤，不能自依赖或形成循环。", "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": True}}, "step_evidence_requirements": {"type": "object", "description": "可选步骤验收证据要求，键为步骤编号（字符串形式），值为必需证据类型数组。仅在该步骤确实需要对应证据时设置：test_report 表示测试通过报告，file_write 表示文件写入后哈希复核，webpage_read 表示成功读取公开网页来源，file_batch 表示主人批准批次的完整文件哈希核验，file_content 表示主人确认文本在当前批准文件中的字面匹配。", "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "enum": ["test_report", "file_write", "webpage_read", "file_batch", "file_content"]}}}}, "required": ["goal", "steps"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "create_task", "description": "将主人要求完成的目标拆解为清晰、可执行的步骤并保存到本地任务库；可用 step_dependencies 声明必须先完成的前置步骤，未声明依赖的步骤可独立调度；可用 step_evidence_requirements 为确实需要验收的步骤声明 test_report、file_write、webpage_read、file_batch 或 file_content，不要给普通分析/汇总步骤添加无关要求。只创建计划，不执行步骤；不要为简单问答创建任务。", "parameters": {"type": "object", "properties": {"goal": {"type": "string", "minLength": 1}, "steps": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "maxItems": 50}, "step_dependencies": {"type": "object", "description": "可选依赖图，键为步骤编号（字符串形式），值为必须先完成的步骤编号数组；例如 {\"3\":[1,2]} 表示第3步依赖第1和第2步。只能引用现有步骤，不能自依赖或形成循环。", "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": True}}, "step_evidence_requirements": {"type": "object", "description": "可选步骤验收证据要求，键为步骤编号（字符串形式），值为必需证据类型数组。仅在该步骤确实需要对应证据时设置：test_report 表示测试通过报告，file_write 表示文件写入后哈希复核，webpage_read 表示成功读取公开网页来源，file_batch 表示主人批准批次的完整文件哈希核验，file_content 表示主人确认文本在当前批准文件中的字面匹配。", "additionalProperties": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string", "enum": ["test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"]}}}}, "required": ["goal", "steps"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "update_task_step", "description": "更新本地任务某一步的状态；模型可以标记进行中或阻塞，但不能自行确认完成，完成状态须由主人核验证据后手动确认。", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "step_index": {"type": "integer", "minimum": 1}, "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "blocked"]}, "reason": {"type": "string", "minLength": 1, "description": "状态变更原因；标记 blocked 时应说明具体阻塞条件"}}, "required": ["task_id", "step_index", "status"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "list_tasks", "description": "读取本地最近任务及其状态，用于继续此前未完成的工作。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "get_global_ready_task_queue", "description": "只读读取跨任务可执行步骤队列，按任务优先级和公平调度顺序展示依赖已满足且无需额外审阅的步骤。只用于分析和向主人提出下一步建议；不会启动任务、执行步骤或授予授权。", "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "additionalProperties": False}}},
@@ -704,7 +733,7 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "close_browser", "description": "仅在主人要求关闭 JARVIS 浏览器窗口时调用。关闭 JARVIS 专用浏览器会话。", "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览拟修改文件的 unified diff；要求先 inspect_file 并提供当前 SHA-256；只读，不会写入文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "生成待主人审批的文件修复；修改现有文件时绑定当前 SHA-256，新建文件时 expected_sha256 使用 NEW_FILE；完整 diff 只预览不写入，真正执行只能由主人在本地终端输入 /approve-repair 授权码", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}, "test_target": {"type": "string", "description": "批准写入后自动执行的精确测试目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["path", "content", "expected_sha256", "test_target"], "additionalProperties": False}}},
-            {"type": "function", "function": {"name": "prepare_document_delivery", "description": "创建独立文档交付提案，支持 Markdown、文本、CSV、JSON；先展示完整 diff 并等待主人本地终端输入 /approve-document 授权码；不会运行代码测试，也不会直接写文件。新建文件 expected_sha256 使用 NEW_FILE，修改已有文件须先 inspect_file 并传入 SHA-256。", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string", "default": "NEW_FILE"}}, "required": ["path", "content"], "additionalProperties": False}}},
+            {"type": "function", "function": {"name": "prepare_document_delivery", "description": "创建独立文档交付提案，支持 Markdown、文本、CSV、JSON；先展示完整 diff 并等待主人本地终端输入 /approve-document 授权码；不会运行代码测试，也不会直接写文件。新建文件 expected_sha256 使用 NEW_FILE，修改已有文件须先 inspect_file 并传入 SHA-256。", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string", "default": "NEW_FILE"}, "task_id": {"type": "string", "description": "可选：关联当前任务步骤；必须与 step_index 同时提供"}, "step_index": {"type": "integer", "minimum": 1, "description": "可选：当前任务步骤编号；必须与 task_id 同时提供"}}, "required": ["path", "content"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "把同一开发任务的 1 到 20 个文件合并为一个待审批提案；每项包含 path、content、expected_sha256（新建文件使用 NEW_FILE，修改文件使用 inspect_file 返回的 SHA-256）。一次展示所有 unified diff；模型只暂存不写入，只有主人在本地终端输入 /approve-repair-batch 授权码才执行。执行前会预检全部文件；中途失败会报告部分写入，不自动回滚或重试。", "parameters": {"type": "object", "properties": {"changes": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}, "test_target": {"type": "string", "description": "批次全部写入后运行一次的验证目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["changes", "test_target"], "additionalProperties": False}}},
         ]
 
@@ -805,13 +834,18 @@ class ToolRegistry:
                 raise ValueError("prepare_repair_batch 需要 changes 数组和文本 test_target")
             return self.prepare_repair_batch(changes, target)
         if name == "prepare_document_delivery":
-            if set(arguments) - {"path", "content", "expected_sha256"}:
+            if set(arguments) - {"path", "content", "expected_sha256", "task_id", "step_index"}:
                 raise ValueError("prepare_document_delivery 包含未支持的参数")
             path, content = arguments.get("path"), arguments.get("content")
             digest = arguments.get("expected_sha256", "NEW_FILE")
+            task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
             if not isinstance(path, str) or not isinstance(content, str) or not isinstance(digest, str):
                 raise ValueError("prepare_document_delivery 需要文本 path、content 和 expected_sha256")
-            return self.prepare_document_delivery(path, content, digest)
+            if task_id is not None and not isinstance(task_id, str):
+                raise ValueError("prepare_document_delivery 参数 task_id 必须是文本")
+            if step_index is not None and (isinstance(step_index, bool) or not isinstance(step_index, int)):
+                raise ValueError("prepare_document_delivery 参数 step_index 必须是整数")
+            return self.prepare_document_delivery(path, content, digest, task_id, step_index)
         if name == "create_task":
             goal, steps = arguments.get("goal"), arguments.get("steps")
             dependencies = arguments.get("step_dependencies")
