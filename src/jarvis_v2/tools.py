@@ -536,6 +536,11 @@ class ToolRegistry:
             if isinstance(limit, bool) or not isinstance(limit, int):
                 raise ValueError("list_tasks 参数 limit 必须是整数")
             return self.list_tasks(limit)
+        if name == "get_global_ready_task_queue":
+            limit = arguments.get("limit", 20)
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise ValueError("get_global_ready_task_queue 参数 limit 必须是整数")
+            return self.get_global_ready_task_queue(limit)
         if name == "get_browser_task_context":
             task_id, step_index = arguments.get("task_id"), arguments.get("step_index")
             if not isinstance(task_id, str):
