@@ -673,6 +673,33 @@ if __name__ == "__main__":
 
 
 class TestTaskRecoveryPrompt(unittest.TestCase):
+    def test_prompt_includes_bounded_historical_document_delivery_records(self):
+        task = {"goal": "继续整理研究资料", "id": "task-doc-history"}
+        step = {
+            "index": 2,
+            "description": "检查已有文档",
+            "status": "in_progress",
+            "document_deliveries": [
+                {
+                    "path": f"reports/old-{index}.md",
+                    "sha256": "a" * 64,
+                    "artifact_format": "md",
+                    "owner_approved": True,
+                    "post_write_verified": True,
+                    "recorded_at": f"2026-12-24T00:00:0{index}Z",
+                }
+                for index in range(7)
+            ],
+        }
+
+        prompt = app.build_task_step_prompt(task, step)
+
+        self.assertIn("reports/old-2.md", prompt)
+        self.assertIn("reports/old-6.md", prompt)
+        self.assertNotIn("reports/old-0.md", prompt)
+        self.assertIn("不能证明文件现在仍相同", prompt)
+        self.assertIn("检查当前文件。\\n[", prompt)
+
     def test_document_delivery_prompt_binds_approval_to_current_task_step(self):
         task = {"goal": "生成研究报告", "id": "task-doc-123"}
         step = {"index": 3, "description": "交付 Markdown 报告", "status": "in_progress"}
