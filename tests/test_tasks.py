@@ -876,7 +876,7 @@ class TestTaskDependencyExecutionGate(unittest.TestCase):
             saved = store.get(task["id"])
             self.assertEqual(result["status"], "matched")
             self.assertEqual(result["method"], "case_insensitive_whitespace_normalized_substring")
-            self.assertTrue(result["read_only"])
+            self.assertFalse(result["task_step_status_changed"])\n            self.assertFalse(result["browser_actions_performed"])
             self.assertTrue(result["owner_confirmation_required"])
             self.assertEqual(saved["steps"][0]["status"], "pending")
             self.assertEqual(saved["steps"][0]["browser_verifications"][-1]["id"], result["id"])
