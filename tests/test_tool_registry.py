@@ -54,7 +54,8 @@ class ToolRegistryTests(unittest.TestCase):
         ))
         self.assertEqual(result["steps"][0]["required_evidence"], ["webpage_read"])
         self.assertEqual(result["steps"][1]["required_evidence"], ["file_batch"])
-        self.assertEqual(result["steps"][2]["required_evidence"], ["file_content"])\n        self.assertNotIn("required_evidence", result["steps"][3])
+        self.assertEqual(result["steps"][2]["required_evidence"], ["file_content"])
+        self.assertNotIn("required_evidence", result["steps"][3])
         spec = next(
             item["function"] for item in self.tools.model_tool_specs()
             if item["function"]["name"] == "create_task"
