@@ -15,13 +15,14 @@ class AgentOrchestrator:
     verification and owner confirmation to the existing task workflow.
     """
 
-    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None, experience_store: Any | None = None, knowledge_reasoner: Any | None = None) -> None:
+    def __init__(self, task_store: Any, planner: Any | None = None, dynamic_planner: Any | None = None, growth_engine: Any | None = None, experience_store: Any | None = None, knowledge_reasoner: Any | None = None, task_replanner: Any | None = None) -> None:
         self.task_store = task_store
         self.planner = planner
         self.dynamic_planner = dynamic_planner or DynamicExecutionPlanner()
         self.growth_engine = growth_engine
         self.experience_store = experience_store
         self.knowledge_reasoner = knowledge_reasoner
+        self.task_replanner = task_replanner
 
     def run_one_step(
         self,
@@ -137,6 +138,16 @@ class AgentOrchestrator:
         execution_review = self.dynamic_planner.review(
             updated_task, updated_step, verification, capability_plan, knowledge_analysis
         )
+        replanning_proposal = None
+        replanning_error = None
+        if self.task_replanner is not None:
+            try:
+                replanning_proposal = self.task_replanner.propose(
+                    updated_task, updated_step, updated_step["execution_attempts"][-1],
+                    verification, execution_review,
+                )
+            except (OSError, ValueError, RuntimeError, TypeError) as exc:
+                replanning_error = f"{type(exc).__name__}: {exc}"
         growth_proposal = None
         if self.growth_engine is not None:
             growth_proposal = self.growth_engine.propose_for_gap(
@@ -149,6 +160,8 @@ class AgentOrchestrator:
             "attempt": updated_step["execution_attempts"][-1],
             "verification": verification,
             "execution_review": execution_review,
+            "replanning_proposal": replanning_proposal,
+            "replanning_error": replanning_error,
             "growth_proposal": growth_proposal,
             "experience_id": experience_id,
             "related_experience_ids": related_experience_ids,
