@@ -145,6 +145,8 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
             {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "file:///etc/passwd"}},
             {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "https://user:pass@example.com/"}},
             {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "https://example.com/source?token=secret"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "http://127.0.0.1/private"}},
+            {**base_event, "result_evidence": {**base_event["result_evidence"], "url": "http://localhost/private"}},
             {**base_event, "result_evidence": {**base_event["result_evidence"], "content_chars": True}},
         ):
             with self.subTest(event=event):
