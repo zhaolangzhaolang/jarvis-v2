@@ -212,6 +212,7 @@ class TestExecutionEvidenceVerifier(unittest.TestCase):
         self.assertFalse(result["goal_completed"])
         check = next(item for item in result["verified_checks"] if item["type"] == "file_batch")
         self.assertEqual(check["batch_id"], "batch-1")
+        self.assertNotIn("approval-1", str(result))
         self.assertEqual(check["file_count"], 1)
         self.assertIn("历史证据", check["message"])
 
