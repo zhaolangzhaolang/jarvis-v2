@@ -411,6 +411,19 @@ class TaskStore:
                 ),
                 "external_untrusted": True,
             })
+        current_expectation = step.get("browser_expectation")
+        current_expectation_id = (
+            current_expectation.get("id") if isinstance(current_expectation, dict) else None
+        )
+        all_browser_evidence = step.get("browser_evidence", [])
+        latest_browser_evidence = (
+            all_browser_evidence[-1]
+            if all_browser_evidence and isinstance(all_browser_evidence[-1], dict)
+            else None
+        )
+        latest_browser_evidence_id = (
+            latest_browser_evidence.get("id") if latest_browser_evidence else None
+        )
         attempts = []
         for attempt in step.get("execution_attempts", [])[-5:]:
             if isinstance(attempt, dict):
@@ -446,6 +459,12 @@ class TaskStore:
                         "expectation_owner_confirmed": item.get("expectation_owner_confirmed") is True,
                         "evidence_id": item.get("evidence_id"),
                         "evidence_truncated": bool(item.get("evidence_truncated")),
+                        "is_current": (
+                            item.get("expectation_owner_confirmed") is True
+                            and item.get("expectation_id") == current_expectation_id
+                            and item.get("evidence_id") == latest_browser_evidence_id
+                            and latest_browser_evidence_id is not None
+                        ),
                         "reason": item.get("reason", "")[:300],
                         "recorded_at": item.get("recorded_at"),
                         "task_step_status_changed": False, "browser_actions_performed": False,
