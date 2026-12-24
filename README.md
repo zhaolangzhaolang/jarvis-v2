@@ -89,7 +89,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - Windows HUD 启动时会只读扫描遗留 `running` 执行记录，并在顶部 `RECOVERY (数量)` 和任务面板显示摘要；点击进入 `STARTUP RECOVERY CENTER` 可逐条审阅。扫描不会自动认定进程死亡、标记中断、授权重试或执行任务；只有主人确认原进程已停止并再次确认后，才会把所选尝试标记为 `interrupted`。重试仍须单独核对外部状态并授权一次。
 - `/task-confirm <任务ID> <步骤编号> | <完成证据>`：主人核验真实执行证据后确认步骤完成
 - `/task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery`：为步骤指定必需证据类型；可单独指定其中一种，也可组合指定
-- 模型创建任务时可选提供 `step_evidence_requirements`，按步骤预先声明 `test_report`、`file_write`、`webpage_read`、`file_batch` 或 `file_content` 必需证据；只应为确实需要验收的步骤设置，后续仍按实际执行证据核验
+- 模型创建任务时可选提供 `step_evidence_requirements`，按步骤预先声明 `test_report`、`file_write`、`webpage_read`、`file_batch`、`file_content` 或 `document_delivery` 必需证据；只应为确实需要验收的步骤设置，后续仍按实际执行证据核验
 - `/task-verify <任务ID> [步骤编号]`：只读核验最近一次执行尝试；配置了必需证据时，必须逐项满足后才允许进入主人复核
 - 自动核验仅确认测试报告、文件哈希和公开网页来源等证据的一致性，不判断任务目标是否完成；最终仍由主人检查并使用 `/task-confirm` 确认
 - `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；同时逐文件重建未完成多文件批次的写入状态，并只读比对当前 SHA-256 与预期/拟议哈希；`write_started_unconfirmed`、冲突或缺失文件需要主人检查，绝不自动重试、回滚或确认任务完成；可用 `/recovery 20` 指定展示数量（1–50）
