@@ -219,6 +219,46 @@ def _verified_file_content_check(step: dict, events: list) -> dict | None:
     }
 
 
+def _verified_document_delivery_check(attempt: dict) -> dict | None:
+    """Accept the latest owner-approved document write only with a matching post-write hash."""
+    events = attempt.get("tool_events", [])
+    if not isinstance(events, list):
+        return None
+    candidates = [
+        event for event in events
+        if isinstance(event, dict) and event.get("tool_name") == "approve_document_delivery"
+    ]
+    if not candidates:
+        return None
+    event = candidates[-1]
+    evidence = event.get("result_evidence")
+    if (
+        event.get("status") != "success"
+        or not isinstance(evidence, dict)
+        or evidence.get("kind") != "document_delivery"
+        or evidence.get("result_status") != "delivered"
+        or evidence.get("write_performed") is not True
+        or evidence.get("operation") not in {"create", "replace"}
+        or not isinstance(evidence.get("approval_id"), str)
+        or not evidence.get("approval_id")
+        or not isinstance(evidence.get("path"), str)
+        or not evidence.get("path")
+        or not isinstance(evidence.get("artifact_format"), str)
+        or evidence.get("artifact_format") not in {"md", "markdown", "txt", "csv", "json"}
+        or not isinstance(evidence.get("sha256"), str)
+        or not _HASH.fullmatch(evidence["sha256"].lower())
+    ):
+        return None
+    return {
+        "type": "document_delivery",
+        "path": evidence["path"][:300],
+        "sha256": evidence["sha256"].lower(),
+        "artifact_format": evidence["artifact_format"],
+        "approval_id": evidence["approval_id"][:100],
+        "message": "文档经主人一次性批准写入，并在写入后通过 SHA-256 复查；这不代表语义或事实准确性验收。",
+    }
+
+
 def verify_execution_evidence(step: dict) -> dict:
     """Verify evidence consistency; never infer that the task goal is complete.
 
@@ -232,7 +272,7 @@ def verify_execution_evidence(step: dict) -> dict:
     if (
         not isinstance(required, list)
         or any(
-            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch", "file_content"}
+            not isinstance(item, str) or item not in {"test_report", "file_write", "webpage_read", "file_batch", "file_content", "document_delivery"}
             for item in required
         )
         or len(set(required)) != len(required)
@@ -387,6 +427,11 @@ def verify_execution_evidence(step: dict) -> dict:
         checks.append(file_content_check)
     elif "file_content" in required:
         issues.append("缺少与当前主人确认标准、最新批准批次和本次工具调用绑定的文件字面内容核验。")
+    document_delivery_check = _verified_document_delivery_check(attempt)
+    if document_delivery_check is not None:
+        checks.append(document_delivery_check)
+    elif "document_delivery" in required:
+        issues.append("缺少本次任务尝试中主人批准且通过写入后 SHA-256 复查的文档交付证据。")
 
     # Only the latest write to each path is eligible. An inspection that
     # corroborated an earlier write must not mask a later, unverified rewrite.
@@ -422,6 +467,8 @@ def verify_execution_evidence(step: dict) -> dict:
                 else "成功的公开网页来源读取（webpage_read）。" if item == "webpage_read"
                 else "主人批准的完整文件批次哈希核验（file_batch）。" if item == "file_batch"
                 else "主人确认的文件字面内容核验（file_content）。"
+                if item == "file_content"
+                else "主人批准并经写入后哈希复查的文档交付（document_delivery）。"
             )
         )
 
