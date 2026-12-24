@@ -102,6 +102,7 @@ class TaskStore:
     def create(
         self, goal: str, steps: list[str], context: dict | None = None,
         priority: str = "normal", step_dependencies: dict[int, list[int]] | None = None,
+        step_evidence_requirements: dict[int, list[str]] | None = None,
     ) -> dict:
         goal = goal.strip() if isinstance(goal, str) else ""
         if context is not None:
@@ -150,6 +151,21 @@ class TaskStore:
             visited.add(index)
         for index in range(1, len(steps) + 1):
             visit(index)
+        evidence_requirements = {} if step_evidence_requirements is None else step_evidence_requirements
+        allowed_evidence = {"test_report", "file_write", "webpage_read"}
+        if not isinstance(evidence_requirements, dict):
+            raise ValueError("步骤证据要求必须是步骤编号到证据类型列表的对象")
+        normalized_evidence_requirements = {}
+        for step_index, required in evidence_requirements.items():
+            if isinstance(step_index, bool) or not isinstance(step_index, int) or not 1 <= step_index <= len(steps):
+                raise ValueError("步骤证据要求中的步骤编号无效")
+            if (
+                not isinstance(required, list) or not required
+                or any(not isinstance(item, str) or item not in allowed_evidence for item in required)
+                or len(set(required)) != len(required)
+            ):
+                raise ValueError("步骤证据要求必须是去重后的 test_report、file_write、webpage_read 非空列表")
+            normalized_evidence_requirements[step_index] = list(required)
         tasks = self._read()
         task = {
             "id": uuid.uuid4().hex[:12],
@@ -160,9 +176,13 @@ class TaskStore:
             "created_at": self._now(),
             "updated_at": self._now(),
             "steps": [
-                {"index": index, "description": step.strip(), "status": "pending",
-                 "depends_on": normalized_dependencies.get(index, []),
-                 "status_history": [{"type": "status", "from": None, "to": "pending", "at": self._now()}]}
+                {
+                    "index": index, "description": step.strip(), "status": "pending",
+                    "depends_on": normalized_dependencies.get(index, []),
+                    **({"required_evidence": normalized_evidence_requirements[index]}
+                       if index in normalized_evidence_requirements else {}),
+                    "status_history": [{"type": "status", "from": None, "to": "pending", "at": self._now()}],
+                }
                 for index, step in enumerate(steps, 1)
             ],
         }
