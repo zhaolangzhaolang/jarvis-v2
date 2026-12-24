@@ -479,6 +479,49 @@ class ToolRegistryTests(unittest.TestCase):
             )
             self.assertEqual(spec["parameters"]["required"], ["task_id", "step_index"])
 
+    def test_model_can_read_global_ready_task_queue_without_execution(self):
+        import json
+        from jarvis_v2.tasks import TaskStore
+
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            ready = store.create("可执行任务", ["检查文件"])
+            store.update_step(ready["id"], 1, "in_progress")
+            waiting = store.create("等待审阅任务", ["复核结果"])
+            store.update_step(waiting["id"], 1, "in_progress")
+            attempt = store.start_step_attempt(waiting["id"], 1)
+            store.finish_step_attempt(
+                waiting["id"], 1, attempt["id"], "reported", "等待主人核验",
+            )
+            before_ready = store.get(ready["id"])
+            before_waiting = store.get(waiting["id"])
+            tools = ToolRegistry(task_store=store)
+
+            result = json.loads(tools.call_from_model(
+                "get_global_ready_task_queue", {"limit": 10},
+            ))
+
+            self.assertTrue(result["read_only"])
+            self.assertTrue(result["owner_confirmation_required"])
+            self.assertFalse(result["execution_enabled"])
+            self.assertEqual(
+                [(item["task_id"], item["step_index"]) for item in result["items"]],
+                [(ready["id"], 1)],
+            )
+            self.assertEqual(store.get(ready["id"]), before_ready)
+            self.assertEqual(store.get(waiting["id"]), before_waiting)
+            spec = next(
+                item["function"] for item in tools.model_tool_specs()
+                if item["function"]["name"] == "get_global_ready_task_queue"
+            )
+            self.assertFalse(spec["parameters"]["additionalProperties"])
+            self.assertEqual(
+                spec["parameters"]["properties"]["limit"]["maximum"], 100,
+            )
+
+            with self.assertRaises(ValueError):
+                tools.call_from_model("get_global_ready_task_queue", {"limit": 0})
+
     def test_direct_browser_evidence_verification_requires_argument_object(self):
         with self.assertRaisesRegex(ValueError, "参数对象"):
             self.tools.call("verify_browser_evidence", "task-id")
