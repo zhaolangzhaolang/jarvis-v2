@@ -772,6 +772,116 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn('"arguments"', prompt)
         self.assertNotIn('"result":', prompt)
 
+    def test_prompt_hands_off_only_completed_direct_dependency_attempt_evidence(self):
+        task = {
+            "goal": "跨步骤完成文件交付",
+            "id": "task-dependency-handoff",
+            "steps": [
+                {
+                    "index": 1,
+                    "description": "生成配置文件",
+                    "status": "completed",
+                    "last_result": "配置文件已写入，等待下游核验。",
+                    "last_result_attempt_id": "attempt-dependency-current",
+                    "execution_attempts": [
+                        {
+                            "id": "attempt-dependency-old",
+                            "status": "reported",
+                            "tool_events": [{
+                                "tool_name": "old_write_tool", "status": "success",
+                                "result_length": 10,
+                            }],
+                        },
+                        {
+                            "id": "attempt-dependency-current",
+                            "status": "reported",
+                            "tool_events": [{
+                                "tool_name": "write_file", "status": "success",
+                                "result_length": 120,
+                                "result_evidence": {
+                                    "kind": "file_write",
+                                    "path": "C:/workspace/config.ini",
+                                    "result_status": "written",
+                                    "write_performed": True,
+                                },
+                                "arguments": {"secret": "must-not-appear"},
+                                "result": "raw result must-not-appear",
+                            }],
+                        },
+                    ],
+                },
+                {
+                    "index": 2,
+                    "description": "无关分支",
+                    "status": "completed",
+                    "last_result_attempt_id": "attempt-unrelated",
+                    "execution_attempts": [{
+                        "id": "attempt-unrelated",
+                        "status": "reported",
+                        "tool_events": [{
+                            "tool_name": "unrelated_tool", "status": "success",
+                            "result_length": 5,
+                        }],
+                    }],
+                },
+                {
+                    "index": 3,
+                    "description": "核验交付文件",
+                    "status": "in_progress",
+                    "depends_on": [1],
+                    "execution_attempts": [],
+                },
+            ],
+        }
+
+        prompt = app.build_task_step_prompt(task, task["steps"][2])
+
+        self.assertIn("已完成前置步骤交接", prompt)
+        self.assertIn("attempt-dependency-current", prompt)
+        self.assertIn("配置文件已写入，等待下游核验", prompt)
+        self.assertIn("write_file", prompt)
+        self.assertIn("C:/workspace/config.ini", prompt)
+        self.assertNotIn("attempt-dependency-old", prompt)
+        self.assertNotIn("old_write_tool", prompt)
+        self.assertNotIn("unrelated_tool", prompt)
+        self.assertNotIn("must-not-appear", prompt)
+        self.assertNotIn("raw result", prompt)
+        self.assertIn("不能证明当前环境仍保持相同状态", prompt)
+
+    def test_prompt_omits_dependency_report_when_attempt_link_is_stale(self):
+        task = {
+            "goal": "避免引用过期结果",
+            "steps": [
+                {
+                    "index": 1,
+                    "description": "前置步骤",
+                    "status": "completed",
+                    "last_result": "过期报告不能交接",
+                    "last_result_attempt_id": "attempt-missing",
+                    "execution_attempts": [{
+                        "id": "attempt-other",
+                        "status": "reported",
+                        "tool_events": [{
+                            "tool_name": "stale_tool", "status": "success",
+                            "result_length": 1,
+                        }],
+                    }],
+                },
+                {
+                    "index": 2,
+                    "description": "后续步骤",
+                    "status": "in_progress",
+                    "depends_on": [1],
+                },
+            ],
+        }
+
+        prompt = app.build_task_step_prompt(task, task["steps"][1])
+
+        self.assertNotIn("过期报告不能交接", prompt)
+        self.assertNotIn("stale_tool", prompt)
+        self.assertNotIn("attempt-missing", prompt)
+
     def test_prompt_includes_required_evidence_and_rejects_self_report_as_proof(self):
         task = {"goal": "验证文件修改", "id": "task123"}
         step = {
