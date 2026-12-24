@@ -1677,7 +1677,7 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
         self.assertIn("真实任务执行尝试", args[2])
         self.assertIn("不是步骤完成证明", args[2])
         self.assertIn("/task-confirm", args[2])
-        self.assertIn("未更改步骤状态", output.getvalue())
+        self.assertIn("步骤状态未更改", output.getvalue())
 
     def test_capability_verification_without_linked_task_does_not_write_task_report(self):
         import json
