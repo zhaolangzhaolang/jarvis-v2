@@ -497,3 +497,89 @@ class BrainTaskReplannerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_search_to_owner_approved_file_inspection_evidence_flow(self):
+        from jarvis_v2.capability_planner import CapabilityPlanner
+        from jarvis_v2.execution_verifier import verify_execution_evidence
+
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核实项目配置", ["搜索配置线索", "形成核验结论"])
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            store.update_step(task["id"], 1, "in_progress")
+
+            brain = FakeBrain(json.dumps({
+                "decision": "gather_evidence",
+                "rationale": "搜索发现目标配置文件，需要读取该文件并核验实际内容。",
+                "proposed_steps": [],
+                "evidence_steps": [{
+                    "description": "只读检查 src/jarvis/config.py 的实际内容",
+                    "depends_on": [1],
+                    "required_evidence": ["file_inspection"],
+                }],
+                "questions": [],
+            }, ensure_ascii=False))
+            proposal = BrainTaskReplanner(brain, store).propose(
+                store.get(task["id"]), store.get(task["id"])["steps"][0],
+                {"status": "reported", "summary": "搜索完成", "tool_events": [{
+                    "tool_name": "search_files", "status": "success",
+                    "result_evidence": {
+                        "kind": "workspace_search", "result_status": "searched",
+                        "scanned_files": 12, "match_count": 1,
+                        "matched_paths": ["src/jarvis/config.py"],
+                    },
+                }]},
+                {"status": "needs_review", "ready_for_owner_review": False,
+                 "issues": ["缺少文件内容核验"]},
+                {"decision": "gather_evidence", "recommended_action": "只读检查"},
+            )
+
+            self.assertEqual(proposal["status"], "pending_review")
+            self.assertEqual(len(store.get(task["id"])["steps"]), 2)
+            self.assertEqual(
+                [item["step_index"] for item in store.global_ready_steps()
+                 if item["task_id"] == task["id"]],
+                [2],
+            )
+            self.assertIn('"matched_paths": ["src/jarvis/config.py"]',
+                          brain.messages[1]["content"])
+
+            approved = store.approve_plan_proposal(
+                task["id"], proposal["proposal_id"],
+                "已审阅目标文件、只读范围和所需证据，批准追加该检查步骤。",
+            )
+            added = approved["steps"][-1]
+            self.assertEqual(added["status"], "pending")
+            self.assertEqual(added["execution_policy"], "read_only_evidence")
+            self.assertEqual(added["required_evidence"], ["file_inspection"])
+
+            allowed = CapabilityPlanner.selected_tool_names({
+                "status": "routed",
+                "available_tool_names": [
+                    "inspect_file", "read_file", "search_files", "run_tests",
+                    "write_file", "browser_click",
+                ],
+            }, added)
+            self.assertEqual(
+                allowed, ["inspect_file", "read_file", "search_files"],
+            )
+
+            verified = verify_execution_evidence({
+                "required_evidence": ["file_inspection"],
+                "execution_attempts": [{
+                    "status": "reported",
+                    "tool_events": [{
+                        "tool_name": "inspect_file",
+                        "status": "success",
+                        "result_evidence": {
+                            "kind": "file_inspection",
+                            "path": "src/jarvis/config.py",
+                            "sha256": "a" * 64,
+                        },
+                    }],
+                }],
+            })
+            self.assertEqual(verified["status"], "evidence_verified")
+            self.assertTrue(verified["ready_for_owner_review"])
+            self.assertFalse(verified["goal_completed"])
+
