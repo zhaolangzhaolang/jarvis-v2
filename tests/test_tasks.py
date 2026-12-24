@@ -462,6 +462,41 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.record_step_result(task["id"], 1, "  ")
 
+    def test_reported_attempt_atomically_links_step_result_to_attempt(self):
+        task = self.store.create("绑定执行报告", ["执行并报告"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        attempt = self.store.start_step_attempt(task["id"], 1)
+
+        updated = self.store.finish_step_attempt(
+            task["id"], 1, attempt["id"], "reported", "本次执行报告",
+        )
+
+        step = updated["steps"][0]
+        self.assertEqual(step["last_result"], "本次执行报告")
+        self.assertEqual(step["last_result_attempt_id"], attempt["id"])
+        report_events = [
+            item for item in step["status_history"]
+            if item.get("type") == "execution_report"
+        ]
+        self.assertEqual(report_events[-1]["attempt_id"], attempt["id"])
+        reopened = TaskStore(Path(self.temp.name)).get(task["id"])
+        self.assertEqual(reopened["steps"][0]["last_result_attempt_id"], attempt["id"])
+
+    def test_non_reported_attempt_does_not_replace_previous_step_result(self):
+        task = self.store.create("保留上次报告", ["执行并报告"])
+        self.store.update_step(task["id"], 1, "in_progress")
+        first = self.store.start_step_attempt(task["id"], 1)
+        self.store.finish_step_attempt(
+            task["id"], 1, first["id"], "reported", "已报告结果",
+        )
+        second = self.store.start_step_attempt(task["id"], 1)
+        updated = self.store.finish_step_attempt(
+            task["id"], 1, second["id"], "failed", "本次执行失败",
+        )
+        step = updated["steps"][0]
+        self.assertEqual(step["last_result"], "已报告结果")
+        self.assertEqual(step["last_result_attempt_id"], first["id"])
+
     def test_attempt_persists_bounded_input_summary_without_changing_step_state(self):
         task = self.store.create("记录执行输入", ["按计划检查指定模块"])
         self.store.update_step(task["id"], 1, "in_progress")
