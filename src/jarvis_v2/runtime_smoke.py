@@ -15,25 +15,44 @@ from pathlib import Path
 from typing import Any
 
 
-def check_tkinter() -> dict[str, Any]:
-    """Create and destroy a real Tk root to verify GUI initialization."""
+def check_desktop_shell() -> dict[str, Any]:
+    """Initialize and render the real JARVIS desktop shell in an isolated home."""
     if sys.platform != "win32":
-        return {"name": "Tkinter", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
+        return {"name": "Desktop HUD", "status": "skipped", "detail": "此 smoke test 面向 Windows。"}
     root = None
+    app = None
     try:
         import tkinter as tk
+        from unittest.mock import patch
 
-        root = tk.Tk()
-        root.withdraw()
-        root.update_idletasks()
-        return {"name": "Tkinter", "status": "ok", "detail": "Tk root 已成功创建、初始化并隐藏。"}
+        from .desktop import JarvisDesktop, create_runtime
+
+        with tempfile.TemporaryDirectory(prefix="jarvis-desktop-smoke-") as directory:
+            with patch.dict("os.environ", {"JARVIS_HOME": directory}):
+                brain, memory, tools = create_runtime()
+                root = tk.Tk()
+                app = JarvisDesktop(root, brain, memory, tools)
+                root.update_idletasks()
+                root.update()
+                if not root.winfo_exists():
+                    raise RuntimeError("JARVIS 桌面窗口初始化后未保持有效")
+                return {
+                    "name": "Desktop HUD",
+                    "status": "ok",
+                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板和聊天输入区已初始化并完成 Tk 事件刷新。",
+                }
     except Exception as exc:
         return {
-            "name": "Tkinter", "status": "error",
+            "name": "Desktop HUD", "status": "error",
             "detail": f"{type(exc).__name__}: {str(exc)[:300]}",
         }
     finally:
-        if root is not None:
+        if app is not None:
+            try:
+                app.close()
+            except Exception:
+                pass
+        elif root is not None:
             try:
                 root.destroy()
             except Exception:
@@ -85,7 +104,7 @@ def check_browser() -> dict[str, Any]:
 
 
 def run_smoke(*, include_browser: bool = False) -> dict[str, Any]:
-    checks = [check_tkinter()]
+    checks = [check_desktop_shell()]
     if include_browser:
         checks.append(check_browser())
     errors = [item for item in checks if item["status"] == "error"]
