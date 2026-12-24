@@ -673,6 +673,35 @@ if __name__ == "__main__":
 
 
 class TestTaskRecoveryPrompt(unittest.TestCase):
+    def test_prompt_includes_owner_confirmed_file_content_criterion(self):
+        task = {"goal": "交付最终报告", "id": "task-file-content"}
+        step = {
+            "index": 1, "description": "核验报告内容", "status": "in_progress",
+            "file_content_expectation": {
+                "id": "expect-123", "path": "reports/final.md",
+                "text": "关键结论已核实", "source": "owner_cli_confirmation",
+                "owner_confirmed": True,
+            },
+        }
+        prompt = app.build_task_step_prompt(task, step)
+        self.assertIn("主人确认的文件内容验收标准", prompt)
+        self.assertIn("reports/final.md", prompt)
+        self.assertIn("关键结论已核实", prompt)
+        self.assertIn("verify_file_content_expectation", prompt)
+
+    def test_prompt_ignores_unconfirmed_file_content_criterion(self):
+        task = {"goal": "交付报告", "id": "task-file-content"}
+        step = {
+            "index": 1, "description": "核验报告", "status": "in_progress",
+            "file_content_expectation": {
+                "id": "untrusted", "path": "report.md", "text": "model invented",
+                "source": "model", "owner_confirmed": False,
+            },
+        }
+        prompt = app.build_task_step_prompt(task, step)
+        self.assertNotIn("model invented", prompt)
+        self.assertNotIn("untrusted", prompt)
+
     def test_prompt_includes_previous_execution_report_and_attempt_summary(self):
         task = {"goal": "完成 Windows 大脑", "id": "task123"}
         step = {

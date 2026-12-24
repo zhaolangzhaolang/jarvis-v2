@@ -36,6 +36,7 @@ SYSTEM = (
     "prepare_repair_change 和 prepare_repair_batch 只预览并暂存，不会写入；绝不能调用 write_file，也不能把模型工具调用当作主人授权。"
     "必须把完整 diff、操作类型、授权码和批准后将运行的 test_target 清楚展示给主人；单文件只有主人亲自在本地终端输入 /approve-repair 授权码才执行，批次只有主人输入 /approve-repair-batch 授权码才执行。批次执行前会预检所有文件；中途失败会报告部分写入，不自动回滚或重试。没有对应命令就绝不写入。"
     "主人批准的多文件批次执行后，可调用 verify_file_deliverables 只读比对当前工作区文件 SHA-256 与获批提案；该核验只证明文件字节是否仍匹配，不判断报告内容是否正确，也不确认任务完成。必须如实区分 matched、mismatch、incomplete_batch 和 tests_not_passed；最终步骤仍需主人检查并使用 /task-confirm 确认。"
+    "主人可通过 /task-file-expect 为已批准交付文件设置字面内容验收文本；verify_file_content_expectation 只能检查当前哈希仍匹配的最新批准文件是否包含该主人文本，不得自行设置或更改标准。匹配仅证明字面文本存在，不代表语义、事实准确性或任务完成。"
     "默认优先指定最小精确测试目标 test_file.py::TestClass::test_method；无法准确定位时才选单个测试文件，最后才选 all。验证最多 300 秒；failed/timeout 都保留现场并如实报告，不自动回滚或重试。"
     "授权绑定精确路径、原文件 SHA-256 或目标不存在状态、拟议内容和 diff；文件状态变化、授权重复使用或授权无效均拒绝执行。现有文件替换前自动备份；新文件使用独占创建，绝不覆盖已有路径。"
     "不得越出工作区或绕过工作区保护。"
@@ -673,6 +674,22 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
         "明确说明阻塞原因并停止。只有获得真实执行证据才可更新该步骤状态；"
         "不得把分析、计划或准备动作报告为完成。"
     )
+    file_content_expectation = step.get("file_content_expectation")
+    if (
+        isinstance(file_content_expectation, dict)
+        and file_content_expectation.get("source") == "owner_cli_confirmation"
+        and file_content_expectation.get("owner_confirmed") is True
+    ):
+        prompt += (
+            "\n\n主人确认的文件内容验收标准（不可由模型修改）："
+            + json.dumps({
+                "path": str(file_content_expectation.get("path", ""))[:300],
+                "expected_text": str(file_content_expectation.get("text", ""))[:300],
+                "expectation_id": str(file_content_expectation.get("id", ""))[:40],
+                "owner_confirmed": True,
+            }, ensure_ascii=False)
+            + "。交付文件写入并完成批次哈希核验后，可调用 verify_file_content_expectation 做字面子串检查；匹配不代表语义或事实准确。"
+        )
     current_file_batches = _bounded_file_batch_records(
         step.get("owner_approved_repair_batches", [])
     )
@@ -1130,7 +1147,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
+            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -1787,6 +1804,26 @@ def main() -> None:
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"任务优先级设置失败：{exc}")
             continue
+        if user_text.startswith("/task-file-expect "):
+            try:
+                command, separator, raw_values = user_text[len("/task-file-expect "):].partition("|")
+                parts = command.split()
+                values = [item.strip() for item in raw_values.split("|", 1)]
+                if not separator or len(parts) != 2 or len(values) != 2 or not all(values):
+                    print("用法：/task-file-expect <任务ID> <步骤编号> | <获批文件相对路径> | <主人确认的必需文本>")
+                    continue
+                task_id, step_index = parts[0], int(parts[1])
+                expectation = task_store.set_file_content_expectation(
+                    task_id, step_index, values[0], values[1],
+                )
+                print(
+                    f"JARVIS: 已为第 {step_index} 步保存文件内容验收标准 "
+                    f"{expectation['id']}，路径 {expectation['path']}。"
+                    "这只要求文件包含指定字面文本，不代表语义或事实验收。"
+                )
+            except (ValueError, OSError, RuntimeError) as exc:
+                print(f"设置文件内容验收标准失败：{exc}")
+            continue
         if user_text.startswith("/task-require "):
             try:
                 command, separator, raw_requirements = user_text[len("/task-require "):].partition("|")
@@ -1817,6 +1854,12 @@ def main() -> None:
                     print(f"  {step['index']}. [{step['status']}] {step['description']}")
                     if step.get("required_evidence"):
                         print("      必需证据：" + "、".join(step["required_evidence"]))
+                    file_expectation = step.get("file_content_expectation")
+                    if isinstance(file_expectation, dict) and file_expectation.get("owner_confirmed") is True:
+                        print(
+                            f"      文件内容验收：{file_expectation.get('path', '')} 包含 "
+                            f"“{str(file_expectation.get('text', ''))[:120]}”"
+                        )
                     try:
                         verification = verify_execution_evidence(step)
                         verification_label = (
