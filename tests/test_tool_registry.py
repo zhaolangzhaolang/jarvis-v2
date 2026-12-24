@@ -860,14 +860,14 @@ class ToolRegistryTests(unittest.TestCase):
                     "task_id": task["id"],
                     "step_index": 1,
                 }))
+                store.finish_step_attempt(
+                    task["id"], 1, attempt["id"], "reported", "文档提案等待主人批准",
+                )
                 result = json.loads(execute_approved_document_delivery(proposal["approval_id"]))
                 self.assertEqual(result["status"], "delivered")
                 self.assertEqual(result["task_context"], {
                     "task_id": task["id"], "step_index": 1, "attempt_id": attempt["id"],
                 })
-                store.finish_step_attempt(
-                    task["id"], 1, attempt["id"], "reported", "文档提案等待主人批准",
-                )
                 store.record_document_delivery_result(
                     task["id"], 1, attempt["id"], result,
                 )
