@@ -369,11 +369,18 @@ class ToolRegistry:
                     inspected = self.inspect_file(path)
                     match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
                     current_hash = match.group(1) if match else None
+                    content_marker = "--- 文件内容开始 ---\\n"
+                    content_start = inspected.find(content_marker)
+                    content_end = inspected.rfind("\\n--- 文件内容结束 ---")
                     if current_hash != approved_file.get("proposed_sha256"):
                         status = "inconclusive"
                         reason = "文件当前哈希已不同于最近一次批准批次核验，内容检查结果不可用"
+                    elif content_start < 0 or content_end < content_start:
+                        current_hash = None
+                        status = "inconclusive"
+                        reason = "文件检查结果缺少同一快照中的正文边界，无法核验"
                     else:
-                        content = self.read_file(path)
+                        content = inspected[content_start + len(content_marker):content_end]
                         expected = " ".join(expectation["text"].split()).casefold()
                         observed = " ".join(content.split()).casefold()
                         if expected in observed:
