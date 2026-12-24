@@ -88,8 +88,8 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - 若上次步骤已有 `reported` 或 `failed` 尝试但尚未核验，JARVIS 会停止自动重试；若遗留尝试仍为 `running`，必须先确认原进程已停止，再用 `/task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <结案说明>` 结案。对于 `interrupted` 尝试，必须进一步核对文件、网页、网络请求等外部状态，并用 `/task-attempt-retry-authorize <任务ID> <步骤编号> <尝试ID> | <20-1000字核对说明>` 生成一次性重试授权；下一次明确启动时才消费授权，后续再次中断必须重新核对。`reported` / `failed` 尝试仍需按原流程审阅并显式重置步骤
 - Windows HUD 启动时会只读扫描遗留 `running` 执行记录，并在顶部 `RECOVERY (数量)` 和任务面板显示摘要；点击进入 `STARTUP RECOVERY CENTER` 可逐条审阅。扫描不会自动认定进程死亡、标记中断、授权重试或执行任务；只有主人确认原进程已停止并再次确认后，才会把所选尝试标记为 `interrupted`。重试仍须单独核对外部状态并授权一次。
 - `/task-confirm <任务ID> <步骤编号> | <完成证据>`：主人核验真实执行证据后确认步骤完成
-- `/task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch`：为步骤指定必需证据类型；可单独指定其中一种，也可组合指定
-- 模型创建任务时可选提供 `step_evidence_requirements`，按步骤预先声明 `test_report`、`file_write`、`webpage_read` 或 `file_batch` 必需证据；只应为确实需要验收的步骤设置，后续仍按实际执行证据核验
+- `/task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content`：为步骤指定必需证据类型；可单独指定其中一种，也可组合指定
+- 模型创建任务时可选提供 `step_evidence_requirements`，按步骤预先声明 `test_report`、`file_write`、`webpage_read`、`file_batch` 或 `file_content` 必需证据；只应为确实需要验收的步骤设置，后续仍按实际执行证据核验
 - `/task-verify <任务ID> [步骤编号]`：只读核验最近一次执行尝试；配置了必需证据时，必须逐项满足后才允许进入主人复核
 - 自动核验仅确认测试报告、文件哈希和公开网页来源等证据的一致性，不判断任务目标是否完成；最终仍由主人检查并使用 `/task-confirm` 确认
 - `/recovery`：从持久化日志恢复未完成的故障调查、最近修复结果和当前会话一致性；同时逐文件重建未完成多文件批次的写入状态，并只读比对当前 SHA-256 与预期/拟议哈希；`write_started_unconfirmed`、冲突或缺失文件需要主人检查，绝不自动重试、回滚或确认任务完成；可用 `/recovery 20` 指定展示数量（1–50）
@@ -103,7 +103,7 @@ $env:JARVIS_MODEL_TIMEOUT="90"
 - `/approve-repair 授权码`：主人审阅单文件完整 diff 后的唯一写入入口；执行前重新检查文件 SHA-256 和拟议差异，授权失效或重复使用会拒绝，现有文件写入前自动备份，新文件独占创建且绝不覆盖；随后运行预先审阅的测试目标（单次硬超时 300 秒）
 - `/approve-repair-batch 授权码`：主人审阅同一开发任务的全部文件 diff 和统一测试目标后，一次性批准 1–20 个文件；执行前先预检全部目标，任一文件变化则全部不写入；预检通过后逐文件写入并记录生命周期，若中途失败则报告已写入和失败路径，不自动回滚或重试；全部写入后只运行一次指定测试
 - `verify_file_deliverables`：只读检查最近一次主人批准批次中的文件当前 SHA-256 是否仍与提案一致；区分文件匹配、内容变化、批次未完整写入和测试未通过。该核验不读取或返回文件正文，不判断语义正确性，也不确认任务完成；最终仍需主人使用 `/task-confirm`。
-- `file_batch` 必需证据：`/task-verify` 只在最近一次主人批准批次状态为 verified、且该批次全部文件都有成功的只读 SHA-256 匹配记录时才将其列为可供主人复核的证据；记录带时间戳，仍是历史观察，不代表当前文件永远未变化。
+- `file_content` 必需证据：只有当前执行尝试中存在成功的 `verify_file_content_expectation` 工具事件，且该记录仍绑定主人确认标准、最新批准批次和当前文件哈希时，`/task-verify` 才接受字面内容匹配。匹配不等于语义或事实准确性验收。\n- `file_batch` 必需证据：`/task-verify` 只在最近一次主人批准批次状态为 verified、且该批次全部文件都有成功的只读 SHA-256 匹配记录时才将其列为可供主人复核的证据；记录带时间戳，仍是历史观察，不代表当前文件永远未变化。
 - `/task-file-expect <任务ID> <步骤编号> | <获批文件相对路径> | <必需文本>`：主人为已批准交付文件设置字面文本验收标准；JARVIS 可调用 `verify_file_content_expectation`，仅在最新批次完整且哈希匹配、文件当前哈希仍一致时做不区分大小写/空白归一化子串检查。它不返回文件正文，不判断语义、事实准确性或任务完成；标准变化或批次/文件变化后必须重新核验。
 - `prepare_repair_change`：生成单文件待审批提案；修改现有文件使用 `inspect_file` 返回的 SHA-256，新建文件使用 `NEW_FILE`。完整 unified diff 和一次性授权码只暂存、不写入。主人审阅后必须亲自在本地终端输入 `/approve-repair 授权码` 执行。
 - `prepare_repair_batch`：将同一开发任务的多个文件修改/新建合并为一个提案，每项包含 `path`、`content`、`expected_sha256`；最多 20 个文件、总内容最多 1 MB、路径不能重复。全部 diff 一次展示，统一绑定测试目标和一次性授权；只有主人在本地终端输入 `/approve-repair-batch 授权码` 才执行。模型工具不暴露直接写入接口。
