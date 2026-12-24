@@ -16,7 +16,9 @@ from .repair_log import read_repair_history, read_repair_recovery, read_repair_b
 from .repair_workflow import create_repair_plan_from_test_run
 from .repair_execution import execute_approved_repair, attach_repair_task_context
 from .repair_batch import execute_approved_repair_batch, attach_repair_batch_task_context
-from .document_delivery import execute_approved_document_delivery
+from .document_delivery import (
+    execute_approved_document_delivery, pending_document_delivery_task_context,
+)
 from .tasks import TaskStore
 from .task_planner import create_task_plan
 from .execution_verifier import verify_execution_evidence
@@ -2268,6 +2270,13 @@ def main() -> None:
         if user_text.startswith("/approve-document "):
             approval_id = user_text[len("/approve-document "):].strip()
             try:
+                task_context = pending_document_delivery_task_context(approval_id)
+                if task_context:
+                    task_store.validate_document_delivery_target(
+                        task_context.get("task_id"),
+                        task_context.get("step_index"),
+                        task_context.get("attempt_id"),
+                    )
                 print("JARVIS: 执行主人明确批准的文档交付：")
                 raw_result = execute_approved_document_delivery(approval_id)
                 try:
