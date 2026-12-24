@@ -118,6 +118,48 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     task["id"], advisory["proposal_id"], "这条建议不应作为结构调整批准。"
                 )
 
+    def test_gather_evidence_steps_require_owner_approval_then_append_read_only_work(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核实项目结论", ["读取现有资料", "整理结论"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            store.update_step(task["id"], 1, "in_progress")
+            proposal = store.save_plan_proposal(task["id"], {
+                "decision": "gather_evidence",
+                "rationale": "现有结论缺少独立文件核验，需要先补充只读证据。",
+                "proposed_steps": [],
+                "evidence_steps": [{
+                    "description": "只读检查项目配置文件",
+                    "depends_on": [1],
+                    "required_evidence": ["file_inspection"],
+                }],
+                "questions": [],
+            })
+            self.assertEqual(proposal["status"], "pending_review")
+            self.assertEqual(proposal["evidence_steps"][0]["index"], 3)
+            self.assertEqual(len(store.get(task["id"])["steps"]), 2)
+            updated = store.approve_plan_proposal(
+                task["id"], proposal["proposal_id"],
+                "已审阅只读证据收集步骤及其依赖，批准追加但不自动执行。",
+            )
+            self.assertEqual(len(updated["steps"]), 3)
+            self.assertEqual(updated["steps"][2]["description"], "只读检查项目配置文件")
+            self.assertEqual(updated["steps"][2]["status"], "pending")
+            self.assertEqual(updated["plan_revision_history"][-1]["type"],
+                             "owner_approved_evidence_append")
+
+    def test_evidence_steps_are_rejected_for_other_decisions(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            with self.assertRaisesRegex(ValueError, "只有 gather_evidence"):
+                store.save_plan_proposal(task["id"], {
+                    "decision": "ask_owner",
+                    "rationale": "需要主人决定是否扩大本次调查的范围。",
+                    "evidence_steps": [{"description": "只读检查文件"}],
+                })
+
     def test_structural_revision_is_rejected_before_evidence_is_ready(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
