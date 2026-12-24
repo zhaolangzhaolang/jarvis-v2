@@ -15,6 +15,8 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
             {"type": "function", "function": {"name": "prepare_document_delivery", "description": "准备待审批的独立文档交付"}},
             {"type": "function", "function": {"name": "verify_file_deliverables", "description": "只读核验已批准的文件交付哈希"}},
+            {"type": "function", "function": {"name": "verify_file_content_expectation", "description": "只读核验主人确认的文件文本"}},
+            {"type": "function", "function": {"name": "verify_document_structure", "description": "只读核验主人确认的文档结构"}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览文件变更"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
             {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
@@ -34,6 +36,14 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("inspect_file", names)
         self.assertNotIn("write_file", names)
         self.assertEqual(set(CapabilityPlanner.selected_tool_names(result)), {"inspect_file", "read_file", "run_tests"})
+
+    def test_document_structure_acceptance_routes_to_read_only_verifiers(self):
+        result = self.planner.plan("请核验报告必需章节和文档结构")
+        names = {tool["name"] for route in result["routes"] for tool in route["tools"]}
+        self.assertEqual(result["status"], "routed")
+        self.assertIn("verify_document_structure", names)
+        self.assertIn("verify_file_content_expectation", names)
+        self.assertNotIn("write_file", names)
 
     def test_capability_development_routes_to_approval_based_repair_tools(self):
         result = self.planner.plan(
