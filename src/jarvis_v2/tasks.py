@@ -1043,7 +1043,6 @@ class TaskStore:
                     "at": ended_at,
                 })
             step["status_history"] = history[-100:]
-            step["status_history"] = history[-100:]
             task["updated_at"] = ended_at
             self._write(tasks)
             return task
