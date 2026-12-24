@@ -193,6 +193,10 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(proposal["decision"], "gather_evidence")
             self.assertEqual(proposal["evidence_steps"][0]["required_evidence"],
                              ["file_inspection"])
+            replanner_prompt = brain.messages[1]["content"]
+            self.assertIn("file_inspection、file_batch、file_content", replanner_prompt)
+            self.assertIn("不得提出网页读取、网络访问", replanner_prompt)
+            self.assertIn("只读工具白名单约束", replanner_prompt)
 
     def test_evidence_gathering_rejects_network_and_test_execution_evidence(self):
         with tempfile.TemporaryDirectory() as home:
