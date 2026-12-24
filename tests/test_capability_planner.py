@@ -12,6 +12,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
+            {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
             {"type": "function", "function": {"name": "preview_file_change", "description": "预览文件变更"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
             {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
@@ -42,6 +43,12 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("inspect_file", names)
         self.assertIn("run_tests", names)
         self.assertNotIn("write_file", names)
+
+    def test_routes_multi_file_development_to_batch_approval_tool(self):
+        result = self.planner.plan("请同时修改两个模块并创建对应测试文件")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("file_change", result["matched_categories"])
+        self.assertIn("prepare_repair_batch", names)
 
     def test_routes_file_output_to_owner_reviewed_change_tools(self):
         result = self.planner.plan("请将研究结果保存到文件并生成报告")
