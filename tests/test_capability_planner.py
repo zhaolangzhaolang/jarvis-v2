@@ -9,6 +9,9 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.registry = Mock()
         self.registry.model_tool_specs.return_value = [
             {"type": "function", "function": {"name": "read_file", "description": "读取文件"}},
+            {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文件"}},
+            {"type": "function", "function": {"name": "analyze_project", "description": "分析项目结构"}},
+            {"type": "function", "function": {"name": "workspace", "description": "查看工作区目录"}},
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "calc", "description": "计算数学表达式"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
@@ -132,6 +135,38 @@ class CapabilityPlannerTests(unittest.TestCase):
         selected = CapabilityPlanner.selected_tool_names(result)
         self.assertIn("email", result["capability_gaps"])
         self.assertEqual(selected, ["calc"])
+
+    def test_routes_common_readme_phrasings_to_file_tools(self):
+        for goal in ("帮我读一下 README", "打开 README 看看", "阅读 README 文件"):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("file_read", result["matched_categories"])
+                self.assertTrue({"read_file", "inspect_file"}.issubset(names))
+
+    def test_routes_project_directory_phrasings_to_project_tools(self):
+        for goal in ("查看项目目录有哪些文件", "列出项目文件", "看看仓库结构"):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("project_analysis", result["matched_categories"])
+                self.assertTrue({"analyze_project", "workspace"}.issubset(names))
+
+    def test_routes_code_search_phrasings_to_search_tool(self):
+        for goal in ("搜索代码里有没有调用入口", "查找函数定义", "搜一下代码"):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("file_search", result["matched_categories"])
+                self.assertIn("search_files", names)
+
+    def test_routes_web_research_phrasings_to_browser_tools(self):
+        for goal in ("帮我网上查一下这个问题", "搜索互联网相关资料", "查资料并做个调研"):
+            with self.subTest(goal=goal):
+                result = self.planner.plan(goal)
+                names = set(CapabilityPlanner.selected_tool_names(result))
+                self.assertIn("browser", result["matched_categories"])
+                self.assertIn("read_webpage", names)
 
     def test_unknown_goal_returns_no_match_and_prompt_explains_gap(self):
         result = self.planner.plan("帮我设计一个全新的实体机器人动作")
