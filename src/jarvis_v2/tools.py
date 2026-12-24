@@ -49,13 +49,13 @@ class ToolRegistry:
 
     def search_memory(self, query: str, limit: int = 5) -> str:
         if self.memory is None:
-            return "持久化记忆当前不可用"
+            raise RuntimeError("持久化记忆当前不可用")
         return json.dumps(self.memory.search(query, limit=limit), ensure_ascii=False)
 
     def remember_fact(self, key: str, content: str, category: str = "other") -> str:
         """Create an owner-reviewable memory proposal; never write a fact directly."""
         if self.memory is None:
-            return "持久化记忆当前不可用"
+            raise RuntimeError("持久化记忆当前不可用")
         if self.memory.get_fact(key) is None:
             proposal = self.memory.prepare_fact_create(key, content, category=category)
             operation = "新增"
@@ -72,7 +72,7 @@ class ToolRegistry:
 
     def search_facts(self, query: str, limit: int = 10, category: str | None = None) -> str:
         if self.memory is None:
-            return "持久化记忆当前不可用"
+            raise RuntimeError("持久化记忆当前不可用")
         return json.dumps(
             self.memory.search_facts(query, limit=limit, category=category),
             ensure_ascii=False,
@@ -80,7 +80,7 @@ class ToolRegistry:
 
     def related_facts(self, key: str, limit: int = 5) -> str:
         if self.memory is None:
-            return "持久化记忆当前不可用"
+            raise RuntimeError("持久化记忆当前不可用")
         return json.dumps(self.memory.related_facts(key, limit=limit), ensure_ascii=False)
 
     @staticmethod
