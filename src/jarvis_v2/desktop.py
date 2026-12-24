@@ -40,10 +40,10 @@ import json
 
 def execute_desktop_task_step(
     brain: Any, memory: Any, tools: Any, capabilities: Any,
-    evolution: Any, task_id: str,
+    evolution: Any, task_id: str, step_index: int | None = None,
 ) -> str:
-    """Execute at most one explicitly selected task step using the CLI agent path."""
-    prepared = prepare_task_step(tools.task_store, task_id)
+    """Execute at most one owner-selected task step using the CLI agent path."""
+    prepared = prepare_task_step(tools.task_store, task_id, step_index)
     status = prepared.get("status")
     step = prepared.get("step")
     if status == "completed":
@@ -2684,7 +2684,7 @@ class JarvisDesktop:
         ttk.Button(actions, text="刷新", command=refresh).pack(side="right")
         refresh()
 
-    def _execute_task(self, task_id: str) -> None:
+    def _execute_task(self, task_id: str, step_index: int | None = None) -> None:
         """Run one owner-selected task step off the Tk event loop."""
         from tkinter import messagebox
 
@@ -2713,7 +2713,7 @@ class JarvisDesktop:
             try:
                 result = execute_desktop_task_step(
                     self.brain, self.memory, self.tools,
-                    self.capabilities, self.evolution, task_id,
+                    self.capabilities, self.evolution, task_id, step_index,
                 )
                 self._queue.put(("task_work", result))
             except Exception as exc:
