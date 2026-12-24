@@ -356,6 +356,12 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(saved["summary"], "主人已核对外部状态，确认上次进程中断")
         self.assertEqual(self.store.list_unfinished_attempts(task["id"]), [])
 
+        with self.assertRaisesRegex(ValueError, "外部状态核对并明确授权"):
+            self.store.start_step_attempt(task["id"], 1)
+        self.store.authorize_interrupted_retry(
+            task["id"], 1, attempt["id"],
+            "已检查相关文件和远端页面，确认上次执行没有产生预期变更。",
+        )
         next_attempt = self.store.start_step_attempt(task["id"], 1)
         self.assertEqual(next_attempt["status"], "running")
 
