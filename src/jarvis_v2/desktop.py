@@ -471,9 +471,18 @@ def dashboard_snapshot(
         repair_pending = len(list_pending_repair_approvals())
     except Exception:
         repair_pending = 0
+    brain_plan_pending = sum(
+        1
+        for task in all_tasks if isinstance(task, dict)
+        for proposal in task.get("plan_proposals", [])
+        if isinstance(proposal, dict)
+        and proposal.get("status") == "pending_review"
+        and proposal.get("decision") == "revise_plan"
+    )
     owner_queue_text = (
-        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending}\n"
-        f"MEMORY {memory_pending}   REPAIR {repair_pending}"
+        f"OWNER REVIEW QUEUE  {memory_pending + repair_pending + brain_plan_pending}\n"
+        f"MEMORY {memory_pending}   REPAIR {repair_pending}   "
+        f"BRAIN PLAN {brain_plan_pending}"
     )
     if brain is None:
         model_text = "MODEL  STATUS NOT PROVIDED"

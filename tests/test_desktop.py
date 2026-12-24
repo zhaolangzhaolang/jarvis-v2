@@ -125,13 +125,26 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         capabilities.list_capabilities.side_effect = [[], []]
         memory = Mock()
         memory.fact_stats.return_value = {"total": 2, "history_total": 1}
+        tasks.list_tasks.return_value = [{
+            "plan_proposals": [
+                {"proposal_id": "p1", "status": "pending_review", "decision": "revise_plan"},
+                {"proposal_id": "p2", "status": "advisory", "decision": "continue"},
+                {"proposal_id": "p3", "status": "approved", "decision": "revise_plan"},
+            ],
+        }, {
+            "plan_proposals": [
+                {"proposal_id": "p4", "status": "pending_review", "decision": "revise_plan"},
+                {"proposal_id": "p5", "status": "pending_review", "decision": "ask_owner"},
+            ],
+        }]
         memory.pending_fact_approvals.return_value = [{"approval_id": "memory-1"}]
         with patch.object(desktop, "list_pending_repair_approvals",
                           return_value=[{"approval_id": "repair-1"}, {"approval_id": "repair-2"}]):
             rendered = desktop.dashboard_snapshot(tasks, capabilities, memory)
-        self.assertIn("OWNER REVIEW QUEUE  3", rendered["owner_queue"])
+        self.assertIn("OWNER REVIEW QUEUE  5", rendered["owner_queue"])
         self.assertIn("MEMORY 1", rendered["owner_queue"])
         self.assertIn("REPAIR 2", rendered["owner_queue"])
+        self.assertIn("BRAIN PLAN 2", rendered["owner_queue"])
 
 
     def test_snapshot_exposes_running_attempts_reported_reviews_and_model_configuration(self):
