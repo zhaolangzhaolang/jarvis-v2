@@ -875,18 +875,21 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                     latest = batch.get("latest_verification")
                     if isinstance(latest, dict):
                         verified_files = []
-                        for item in latest.get("files", [])[:20] if isinstance(latest.get("files"), list) else []:
-                            if not isinstance(item, dict):
-                                continue
-                            path, status = item.get("path"), item.get("status")
-                            current = item.get("current_sha256")
-                            if isinstance(path, str) and status in {"matched", "changed", "unavailable", "not_written"}:
-                                verified = {"path": path[:300], "status": status}
-                                if isinstance(current, str) and re.fullmatch(r"[0-9a-fA-F]{64}", current):
-                                    verified["current_sha256"] = current.lower()
-                                verified_files.append(verified)
+                        latest_files = latest.get("files", [])
+                        if isinstance(latest_files, list):
+                            for item in latest_files[:20]:
+                                if not isinstance(item, dict):
+                                    continue
+                                path, status = item.get("path"), item.get("status")
+                                current = item.get("current_sha256")
+                                if isinstance(path, str) and status in {"matched", "changed", "unavailable", "not_written"}:
+                                    verified = {"path": path[:300], "status": status}
+                                    if isinstance(current, str) and re.fullmatch(r"[0-9a-fA-F]{64}", current):
+                                        verified["current_sha256"] = current.lower()
+                                    verified_files.append(verified)
                         safe_batch["latest_verification"] = {
                             "status": str(latest.get("status", "unknown"))[:40],
+                            "batch_status": str(latest.get("batch_status", "unknown"))[:80],
                             "verified_at": str(latest.get("verified_at", ""))[:40],
                             "files": verified_files,
                         }
