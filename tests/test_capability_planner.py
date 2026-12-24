@@ -10,6 +10,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.registry.model_tool_specs.return_value = [
             {"type": "function", "function": {"name": "read_file", "description": "读取文件"}},
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
+            {"type": "function", "function": {"name": "calc", "description": "计算数学表达式"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "准备待审批的多文件变更批次"}},
