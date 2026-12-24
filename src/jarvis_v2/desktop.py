@@ -38,6 +38,28 @@ import json
 
 
 
+def format_unfinished_attempts_review(attempts: list[dict]) -> str:
+    """Format persisted running attempts for explicit owner review."""
+    if not attempts:
+        return "没有未结束的执行尝试。"
+    lines = [
+        "UNFINISHED EXECUTION ATTEMPTS / OWNER REVIEW",
+        "这些记录只表示持久化状态仍为 running，不证明原执行进程已经退出。",
+        "必须先确认原执行进程已停止，才能将记录标记为 interrupted。",
+        "",
+    ]
+    for item in attempts[:50]:
+        lines.extend([
+            f"TASK {item.get('task_id', 'unknown')} / STEP {item.get('step_index', '?')}",
+            f"GOAL {str(item.get('goal', ''))[:180]}",
+            f"STEP {str(item.get('step_description', ''))[:180]}",
+            f"ATTEMPT {item.get('id', 'unknown')} / STARTED {item.get('started_at', 'unknown')}",
+            f"INPUT {str(item.get('input_summary', ''))[:300]}",
+            "",
+        ])
+    return "\n".join(lines)[:12000]
+
+
 def execute_desktop_task_step(
     brain: Any, memory: Any, tools: Any, capabilities: Any,
     evolution: Any, task_id: str, step_index: int | None = None,
@@ -2529,6 +2551,120 @@ class JarvisDesktop:
             self._execute_task(task["id"], selected_index)
         ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
                    command=execute_selected_task).pack(side="left", padx=8)
+        def review_unfinished_attempts() -> None:
+            from tkinter import messagebox
+
+            task = selected_task()
+            if task is None:
+                show_content("请先选择一个任务。")
+                return
+            try:
+                attempts = self.tools.task_store.list_unfinished_attempts(task["id"])
+            except (ValueError, OSError, RuntimeError) as exc:
+                messagebox.showerror("JARVIS", f"读取未结束执行记录失败：{exc}", parent=window)
+                return
+            popup = self._tk.Toplevel(window)
+            popup.title("JARVIS / UNFINISHED EXECUTION REVIEW")
+            popup.geometry("900x560")
+            popup.configure(bg="#07111f")
+            panel = ttk.Frame(popup, style="Jarvis.TFrame", padding=14)
+            panel.pack(fill="both", expand=True)
+            ttk.Label(
+                panel, text="UNFINISHED ATTEMPTS / OWNER REVIEW",
+                style="Jarvis.TLabel", font=("Consolas", 11, "bold"),
+            ).pack(anchor="w")
+            ttk.Label(
+                panel,
+                text="running 只代表持久化记录未结束，不代表原进程已退出。请先确认原执行进程已停止；"
+                     "不要中断仍在运行的操作。",
+                style="Jarvis.TLabel", wraplength=840,
+            ).pack(anchor="w", pady=(4, 10))
+            body = ttk.Frame(panel, style="Jarvis.TFrame")
+            body.pack(fill="both", expand=True)
+            choices = self._tk.Listbox(
+                body, width=48, bg="#081827", fg="#d8f3ff",
+                selectbackground="#075985", relief="flat", exportselection=False,
+            )
+            choices.pack(side="left", fill="y", padx=(0, 12))
+            detail_view = self._tk.Text(
+                body, wrap="word", bg="#081827", fg="#d8f3ff",
+                relief="flat", padx=12, pady=12,
+            )
+            detail_view.pack(side="left", fill="both", expand=True)
+            detail_view.configure(state="disabled")
+            feedback = ttk.Label(panel, text="", style="Jarvis.TLabel")
+            feedback.pack(anchor="w", pady=(8, 0))
+
+            def render_attempts() -> None:
+                nonlocal attempts
+                try:
+                    attempts = self.tools.task_store.list_unfinished_attempts(task["id"])
+                except (ValueError, OSError, RuntimeError) as exc:
+                    feedback.configure(text=f"刷新失败：{type(exc).__name__}")
+                    return
+                choices.delete(0, "end")
+                for item in attempts:
+                    choices.insert(
+                        "end",
+                        f"STEP {item.get('step_index')} / {item.get('id')} / {item.get('started_at', '')}",
+                    )
+                detail_view.configure(state="normal")
+                detail_view.delete("1.0", "end")
+                detail_view.insert("1.0", format_unfinished_attempts_review(attempts))
+                detail_view.configure(state="disabled")
+                if attempts:
+                    choices.selection_set(0)
+                    show_attempt()
+                feedback.configure(text=f"未结束记录：{len(attempts)}")
+
+            def show_attempt(_event: Any = None) -> None:
+                selected = choices.curselection()
+                if not selected or selected[0] >= len(attempts):
+                    return
+                detail_view.configure(state="normal")
+                detail_view.delete("1.0", "end")
+                detail_view.insert("1.0", format_unfinished_attempts_review([attempts[selected[0]]]))
+                detail_view.configure(state="disabled")
+
+            def mark_interrupted() -> None:
+                selected = choices.curselection()
+                if not selected or selected[0] >= len(attempts):
+                    return
+                item = attempts[selected[0]]
+                if not messagebox.askyesno(
+                    "确认中断执行记录",
+                    f"任务：{item.get('goal', '')}\n步骤：{item.get('step_index')} {item.get('step_description', '')}\n"
+                    f"尝试：{item.get('id')}\n\n"
+                    "请确认你已核实原执行进程已经停止，且该操作没有仍在后台运行。"
+                    "确认后只会将记录标记为 interrupted，不会重试操作，也不会完成任务步骤。",
+                    parent=popup,
+                ):
+                    return
+                try:
+                    self.tools.task_store.interrupt_step_attempt(
+                        task["id"], item["step_index"], item["id"],
+                        "主人确认原执行进程已停止；本次尝试标记为 interrupted，未自动重试。",
+                    )
+                    feedback.configure(text="执行尝试已标记为 interrupted；任务步骤仍未完成。")
+                    render_attempts()
+                    current = self.tools.task_store.get(task["id"])
+                    render_task_workspace(current)
+                except (ValueError, OSError, RuntimeError) as exc:
+                    messagebox.showerror("JARVIS", f"标记中断失败：{exc}", parent=popup)
+
+            choices.bind("<<ListboxSelect>>", show_attempt)
+            controls = ttk.Frame(panel, style="Jarvis.TFrame")
+            controls.pack(fill="x", pady=(10, 0))
+            ttk.Button(controls, text="刷新记录", command=render_attempts).pack(side="left")
+            ttk.Button(
+                controls, text="确认进程已停止并标记中断",
+                command=mark_interrupted,
+            ).pack(side="right")
+            render_attempts()
+
+        ttk.Button(
+            actions, text="检查未结束执行", command=review_unfinished_attempts,
+        ).pack(side="left", padx=8)
         def set_selected_browser_expectation() -> None:
             from tkinter import messagebox, simpledialog
 
