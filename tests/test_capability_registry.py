@@ -36,6 +36,46 @@ class TestCapabilityVerificationFollowUp(unittest.TestCase):
         self.assertEqual(result["verification_status"], "timeout")
 
 
+    def test_failed_verification_can_be_bound_to_persisted_investigation_task(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-123")
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="failed", exit_code=1, duration_seconds=12,
+            summary="assertion failed near startup",
+            task_id="task-123", step_index=4, execution_attempt_id="attempt-123",
+        )
+        linked = self.registry.link_investigation_task(
+            "windows_core", "1.0", target="tests/test_core.py",
+            execution_attempt_id="attempt-123", investigation_task_id="investigation-123",
+        )
+        follow_up = linked["verification"]["follow_up"]
+        self.assertEqual(follow_up["status"], "investigation_required")
+        self.assertEqual(follow_up["investigation_task_id"], "investigation-123")
+        self.assertEqual(follow_up["investigation_task_status"], "owner_review_required")
+        self.assertFalse(follow_up["root_cause_verified"])
+        restored = CapabilityRegistry(self.temp.name).get("windows_core")
+        self.assertEqual(
+            restored["verification_history"][-1]["follow_up"]["investigation_task_id"],
+            "investigation-123",
+        )
+
+    def test_investigation_task_must_match_latest_failed_attempt(self):
+        self.register()
+        self.registry.link_development_task("windows_core", "task-123")
+        self.registry.record_verification(
+            "windows_core", "1.0", target="tests/test_core.py",
+            status="timeout", exit_code=None, duration_seconds=301,
+            summary="last progress: browser setup",
+            task_id="task-123", step_index=4, execution_attempt_id="attempt-123",
+        )
+        with self.assertRaisesRegex(ValueError, "完全匹配"):
+            self.registry.link_investigation_task(
+                "windows_core", "1.0", target="tests/test_core.py",
+                execution_attempt_id="stale-attempt", investigation_task_id="investigation-123",
+            )
+
+
 class TestCapabilityRegistry(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

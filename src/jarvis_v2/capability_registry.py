@@ -254,6 +254,43 @@ class CapabilityRegistry:
         self._write(items)
         return stored
 
+    def link_investigation_task(
+        self, capability_id: str, version: str, *, target: str,
+        execution_attempt_id: str, investigation_task_id: str,
+    ) -> dict:
+        """Bind an owner-reviewable investigation task to the exact failed verification."""
+        for value, label in ((execution_attempt_id, "执行尝试 ID"),
+                             (investigation_task_id, "调查任务 ID")):
+            if not isinstance(value, str) or not value.strip() or len(value.strip()) > 80:
+                raise ValueError(f"{label}无效")
+        items = self._read()
+        item = next((entry for entry in items if entry.get("capability_id") == capability_id), None)
+        if item is None:
+            raise ValueError("没有找到该能力")
+        report = item.get("verification") or {}
+        follow_up = report.get("follow_up") or {}
+        if (report.get("version") != version or report.get("target") != target
+                or report.get("execution_attempt_id") != execution_attempt_id
+                or report.get("status") not in {"failed", "timeout"}
+                or follow_up.get("status") != "investigation_required"):
+            raise ValueError("调查任务必须关联当前完全匹配的失败验收记录")
+        existing = follow_up.get("investigation_task_id")
+        if existing and existing != investigation_task_id.strip():
+            raise ValueError("该失败验收已经关联其他调查任务")
+        follow_up["investigation_task_id"] = investigation_task_id.strip()
+        follow_up["investigation_task_status"] = "owner_review_required"
+        report["follow_up"] = follow_up
+        item["verification"] = report
+        history = item.setdefault("verification_history", [])
+        for entry in reversed(history):
+            if (entry.get("execution_attempt_id") == execution_attempt_id
+                    and entry.get("target") == target and entry.get("version") == version):
+                entry["follow_up"] = dict(follow_up)
+                break
+        item["updated_at"] = self._now()
+        self._write(items)
+        return item
+
     def approve(self, capability_id: str, version: str) -> dict:
         key = self._validate_id(capability_id)
         items = self._read()
