@@ -2505,8 +2505,6 @@ class JarvisDesktop:
             self._execute_task(task["id"])
         ttk.Button(actions, text="执行所选任务下一步", style="Jarvis.TButton",
                    command=execute_selected_task).pack(side="left", padx=8)
-        ttk.Button(actions, text="设置浏览器验收标准", style="Jarvis.TButton",
-                   command=set_selected_browser_expectation).pack(side="left", padx=8)
         def set_selected_browser_expectation() -> None:
             from tkinter import messagebox, simpledialog
 
@@ -2558,6 +2556,8 @@ class JarvisDesktop:
             except (ValueError, OSError, RuntimeError) as exc:
                 messagebox.showerror("JARVIS", f"保存验收标准失败：{exc}", parent=window)
 
+        ttk.Button(actions, text="设置浏览器验收标准", style="Jarvis.TButton",
+                   command=set_selected_browser_expectation).pack(side="left", padx=8)
         def confirm_selected_step() -> None:
             from tkinter import messagebox, simpledialog
 
