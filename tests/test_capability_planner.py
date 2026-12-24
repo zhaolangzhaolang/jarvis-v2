@@ -50,8 +50,7 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertTrue(names)
         self.assertTrue(names.issubset({
             "workspace", "read_file", "search_files", "inspect_file",
-            "analyze_project", "read_webpage", "browser_navigate",
-            "browser_inspect", "browser_inspect_controls",
+            "analyze_project", "browser_inspect", "browser_inspect_controls",
             "get_browser_task_context", "verify_browser_evidence",
             "verify_file_deliverables", "verify_file_content_expectation",
             "search_memory", "search_facts", "related_facts", "time", "calc",
