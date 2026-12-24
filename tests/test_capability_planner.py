@@ -12,6 +12,7 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "inspect_file", "description": "检查文件"}},
             {"type": "function", "function": {"name": "prepare_repair_change", "description": "准备待审批的代码变更预览"}},
+            {"type": "function", "function": {"name": "preview_file_change", "description": "预览文件变更"}},
             {"type": "function", "function": {"name": "browser_navigate", "description": "打开浏览器网页"}},
             {"type": "function", "function": {"name": "browser_inspect", "description": "检查当前网页"}},
             {"type": "function", "function": {"name": "browser_inspect_controls", "description": "检查网页可见控件"}},
@@ -40,6 +41,25 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertIn("prepare_repair_change", names)
         self.assertIn("inspect_file", names)
         self.assertIn("run_tests", names)
+        self.assertNotIn("write_file", names)
+
+    def test_routes_file_output_to_owner_reviewed_change_tools(self):
+        result = self.planner.plan("请将研究结果保存到文件并生成报告")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("file_change", result["matched_categories"])
+        self.assertTrue({
+            "inspect_file", "read_file", "preview_file_change", "prepare_repair_change",
+        }.issubset(names))
+        self.assertNotIn("write_file", names)
+
+    def test_routes_web_research_and_file_output_as_a_multi_tool_workflow(self):
+        result = self.planner.plan("读取网页资料并把研究结果保存到文件")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("browser", result["matched_categories"])
+        self.assertIn("file_change", result["matched_categories"])
+        self.assertIn("browser_navigate", names)
+        self.assertIn("read_webpage", names)
+        self.assertIn("prepare_repair_change", names)
         self.assertNotIn("write_file", names)
 
     def test_routes_browser_goals_to_real_browser_tools(self):
