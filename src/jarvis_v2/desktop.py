@@ -3181,16 +3181,16 @@ class JarvisDesktop:
             ] if latest_batch else []
             path = simpledialog.askstring(
                 "设置文件内容验收路径",
-                f"任务：{current.get('goal', task['id'])}\\n步骤：{step.get('description', '')}\\n"
+                f"任务：{current.get('goal', task['id'])}\n步骤：{step.get('description', '')}\n"
                 "请输入本步骤交付文件的工作区相对路径。"
-                + ("\\n最近批准批次文件：" + "、".join(approved_paths[:20]) if approved_paths else ""),
+                + ("\n最近批准批次文件：" + "、".join(approved_paths[:20]) if approved_paths else ""),
                 initialvalue=initial_path, parent=window,
             )
             if not path or not path.strip():
                 return
             expected = simpledialog.askstring(
                 "设置文件内容验收文本",
-                f"文件：{path.strip()}\\n\\n请输入主人亲自指定的必需字面文本（最多300字符）。"
+                f"文件：{path.strip()}\n\n请输入主人亲自指定的必需字面文本（最多300字符）。"
                 "JARVIS 模型不能代替你设置或修改此标准。",
                 initialvalue=existing.get("text", "") if isinstance(existing, dict) else "",
                 parent=window,
@@ -3199,7 +3199,7 @@ class JarvisDesktop:
                 return
             if not messagebox.askyesno(
                 "确认文件内容验收标准",
-                f"路径：{path.strip()}\\n必需文本：\\n{expected.strip()[:500]}\\n\\n"
+                f"路径：{path.strip()}\n必需文本：\n{expected.strip()[:500]}\n\n"
                 "确认后标准将持久保存。匹配只证明文件包含该字面文本，不代表语义或事实准确。",
                 parent=window,
             ):
@@ -3211,8 +3211,8 @@ class JarvisDesktop:
                 current = self.tools.task_store.get(task["id"])
                 render_task_workspace(current)
                 show_content(
-                    f"OWNER-CONFIRMED FILE CONTENT EXPECTATION\\nTASK {task['id']} / STEP {step_index}\\n"
-                    f"EXPECTATION {saved['id']}\\nPATH {saved['path']}\\nREQUIRED TEXT {saved['text']}\\n"
+                    f"OWNER-CONFIRMED FILE CONTENT EXPECTATION\nTASK {task['id']} / STEP {step_index}\n"
+                    f"EXPECTATION {saved['id']}\nPATH {saved['path']}\nREQUIRED TEXT {saved['text']}\n"
                     "来源：桌面任务中心主人明确确认。只进行字面文本匹配，不代表语义或事实验收。",
                     "evidence",
                 )
