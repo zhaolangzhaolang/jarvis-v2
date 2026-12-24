@@ -94,6 +94,26 @@ def prepare_document_delivery(path: str, content: str, expected_sha256: str = "N
     }, ensure_ascii=False, indent=2)
 
 
+def attach_document_delivery_task_context(
+    approval_id: str, task_id: str, step_index: int, attempt_id: str,
+) -> None:
+    """Bind a pending document approval to the exact active task execution attempt."""
+    pending = _PENDING_DOCUMENTS.get(approval_id)
+    if pending is None:
+        raise ValueError("待审批文档不存在，无法关联任务")
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise ValueError("任务 ID 无效")
+    if isinstance(step_index, bool) or not isinstance(step_index, int) or step_index < 1:
+        raise ValueError("步骤编号无效")
+    if not isinstance(attempt_id, str) or not attempt_id.strip():
+        raise ValueError("执行尝试 ID 无效")
+    pending["task_context"] = {
+        "task_id": task_id.strip(),
+        "step_index": step_index,
+        "attempt_id": attempt_id.strip(),
+    }
+
+
 def execute_approved_document_delivery(approval_id: str) -> str:
     """Consume one owner approval, revalidate the exact proposal, then write one document."""
     if not isinstance(approval_id, str) or not approval_id.strip():
@@ -110,7 +130,9 @@ def execute_approved_document_delivery(approval_id: str) -> str:
             "status": "preflight_failed",
             "approval_consumed": True,
             "write_performed": False,
+            "approval_id": approval_id.strip(),
             "path": pending["path"],
+            "task_context": pending.get("task_context"),
             "error": f"{type(exc).__name__}: {exc}",
             "next_step": "文件状态已变化或提案失效；没有写入文件，请重新检查并生成提案。",
         }, ensure_ascii=False, indent=2)
@@ -125,7 +147,9 @@ def execute_approved_document_delivery(approval_id: str) -> str:
             "status": "preflight_failed",
             "approval_consumed": True,
             "write_performed": False,
+            "approval_id": approval_id.strip(),
             "path": pending["path"],
+            "task_context": pending.get("task_context"),
             "error": "文档授权失效：文件状态、内容或差异已变化",
             "next_step": "没有写入文件；请重新检查文件并生成新的文档提案。",
         }, ensure_ascii=False, indent=2)
@@ -141,12 +165,16 @@ def execute_approved_document_delivery(approval_id: str) -> str:
             "status": "write_failed",
             "approval_consumed": True,
             "write_performed": False,
+            "approval_id": approval_id.strip(),
             "path": pending["path"],
+            "task_context": pending.get("task_context"),
             "error": f"{type(exc).__name__}: {exc}",
             "next_step": "没有确认文档交付成功；检查文件现场后再决定是否重新提案。",
         }, ensure_ascii=False, indent=2)
     return json.dumps({
         "status": "delivered",
+        "approval_id": approval_id.strip(),
+        "task_context": pending.get("task_context"),
         "artifact_type": "document",
         "path": pending["path"],
         "operation": pending["operation"],
