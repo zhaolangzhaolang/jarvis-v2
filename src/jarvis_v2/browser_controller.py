@@ -61,6 +61,7 @@ class BrowserController:
         self._thread: threading.Thread | None = None
         self._startup_error: str | None = None
         self._closed = False
+        self._local_fixture_origin: str | None = None
         self._lock = threading.Lock()
         atexit.register(self.close)
 
@@ -70,6 +71,34 @@ class BrowserController:
             return self._submit("navigate", safe_url)
         except Exception as exc:
             return self._error(exc)
+
+    def navigate_local_fixture(self, url: str) -> str:
+        """Open only an explicitly opted-in loopback fixture; never exposed as a model tool."""
+        try:
+            parsed = urlsplit(url)
+            if (
+                parsed.scheme != "http" or parsed.hostname != "127.0.0.1"
+                or parsed.port is None or parsed.username or parsed.password
+            ):
+                raise ValueError("离线验收页面必须使用 127.0.0.1 上的临时 HTTP 服务")
+            origin = f"http://127.0.0.1:{parsed.port}"
+            with self._lock:
+                if self._thread is not None:
+                    raise RuntimeError("离线验收只能在新的专用浏览器会话中启用")
+                self._local_fixture_origin = origin
+            return self._submit("navigate", url)
+        except Exception as exc:
+            return self._error(exc)
+
+    def _validate_session_url(self, url: str) -> str:
+        parsed = urlsplit(url)
+        origin = (
+            f"{parsed.scheme}://{parsed.hostname}:{parsed.port}"
+            if parsed.port is not None else f"{parsed.scheme}://{parsed.hostname}"
+        )
+        if self._local_fixture_origin and origin == self._local_fixture_origin:
+            return url
+        return _validate_browser_url(url)
 
     def inspect(self) -> str:
         try:
@@ -90,7 +119,7 @@ class BrowserController:
     ) -> str:
         """Fill exactly one reviewed ordinary text field after a fresh identity check."""
         try:
-            safe_url = _validate_browser_url(page_url)
+            safe_url = self._validate_session_url(page_url)
             if not isinstance(control_index, int) or isinstance(control_index, bool) or not 1 <= control_index <= 40:
                 raise ValueError("控件编号必须在 1 到 40 之间")
             if not isinstance(value, str) or not value.strip() or len(value) > 2000:
@@ -240,15 +269,23 @@ class BrowserController:
                 self._closed = True
             self._ready.set()
 
-    @staticmethod
-    def _guard_request(route: Any) -> None:
-        """Block non-public destinations for main pages and subresources."""
+    def _guard_request(self, route: Any) -> None:
+        """Block non-public destinations except one explicit smoke-test loopback origin."""
         try:
             request_url = route.request.url
-            scheme = urlsplit(request_url).scheme.lower()
-            if scheme not in {"http", "https"}:
-                raise ValueError("仅允许浏览器访问公开 HTTP(S) 资源")
-            _validate_browser_url(request_url, resolve=True)
+            parsed = urlsplit(request_url)
+            scheme = parsed.scheme.lower()
+            origin = (
+                f"{parsed.scheme}://{parsed.hostname}:{parsed.port}"
+                if parsed.port is not None else f"{parsed.scheme}://{parsed.hostname}"
+            )
+            if self._local_fixture_origin and origin == self._local_fixture_origin:
+                if scheme != "http" or parsed.hostname != "127.0.0.1":
+                    raise ValueError("离线验收仅允许精确的 loopback HTTP origin")
+            else:
+                if scheme not in {"http", "https"}:
+                    raise ValueError("仅允许浏览器访问公开 HTTP(S) 资源")
+                _validate_browser_url(request_url, resolve=True)
             route.continue_()
         except Exception:
             route.abort()
@@ -266,7 +303,7 @@ class BrowserController:
                 timeout=_NAVIGATION_TIMEOUT_MS,
             )
             final_url = page.url
-            _validate_browser_url(final_url)
+            self._validate_session_url(final_url)
             status_code = response.status if response is not None else None
             return json.dumps({
                 "status": "navigated",
@@ -281,7 +318,7 @@ class BrowserController:
                     "status": "no_page",
                     "message": "当前没有可预览的网页。请先打开一个公开 HTTP(S) 页面。",
                 }, ensure_ascii=False)
-            _validate_browser_url(page.url)
+            self._validate_session_url(page.url)
             image_bytes = page.screenshot(
                 type="png", full_page=False, animations="disabled",
                 caret="hide", timeout=5_000,
