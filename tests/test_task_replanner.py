@@ -242,6 +242,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     "description": "只读检查项目配置文件",
                     "depends_on": [1],
                     "required_evidence": ["file_inspection"],
+                    "target_paths": ["config/settings.json"],
                 }],
                 "questions": [],
             })
@@ -256,6 +257,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(updated["steps"][2]["description"], "只读检查项目配置文件")
             self.assertEqual(updated["steps"][2]["status"], "pending")
             self.assertEqual(updated["steps"][2]["execution_policy"], "read_only_evidence")
+            self.assertEqual(updated["steps"][2]["evidence_target_paths"], ["config/settings.json"])
             self.assertEqual(updated["plan_revision_history"][-1]["type"],
                              "owner_approved_evidence_append")
 
@@ -289,6 +291,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
                     "description": "只读检查项目配置文件",
                     "depends_on": [1],
                     "required_evidence": ["file_inspection"],
+                    "target_paths": ["config/settings.json"],
                 }],
                 "questions": [],
             }, ensure_ascii=False))
@@ -495,6 +498,41 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(updated["steps"], before["steps"])
             self.assertEqual(updated["plan_proposals"][-1]["status"], "advisory")
 
+
+    def test_evidence_proposals_require_safe_explicit_target_paths(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核实文件", ["搜索线索"])
+            store.approve_plan(task["id"], "已审阅任务目标和步骤范围。")
+            store.update_step(task["id"], 1, "in_progress")
+            base = {
+                "decision": "gather_evidence",
+                "rationale": "需要检查明确的本地文件目标，确认当前内容是否支持结论。",
+                "proposed_steps": [],
+                "evidence_steps": [{
+                    "description": "只读检查目标文件",
+                    "depends_on": [1],
+                    "required_evidence": ["file_inspection"],
+                }],
+                "questions": [],
+            }
+            with self.assertRaisesRegex(ValueError, "安全的相对目标路径"):
+                store.save_plan_proposal(task["id"], base)
+            for unsafe in ("/etc/passwd", "../outside.txt", "C:/private.txt", "src\\\\private.txt"):
+                invalid = json.loads(json.dumps(base))
+                invalid["evidence_steps"][0]["target_paths"] = [unsafe]
+                with self.subTest(path=unsafe):
+                    with self.assertRaisesRegex(ValueError, "安全的相对目标路径"):
+                        store.save_plan_proposal(task["id"], invalid)
+            valid = json.loads(json.dumps(base))
+            valid["evidence_steps"][0]["target_paths"] = ["src/jarvis/config.py"]
+            proposal = store.save_plan_proposal(task["id"], valid)
+            self.assertEqual(
+                proposal["evidence_steps"][0]["evidence_target_paths"],
+                ["src/jarvis/config.py"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -516,6 +554,7 @@ if __name__ == "__main__":
                     "description": "只读检查 src/jarvis/config.py 的实际内容",
                     "depends_on": [1],
                     "required_evidence": ["file_inspection"],
+                    "target_paths": ["src/jarvis/config.py"],
                 }],
                 "questions": [],
             }, ensure_ascii=False))
@@ -552,6 +591,7 @@ if __name__ == "__main__":
             self.assertEqual(added["status"], "pending")
             self.assertEqual(added["execution_policy"], "read_only_evidence")
             self.assertEqual(added["required_evidence"], ["file_inspection"])
+            self.assertEqual(added["evidence_target_paths"], ["src/jarvis/config.py"])
 
             allowed = CapabilityPlanner.selected_tool_names({
                 "status": "routed",

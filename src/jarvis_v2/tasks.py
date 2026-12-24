@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import tempfile
 import threading
 import uuid
@@ -506,6 +507,7 @@ class TaskStore:
                 description = item.get("description")
                 dependencies = item.get("depends_on", [])
                 evidence = item.get("required_evidence", [])
+                target_paths = item.get("target_paths", [])
                 new_index = base_index + offset
                 if not isinstance(description, str) or not description.strip() or len(description.strip()) > 500:
                     raise ValueError(f"{label}说明必须为 1 到 500 个字符")
@@ -518,14 +520,30 @@ class TaskStore:
                     not isinstance(value, str) or value not in allowed_evidence for value in evidence
                 ) or len(set(evidence)) != len(evidence):
                     raise ValueError(f"{label}的必需证据类型无效")
-                if label == "证据收集步骤" and (
-                    not evidence or not set(evidence).issubset({"file_inspection"})
-                ):
-                    raise ValueError("证据收集步骤目前仅支持本地只读文件证据类型")
-                normalized.append({
+                if label == "证据收集步骤":
+                    if not evidence or not set(evidence).issubset({"file_inspection"}):
+                        raise ValueError("证据收集步骤目前仅支持本地只读文件证据类型")
+                    if (
+                        not isinstance(target_paths, list) or not target_paths
+                        or len(target_paths) > 10
+                        or any(
+                            not isinstance(path, str) or not path or len(path) > 240
+                            or path.startswith("/") or re.match(r"^[A-Za-z]:", path)
+                            or "\\" in path
+                            or any(part in {"", ".", ".."} for part in path.split("/"))
+                            or any(ord(char) < 32 for char in path)
+                            for path in target_paths
+                        )
+                        or len(set(target_paths)) != len(target_paths)
+                    ):
+                        raise ValueError("证据收集步骤必须提供 1 到 10 个安全的相对目标路径")
+                normalized_step = {
                     "index": new_index, "description": description.strip(),
                     "depends_on": sorted(dependencies), "required_evidence": list(evidence),
-                })
+                }
+                if label == "证据收集步骤":
+                    normalized_step["evidence_target_paths"] = list(target_paths)
+                normalized.append(normalized_step)
             return normalized
 
         saved_steps = normalize_steps(steps, "新增步骤")
@@ -625,6 +643,7 @@ class TaskStore:
                 dependencies = item.get("depends_on", [])
                 description = item.get("description")
                 evidence = item.get("required_evidence", [])
+                target_paths = item.get("evidence_target_paths", [])
                 allowed_evidence = {"test_report", "file_write", "file_inspection", "webpage_read", "file_batch", "file_content", "document_delivery"}
                 if (
                     not isinstance(description, str) or not description.strip()
@@ -635,6 +654,22 @@ class TaskStore:
                     or not isinstance(evidence, list)
                     or any(not isinstance(value, str) or value not in allowed_evidence for value in evidence)
                     or len(set(evidence)) != len(evidence)
+                    or (
+                        decision == "gather_evidence"
+                        and (
+                            not isinstance(target_paths, list) or not target_paths
+                            or len(target_paths) > 10
+                            or any(
+                                not isinstance(path, str) or not path or len(path) > 240
+                                or path.startswith("/") or re.match(r"^[A-Za-z]:", path)
+                                or "\\" in path
+                                or any(part in {"", ".", ".."} for part in path.split("/"))
+                                or any(ord(char) < 32 for char in path)
+                                for path in target_paths
+                            )
+                            or len(set(target_paths)) != len(target_paths)
+                        )
+                    )
                 ):
                     raise ValueError("提案步骤或依赖已失效；未应用任何步骤")
                 additions.append({
@@ -642,6 +677,8 @@ class TaskStore:
                     "status": "pending", "depends_on": list(dependencies),
                     **({"required_evidence": list(evidence)}
                        if evidence else {}),
+                    **({"evidence_target_paths": list(target_paths)}
+                       if decision == "gather_evidence" else {}),
                     **({"execution_policy": "read_only_evidence"}
                        if decision == "gather_evidence" else {}),
                     "status_history": [{
