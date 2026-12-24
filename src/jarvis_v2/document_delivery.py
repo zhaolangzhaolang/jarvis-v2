@@ -168,16 +168,9 @@ def execute_approved_document_delivery(approval_id: str) -> str:
             pending["path"], pending["content"], pending["expected_sha256"],
         )
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        return json.dumps({
-            "status": "preflight_failed",
-            "approval_consumed": True,
-            "write_performed": False,
-            "approval_id": approval_id.strip(),
-            "path": pending["path"],
-            "task_context": pending.get("task_context"),
-            "error": f"{type(exc).__name__}: {exc}",
-            "next_step": "文件状态已变化或提案失效；没有写入文件，请重新检查并生成提案。",
-        }, ensure_ascii=False, indent=2)
+        raise ValueError(
+            f"文档交付预检失败；授权已消耗，未写入文件：{type(exc).__name__}: {exc}"
+        ) from exc
     digest = hashlib.sha256(fresh["diff"].encode("utf-8")).hexdigest()
     if (
         not fresh.get("changed")
@@ -185,16 +178,9 @@ def execute_approved_document_delivery(approval_id: str) -> str:
         or digest != pending["diff_sha256"]
         or fresh.get("operation", "create") != pending["operation"]
     ):
-        return json.dumps({
-            "status": "preflight_failed",
-            "approval_consumed": True,
-            "write_performed": False,
-            "approval_id": approval_id.strip(),
-            "path": pending["path"],
-            "task_context": pending.get("task_context"),
-            "error": "文档授权失效：文件状态、内容或差异已变化",
-            "next_step": "没有写入文件；请重新检查文件并生成新的文档提案。",
-        }, ensure_ascii=False, indent=2)
+        raise ValueError(
+            "文档授权失效：文件状态、内容或差异已变化；授权已消耗，未写入文件"
+        )
     try:
         if pending["operation"] == "create":
             write_result = create_workspace_file(pending["path"], pending["content"])
@@ -203,16 +189,9 @@ def execute_approved_document_delivery(approval_id: str) -> str:
                 pending["path"], pending["content"], pending["expected_sha256"],
             )
     except Exception as exc:
-        return json.dumps({
-            "status": "write_failed",
-            "approval_consumed": True,
-            "write_performed": False,
-            "approval_id": approval_id.strip(),
-            "path": pending["path"],
-            "task_context": pending.get("task_context"),
-            "error": f"{type(exc).__name__}: {exc}",
-            "next_step": "没有确认文档交付成功；检查文件现场后再决定是否重新提案。",
-        }, ensure_ascii=False, indent=2)
+        raise OSError(
+            f"文档写入失败；授权已消耗，请检查文件现场后再决定是否重新提案：{type(exc).__name__}: {exc}"
+        ) from exc
     try:
         inspected = inspect_workspace_file(pending["path"])
         match = re.search(r"^SHA-256：([0-9a-f]{64})$", inspected, re.MULTILINE)
@@ -223,23 +202,11 @@ def execute_approved_document_delivery(approval_id: str) -> str:
     else:
         inspection_error = ""
     if verified_sha256 != pending["proposed_sha256"]:
-        return json.dumps({
-            "status": "delivery_unverified",
-            "approval_id": approval_id.strip(),
-            "task_context": pending.get("task_context"),
-            "artifact_type": "document",
-            "path": pending["path"],
-            "operation": pending["operation"],
-            "proposed_sha256": pending["proposed_sha256"],
-            "verified_sha256": verified_sha256,
-            "verification_status": "inconclusive",
-            "write_performed": True,
-            "approval_consumed": True,
-            "tests_scheduled": False,
-            "write_result": write_result,
-            "inspection_error": inspection_error,
-            "next_step": "文件写入操作已返回，但写入后检查未能确认 SHA-256；保留现场并由主人检查，不自动重试。",
-        }, ensure_ascii=False, indent=2)
+        detail = f"；检查错误：{inspection_error}" if inspection_error else ""
+        raise OSError(
+            "文档写入操作已返回，但写入后检查未能确认 SHA-256；文件可能已写入，"
+            f"请保留现场并由主人检查，不要自动重试{detail}"
+        )
     return json.dumps({
         "status": "delivered",
         "approval_id": approval_id.strip(),
