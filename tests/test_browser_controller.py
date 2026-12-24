@@ -284,10 +284,11 @@ class BrowserControllerTests(unittest.TestCase):
         self.assertFalse(route.continued)
 
     def test_local_fixture_navigation_requires_loopback_http_and_is_not_a_tool(self):
-        with self.assertRaisesRegex(ValueError, "127.0.0.1"):
-            self.controller.navigate_local_fixture("http://localhost:8080/test")
-        with self.assertRaisesRegex(ValueError, "127.0.0.1"):
-            self.controller.navigate_local_fixture("https://127.0.0.1:8080/test")
+        rejected_host = json.loads(self.controller.navigate_local_fixture("http://localhost:8080/test"))
+        rejected_scheme = json.loads(self.controller.navigate_local_fixture("https://127.0.0.1:8080/test"))
+        self.assertEqual(rejected_host["status"], "error")
+        self.assertEqual(rejected_scheme["status"], "error")
+        self.assertIn("127.0.0.1", rejected_host["error"])
         with patch.object(self.controller, "_submit", return_value='{"status":"navigated"}') as submit:
             result = self.controller.navigate_local_fixture("http://127.0.0.1:8080/test")
         self.assertEqual(json.loads(result)["status"], "navigated")
