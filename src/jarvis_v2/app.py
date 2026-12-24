@@ -1542,6 +1542,8 @@ def main() -> None:
                                     "root_cause_verified": False,
                                 },
                                 priority="high",
+                                step_dependencies={2: [1], 3: [2]},
+                                step_evidence_requirements={2: ["test_report"]},
                             )
                         capability_registry.link_investigation_task(
                             capability_id, item["version"], target=result["target"],
