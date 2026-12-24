@@ -81,6 +81,34 @@ class ExperienceStoreTests(unittest.TestCase):
         self.assertEqual(item["status"], "stale")
         self.assertEqual(self.store.prompt_context("Windows tests"), "")
 
+    def test_stale_records_do_not_crowd_out_current_experience_context(self):
+        current_id = self.record(attempt_id="current-attempt")
+        self.assertEqual(self.store.confirm_attempt("current-attempt"), 1)
+        stale_ids = []
+        for index in range(5):
+            stale_ids.append(self.record(
+                task_id=f"stale-task-{index}",
+                attempt_id=f"stale-attempt-{index}",
+            ))
+        entries = []
+        for line in self.store.path.read_text(encoding="utf-8").splitlines():
+            item = json.loads(line)
+            if item.get("experience_id") in stale_ids and item.get("event") == "attempt_recorded":
+                item["created_at"] = (
+                    datetime.now(timezone.utc) - timedelta(days=181)
+                ).isoformat()
+            entries.append(json.dumps(item, ensure_ascii=False))
+        self.store.path.write_text("\\n".join(entries) + "\\n", encoding="utf-8")
+
+        self.assertEqual(self.store.search("Windows", 1)[0]["status"], "stale")
+        self.assertEqual(
+            self.store.search("Windows", 1, statuses={"verified"})[0]["experience_id"],
+            current_id,
+        )
+        context = self.store.prompt_context("Windows", limit=1)
+        self.assertIn(current_id, context)
+        self.assertNotIn("[stale]", context)
+
     def test_prompt_marks_experience_as_reference_not_instruction(self):
         self.record()
         context = self.store.prompt_context("Windows tests")
