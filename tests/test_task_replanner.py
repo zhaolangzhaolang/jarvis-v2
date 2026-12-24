@@ -148,6 +148,51 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertEqual(updated["plan_revision_history"][-1]["type"],
                              "owner_approved_evidence_append")
 
+    def test_evidence_gathering_rejects_write_or_delivery_evidence(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("目标", ["步骤一"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            with self.assertRaisesRegex(ValueError, "只读证据类型"):
+                store.save_plan_proposal(task["id"], {
+                    "decision": "gather_evidence",
+                    "rationale": "当前需要补充一项证据，但模型提出了写入型操作。",
+                    "evidence_steps": [{
+                        "description": "写入报告文件",
+                        "depends_on": [1],
+                        "required_evidence": ["file_write"],
+                    }],
+                })
+
+    def test_replanner_persists_structured_evidence_steps(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("核实项目资料", ["读取现有资料"])
+            store.approve_plan(task["id"], "已审阅目标和步骤范围，允许按计划开展。")
+            store.update_step(task["id"], 1, "in_progress")
+            brain = FakeBrain(json.dumps({
+                "decision": "gather_evidence",
+                "rationale": "现有资料缺少独立文件核验，应先补充只读证据。",
+                "proposed_steps": [],
+                "evidence_steps": [{
+                    "description": "只读检查项目配置文件",
+                    "depends_on": [1],
+                    "required_evidence": ["file_inspection"],
+                }],
+                "questions": [],
+            }, ensure_ascii=False))
+            proposal = BrainTaskReplanner(brain, store).propose(
+                store.get(task["id"]), store.get(task["id"])["steps"][0],
+                {"status": "reported", "summary": "读取完成", "tool_events": []},
+                {"status": "needs_review", "ready_for_owner_review": False,
+                 "issues": ["缺少独立文件核验"]},
+                {"decision": "gather_evidence", "recommended_action": "只读检查"},
+            )
+            self.assertEqual(proposal["status"], "pending_review")
+            self.assertEqual(proposal["decision"], "gather_evidence")
+            self.assertEqual(proposal["evidence_steps"][0]["required_evidence"],
+                             ["file_inspection"])
+
     def test_evidence_steps_are_rejected_for_other_decisions(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
