@@ -1481,6 +1481,8 @@ class TestTaskContextDisplay(unittest.TestCase):
 
 class TestBatchToolEvidenceSummary(unittest.TestCase):
     def test_batch_preview_summary_keeps_only_bounded_file_metadata(self):
+        import json
+
         result = app.summarize_tool_result("prepare_repair_batch", json.dumps({
             "status": "awaiting_owner_approval",
             "files": [
@@ -1556,6 +1558,8 @@ class TestOwnerReviewArtifactCapture(unittest.TestCase):
         self.assertNotIn("untrusted_extra", artifacts[0])
 
     def test_task_execution_surfaces_all_files_in_batch_preview_to_owner(self):
+        import json
+
         preview = {
             "status": "awaiting_owner_approval",
             "approval_id": "approval-batch-123",
