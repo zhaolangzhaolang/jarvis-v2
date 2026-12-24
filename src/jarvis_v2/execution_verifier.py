@@ -415,12 +415,13 @@ def verify_execution_evidence(step: dict) -> dict:
                 issues.append("文件检查记录缺少有效路径或 SHA-256。")
                 continue
             inspections.append((index, path, digest))
-            checks.append({
-                "type": "file_inspection",
-                "path": path[:240],
-                "sha256": digest,
-                "message": "已通过工作区只读工具读取文件，并记录本次读取快照的 SHA-256；不代表文件之后未发生变化。",
-            })
+            if "file_inspection" in required:
+                checks.append({
+                    "type": "file_inspection",
+                    "path": path[:240],
+                    "sha256": digest,
+                    "message": "已通过工作区只读工具读取文件，并记录本次读取快照的 SHA-256；不代表文件之后未发生变化。",
+                })
 
     checks.extend(webpage_reads)
     file_batch_check = _verified_file_batch_check(step)
