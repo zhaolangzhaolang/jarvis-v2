@@ -106,6 +106,7 @@ class AgentOrchestrator:
             step_execution_policies={
                 1: "read_only_evidence",
                 2: "read_only_evidence",
+                3: "owner_approved_repair_proposal",
                 5: "read_only_evidence",
             },
         )
