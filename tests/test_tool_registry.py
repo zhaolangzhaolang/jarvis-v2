@@ -965,24 +965,24 @@ class ToolRegistryTests(unittest.TestCase):
                 registry.approve("hello_capability", "1.0")
                 tools = ToolRegistry()
                 loaded = tools.load_approved_capabilities(registry)
-            self.assertEqual(loaded, ["hello_world"])
-            self.assertIn("hello_world", tools.names())
-            self.assertEqual(
-                tools.call_from_model("hello_world", {"name": "JARVIS"}),
-                "Hello, JARVIS",
-            )
-            registry.record_verification(
-                "hello_capability", "1.0", target="tests/test_hello.py",
-                status="failed", exit_code=1, duration_seconds=1,
-            )
-            with self.assertRaisesRegex(PermissionError, "未获主人批准"):
-                tools.call_from_model("hello_world", {"name": "JARVIS"})
-            spec = next(
-                item["function"] for item in tools.model_tool_specs()
-                if item["function"]["name"] == "hello_world"
-            )
-            self.assertEqual(spec["description"], "Greet a person")
-            self.assertTrue(spec["parameters"]["additionalProperties"])
+                self.assertEqual(loaded, ["hello_world"])
+                self.assertIn("hello_world", tools.names())
+                self.assertEqual(
+                    tools.call_from_model("hello_world", {"name": "JARVIS"}),
+                    "Hello, JARVIS",
+                )
+                registry.record_verification(
+                    "hello_capability", "1.0", target="tests/test_hello.py",
+                    status="failed", exit_code=1, duration_seconds=1,
+                )
+                with self.assertRaisesRegex(PermissionError, "未获主人批准"):
+                    tools.call_from_model("hello_world", {"name": "JARVIS"})
+                spec = next(
+                    item["function"] for item in tools.model_tool_specs()
+                    if item["function"]["name"] == "hello_world"
+                )
+                self.assertEqual(spec["description"], "Greet a person")
+                self.assertTrue(spec["parameters"]["additionalProperties"])
 
     def test_capability_module_hash_mismatch_is_not_loaded(self):
         from jarvis_v2.capability_registry import CapabilityRegistry
