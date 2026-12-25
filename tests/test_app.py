@@ -1061,7 +1061,7 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertIn("不能证明当前环境仍保持相同状态", prompt)
 
     def test_dependency_handoff_preserves_full_bounded_investigation_report(self):
-        report = "调查结论与依据。" + ("已核对相关实现。" * 70) + "【未知项与建议下一步】"
+        report = "调查结论与依据。" + ("已核对相关实现。" * 90) + "【未知项与建议下一步】"
         self.assertLessEqual(len(report), 1000)
         task = {
             "goal": "基于调查结果继续工作",
