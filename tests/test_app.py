@@ -1936,9 +1936,28 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         self.assertIn("step_index=3", prompt)
         self.assertIn("重新执行只读 SHA-256 核验", prompt)
         self.assertIn("哈希匹配只证明当前字节", prompt)
+        self.assertIn("第 4 步仍处于 in_progress", prompt)
+        self.assertIn("早于主人 /task-confirm 第 4 步", prompt)
+        self.assertNotIn("/capability-verify browser", prompt)
+
+    def test_capability_module_verification_commands_precede_step_confirmation(self):
+        prompt = app.build_task_step_prompt(
+            {
+                "id": "task-capability-step-four",
+                "goal": "开发浏览器能力",
+                "context": {
+                    "type": "capability_proposal",
+                    "capability_ids": ["browser"],
+                    "capability_versions": {"browser": "2.0"},
+                },
+            },
+            {"index": 4, "description": "运行验收测试"},
+        )
         self.assertIn("/capability-module browser", prompt)
         self.assertIn("/capability-verify browser", prompt)
         self.assertIn("/capability-approve browser 2.0", prompt)
+        self.assertIn("主人 /task-confirm 第 4 步之前", prompt)
+        self.assertIn("第 4 步必须保持 in_progress", prompt)
 
     def test_evidence_collection_prompt_forbids_mutating_tools_and_actions(self):
         prompt = app.build_task_step_prompt(

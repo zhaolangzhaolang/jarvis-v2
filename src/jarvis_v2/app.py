@@ -902,10 +902,21 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             "随后对关键实现文件调用 inspect_file，结合第 4 步真实测试报告检查实现是否符合目标。"
             "哈希匹配只证明当前字节与获批提案一致，不证明代码语义正确、不证明测试之外的行为，也不代表任务完成；最终仍等待主人审阅。"
         )
+        prompt += (
+            "\n\n能力运行时验收时序：模块绑定、/capability-verify 和 /capability-approve 必须在第 4 步仍处于 in_progress 时完成，"
+            "并且必须早于主人 /task-confirm 第 4 步；第 5 步不能再假定第 4 步可直接启动新的验收尝试。"
+            "若前序报告没有这些真实命令结果，明确标记能力仍未激活，并要求主人先按任务流程重新打开第 4 步再验收；"
+            "只有主人批准后重启 JARVIS，模块才会加载。"
+        )
+    if (
+        isinstance(task_context_for_capability, dict)
+        and task_context_for_capability.get("type") == "capability_proposal"
+        and step.get("index") == 4
+    ):
         capability_ids = task_context_for_capability.get("capability_ids", [])
         capability_versions = task_context_for_capability.get("capability_versions", {})
-        if isinstance(capability_ids, list) and capability_ids:
-            commands = []
+        commands = []
+        if isinstance(capability_ids, list):
             for capability_id in capability_ids:
                 if not isinstance(capability_id, str) or not capability_id:
                     continue
@@ -916,14 +927,18 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                     f"/capability-module {capability_id} | <tool_name> | <description> | capabilities/<module.py>"
                     f"；随后 /capability-verify {capability_id}；最后 /capability-approve {capability_id} {version}"
                 )
-            if commands:
-                prompt += (
-                    "\n\n能力运行时登记步骤（必须写入最终报告，不得替主人执行）："
-                    + "\n".join(commands)
-                    + "。若版本仍为 <版本>，先用 /capability-add 登记正式版本及明确的验收测试目标。"
-                    + "模块绑定会使旧验收和批准失效；主人完成绑定后必须重新验收、明确批准，并重启 JARVIS 才会加载。"
-                    "只在模块源文件、工具名称和参数 schema 已通过审阅且 SHA-256 匹配时提供命令；缺少依据时明确标记阻塞。"
-                )
+        if commands:
+            prompt += (
+                "\n\n主人必须在确认第 4 步之前执行以下运行时登记与验收命令；此时第 4 步必须保持 in_progress：\n"
+                + "\n".join(commands)
+                + "。先绑定模块（绑定会清除旧验收），再运行 /capability-verify，最后由主人 /capability-approve。"
+                "若版本为 <版本>，先用 /capability-add 登记正式版本及明确验收测试目标。"
+                "这些命令必须在主人 /task-confirm 第 4 步之前完成；不要替主人执行，也不要把测试报告当成主人批准。"
+                "主人批准后重启 JARVIS，才会按精确 SHA-256 加载模块。"
+            )
+        prompt += (
+            "\n本步骤完成后不要提前将任务标记完成；主人应先完成上述模块绑定、验收和批准，再确认第 4 步并进入最终审阅。"
+        )
     if (
         isinstance(task_context_for_capability, dict)
         and task_context_for_capability.get("type") == "capability_proposal"
