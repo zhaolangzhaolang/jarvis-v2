@@ -910,6 +910,8 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                 if not isinstance(capability_id, str) or not capability_id:
                     continue
                 version = capability_versions.get(capability_id, "<版本>") if isinstance(capability_versions, dict) else "<版本>"
+                if not isinstance(version, str) or not version.strip() or version == "unplanned":
+                    version = "<版本>"
                 commands.append(
                     f"/capability-module {capability_id} | <tool_name> | <description> | capabilities/<module.py>"
                     f"；随后 /capability-verify {capability_id}；最后 /capability-approve {capability_id} {version}"
@@ -918,7 +920,8 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                 prompt += (
                     "\n\n能力运行时登记步骤（必须写入最终报告，不得替主人执行）："
                     + "\n".join(commands)
-                    + "。模块绑定会使旧验收和批准失效；主人完成绑定后必须重新验收、明确批准，并重启 JARVIS 才会加载。"
+                    + "。若版本仍为 <版本>，先用 /capability-add 登记正式版本及明确的验收测试目标。"
+                    + "模块绑定会使旧验收和批准失效；主人完成绑定后必须重新验收、明确批准，并重启 JARVIS 才会加载。"
                     "只在模块源文件、工具名称和参数 schema 已通过审阅且 SHA-256 匹配时提供命令；缺少依据时明确标记阻塞。"
                 )
     if (
