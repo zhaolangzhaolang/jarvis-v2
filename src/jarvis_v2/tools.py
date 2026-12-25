@@ -41,8 +41,9 @@ def _validate_capability_tool_parameters(value: object) -> dict:
         or len(properties) > 20
         or value.get("additionalProperties") is not False
         or not isinstance(required, list)
+        or any(not isinstance(name, str) for name in required)
         or len(required) != len(set(required))
-        or any(not isinstance(name, str) or name not in properties for name in required)
+        or any(name not in properties for name in required)
     ):
         raise ValueError("TOOL_PARAMETERS 必须定义 object、properties、required，并关闭 additionalProperties")
     normalized = {"type": "object", "properties": {}, "required": list(required), "additionalProperties": False}
@@ -53,7 +54,7 @@ def _validate_capability_tool_parameters(value: object) -> dict:
         if not isinstance(raw, dict) or set(raw) - allowed_keys:
             raise ValueError(f"能力工具参数 {name} 使用了不支持的 schema 字段")
         kind = raw.get("type")
-        if kind not in {"string", "integer", "number", "boolean"}:
+        if not isinstance(kind, str) or kind not in {"string", "integer", "number", "boolean"}:
             raise ValueError(f"能力工具参数 {name} 仅支持 string、integer、number、boolean")
         prop = {"type": kind}
         if "description" in raw:
@@ -70,7 +71,10 @@ def _validate_capability_tool_parameters(value: object) -> dict:
                     raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
                 if kind == "integer" and (isinstance(choice, bool) or not isinstance(choice, int)):
                     raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
-                if kind == "number" and (isinstance(choice, bool) or not isinstance(choice, (int, float))):
+                if kind == "number" and (
+                    isinstance(choice, bool) or not isinstance(choice, (int, float))
+                    or not math.isfinite(choice)
+                ):
                     raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
                 if kind == "boolean" and not isinstance(choice, bool):
                     raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
