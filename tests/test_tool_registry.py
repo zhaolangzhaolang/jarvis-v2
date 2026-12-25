@@ -971,6 +971,12 @@ class ToolRegistryTests(unittest.TestCase):
                 tools.call_from_model("hello_world", {"name": "JARVIS"}),
                 "Hello, JARVIS",
             )
+            registry.record_verification(
+                "hello_capability", "1.0", target="tests/test_hello.py",
+                status="failed", exit_code=1, duration_seconds=1,
+            )
+            with self.assertRaisesRegex(PermissionError, "未获主人批准"):
+                tools.call_from_model("hello_world", {"name": "JARVIS"})
             spec = next(
                 item["function"] for item in tools.model_tool_specs()
                 if item["function"]["name"] == "hello_world"
