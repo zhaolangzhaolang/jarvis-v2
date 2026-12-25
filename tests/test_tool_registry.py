@@ -982,6 +982,8 @@ class ToolRegistryTests(unittest.TestCase):
                     tools.call_from_model("hello_world", {"name": "JARVIS", "extra": True})
                 with self.assertRaisesRegex(ValueError, "长度超出"):
                     tools.call_from_model("hello_world", {"name": ""})
+                with self.assertRaisesRegex(ValueError, "类型必须是 string"):
+                    tools.call_from_model("hello_world", {"name": 123})
                 registry.record_verification(
                     "hello_capability", "1.0", target="tests/test_hello.py",
                     status="failed", exit_code=1, duration_seconds=1,
