@@ -54,6 +54,7 @@ class AgentOrchestrator:
             str(item.get("capability_id")) for item in linked
             if isinstance(item, dict) and isinstance(item.get("capability_id"), str)
         ]
+        registry = getattr(self.growth_engine, "capability_registry", None)
         for existing in self.task_store.list_tasks(limit=100):
             context = existing.get("context")
             if isinstance(context, dict) and (
@@ -85,7 +86,6 @@ class AgentOrchestrator:
             "proposal_text": proposal_text,
             "capability_verification_step_index": 4,
         })
-        registry = getattr(self.growth_engine, "capability_registry", None)
         if registry is not None:
             for capability_id in dict.fromkeys(capability_names):
                 registry.link_development_task(capability_id, task["id"])
