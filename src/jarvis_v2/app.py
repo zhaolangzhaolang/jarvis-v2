@@ -1458,8 +1458,10 @@ def main() -> None:
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
     try:
         loaded_capabilities = tools.load_approved_capabilities(capability_registry)
-        if loaded_capabilities:
-            print("JARVIS: 已加载主人批准的本地能力工具：" + ", ".join(loaded_capabilities))
+        if isinstance(loaded_capabilities, list) and loaded_capabilities:
+            print("JARVIS: 已加载主人批准的本地能力工具：" + ", ".join(
+                name for name in loaded_capabilities if isinstance(name, str)
+            ))
             print("JARVIS: 扩展模块是受信任的本地 Python 代码，在当前进程权限内运行；不提供独立沙箱隔离。")
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"JARVIS: 本地能力模块加载受阻；基础工具仍可使用：{exc}")
