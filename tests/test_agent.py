@@ -174,6 +174,11 @@ class AgentOrchestratorTests(unittest.TestCase):
             self.assertEqual(saved["steps"][4]["execution_policy"], "read_only_evidence")
             self.assertEqual(saved["context"]["type"], "capability_proposal")
             self.assertEqual(saved["context"]["proposal_id"], "proposal-123")
+            self.assertEqual(saved["context"]["capability_ids"], ["browser"])
+            self.assertEqual(
+                saved["context"]["capability_versions"]["browser"],
+                registry.get("browser").get("version"),
+            )
             self.assertIn("增加本地浏览器自动化能力", saved["goal"])
             self.assertEqual(registry.get("browser")["development_task_id"], first["task_id"])
             self.assertEqual(registry.get("browser")["development_task_history"], [first["task_id"]])
