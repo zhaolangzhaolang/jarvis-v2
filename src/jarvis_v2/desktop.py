@@ -516,6 +516,21 @@ def dashboard_snapshot(
                 f"{item.get('name') or item.get('capability_id', '未命名能力')} "
                 f"[{item.get('verification_status', 'not_verified')}]"
             )
+            verification = item.get("verification")
+            if isinstance(verification, dict):
+                target = str(verification.get("target") or "验收目标未记录")[:72]
+                status = str(verification.get("status") or "unknown")[:24]
+                cap_lines.append(f"      LAST CHECK: {status} / {target}")
+                follow_up = verification.get("follow_up")
+                if isinstance(follow_up, dict):
+                    action = str(follow_up.get("next_action") or "")[:100]
+                    investigation_id = follow_up.get("investigation_task_id")
+                    if investigation_id:
+                        cap_lines.append(f"      INVESTIGATION TASK: {str(investigation_id)[:80]}")
+                    if action:
+                        cap_lines.append(f"      NEXT ACTION: {action}")
+            elif item.get("status") == "available" and item.get("verification_status") != "passed":
+                cap_lines.append("      WARNING: 当前能力没有通过的版本验收记录")
         capability_text = "\n".join(cap_lines)
     except Exception as exc:
         capability_text = f"能力数据暂不可读：{type(exc).__name__}"

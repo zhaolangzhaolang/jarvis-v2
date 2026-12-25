@@ -72,7 +72,16 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         capabilities.list_capabilities.side_effect = [
             [{
                 "capability_id": "memory-search", "name": "记忆检索",
-                "status": "available", "verification_status": "passed",
+                "status": "available", "verification_status": "failed",
+                "verification": {
+                    "target": "tests/test_memory.py::TestSearch",
+                    "status": "failed",
+                    "follow_up": {
+                        "status": "investigation_required",
+                        "next_action": "检查失败测试并确认根因。",
+                        "investigation_task_id": "task-investigate-1",
+                    },
+                },
             }],
             [
                 {"status": "available", "verification_status": "passed"},
@@ -91,6 +100,9 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         self.assertIn("REPORT: 已完成只读接口检查", rendered["tasks"])
         self.assertIn("REGISTERED 2", rendered["capabilities"])
         self.assertIn("记忆检索", rendered["capabilities"])
+        self.assertIn("LAST CHECK: failed / tests/test_memory.py::TestSearch", rendered["capabilities"])
+        self.assertIn("INVESTIGATION TASK: task-investigate-1", rendered["capabilities"])
+        self.assertIn("NEXT ACTION: 检查失败测试并确认根因。", rendered["capabilities"])
         self.assertIn("LONG-TERM FACTS  12", rendered["memory"])
         self.assertIn("TASKS 1  /  STEPS 2", rendered["operations"])
         self.assertIn("ACTIVE 1", rendered["operations"])
