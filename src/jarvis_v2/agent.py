@@ -74,6 +74,11 @@ class AgentOrchestrator:
         goal_match = re.search(r"^## 目标\s*\n(.+)$", proposal_text, re.MULTILINE)
         proposal_goal = goal_match.group(1).strip() if goal_match else display_name
         goal = f"开发能力：{display_name}（提案 {proposal_id}）— {proposal_goal[:300]}"
+        unique_capability_ids = list(dict.fromkeys(capability_names))
+        capability_versions = {}
+        if registry is not None:
+            for capability_id in unique_capability_ids:
+                capability_versions[capability_id] = registry.get(capability_id).get("version")
         steps = [
             "只读检查当前 Windows 优先架构、相关源码、现有工具接口与依赖，确认能力缺口仍然存在。",
             "制定最小实现方案，明确输入输出、错误处理、权限边界和可替换接口；记录验收标准。",
@@ -88,6 +93,8 @@ class AgentOrchestrator:
                 "type": "capability_proposal",
                 "proposal_id": proposal_id,
                 "proposal_text": proposal_text,
+                "capability_ids": unique_capability_ids,
+                "capability_versions": capability_versions,
                 "capability_verification_step_index": 4,
             },
             step_dependencies={
