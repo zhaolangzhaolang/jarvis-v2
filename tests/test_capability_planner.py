@@ -11,7 +11,6 @@ class CapabilityPlannerTests(unittest.TestCase):
             {"type": "function", "function": {"name": "read_file", "description": "读取文件"}},
             {"type": "function", "function": {"name": "search_files", "description": "搜索工作区文件"}},
             {"type": "function", "function": {"name": "analyze_project", "description": "分析项目结构"}},
-            {"type": "function", "function": {"name": "workspace_evidence_brief", "description": "构建工作区结构和关键词搜索证据简报"}},
             {"type": "function", "function": {"name": "workspace", "description": "查看工作区目录"}},
             {"type": "function", "function": {"name": "run_tests", "description": "运行测试"}},
             {"type": "function", "function": {"name": "calc", "description": "计算数学表达式"}},
