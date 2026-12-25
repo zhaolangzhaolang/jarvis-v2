@@ -2928,6 +2928,24 @@ def main() -> None:
                             print("JARVIS: 只有完整批次测试通过且所有文件哈希匹配，才满足第 3 步的 file_batch 证据；仍需主人 /task-verify 和 /task-confirm。")
                         except (ValueError, OSError, TypeError, json.JSONDecodeError) as verification_error:
                             print(f"JARVIS: 批次已关联，但写入后哈希核验失败；该步骤不能视为已验收：{verification_error}")
+                        try:
+                            verification = json.loads(tools.verify_file_deliverables(
+                                task_context.get("task_id"), task_context.get("step_index"),
+                            ))
+                            print(
+                                "JARVIS: 批次写入后只读 SHA-256 核验："
+                                f"{verification.get('status', 'unknown')}；"
+                                f"文件数：{len(verification.get('files', []))}。"
+                            )
+                            for item in verification.get("files", []):
+                                if isinstance(item, dict):
+                                    print(
+                                        f"  {item.get('status', 'unknown')}：{item.get('path', 'unknown')}；"
+                                        f"当前 SHA-256：{item.get('current_sha256') or '不可读取'}"
+                                    )
+                            print("JARVIS: 只有完整批次测试通过且所有文件哈希匹配，才满足第 3 步的 file_batch 证据；仍需主人 /task-verify 和 /task-confirm。")
+                        except (ValueError, OSError, TypeError, json.JSONDecodeError) as verification_error:
+                            print(f"JARVIS: 批次已关联，但写入后哈希核验失败；该步骤不能视为已验收：{verification_error}")
                 except (ValueError, OSError, TypeError, json.JSONDecodeError) as link_error:
                     print(f"JARVIS: 批次已执行，但关联回原任务失败：{link_error}")
             except Exception as exc:
