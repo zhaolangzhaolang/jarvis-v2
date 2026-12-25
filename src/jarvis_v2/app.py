@@ -245,7 +245,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
             })
             return summary
     if tool_name == "write_file":
-        path_match = re.search(r"^已修改：([^\\r\\n]+)", raw, re.MULTILINE)
+        path_match = re.search(r"^已修改：([^\\r\n]+)", raw, re.MULTILINE)
         hashes = re.findall(r"(?:原文件|新文件) SHA-256：([0-9a-fA-F]{64})", raw)
         if path_match and len(hashes) == 2:
             summary.update({
@@ -891,11 +891,11 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                 ),
             }
             prompt += (
-                "\\n\\n能力成长最终审阅：第 3 步主人批准批次的持久化执行与哈希证据如下（仅为证据摘要，不代表语义验收）：\\n"
+                "\n\n能力成长最终审阅：第 3 步主人批准批次的持久化执行与哈希证据如下（仅为证据摘要，不代表语义验收）：\n"
                 + json.dumps(batch_summary, ensure_ascii=False, allow_nan=False)[:5000]
             )
         prompt += (
-            "\\n在形成最终报告前，必须调用 verify_file_deliverables，参数 task_id="
+            "\n在形成最终报告前，必须调用 verify_file_deliverables，参数 task_id="
             + json.dumps(str(task.get("id", "")))
             + "、step_index=3，对第 3 步关联的最新主人批准批次重新执行只读 SHA-256 核验。"
             "该调用会把最新核验结果持久化回第 3 步原批次。若状态不是 matched，明确报告阻塞/不匹配，不得建议能力验收通过。"
@@ -2910,24 +2910,6 @@ def main() -> None:
                             },
                         )
                         print("JARVIS: 已将多文件批次结果关联回原任务步骤；步骤仍需主人使用 /task-confirm 核验完成。")
-                        try:
-                            verification = json.loads(tools.verify_file_deliverables(
-                                task_context.get("task_id"), task_context.get("step_index"),
-                            ))
-                            print(
-                                "JARVIS: 批次写入后只读 SHA-256 核验："
-                                f"{verification.get('status', 'unknown')}；"
-                                f"文件数：{len(verification.get('files', []))}。"
-                            )
-                            for item in verification.get("files", []):
-                                if isinstance(item, dict):
-                                    print(
-                                        f"  {item.get('status', 'unknown')}：{item.get('path', 'unknown')}；"
-                                        f"当前 SHA-256：{item.get('current_sha256') or '不可读取'}"
-                                    )
-                            print("JARVIS: 只有完整批次测试通过且所有文件哈希匹配，才满足第 3 步的 file_batch 证据；仍需主人 /task-verify 和 /task-confirm。")
-                        except (ValueError, OSError, TypeError, json.JSONDecodeError) as verification_error:
-                            print(f"JARVIS: 批次已关联，但写入后哈希核验失败；该步骤不能视为已验收：{verification_error}")
                         try:
                             verification = json.loads(tools.verify_file_deliverables(
                                 task_context.get("task_id"), task_context.get("step_index"),
