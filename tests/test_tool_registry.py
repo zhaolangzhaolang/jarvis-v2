@@ -951,6 +951,7 @@ class ToolRegistryTests(unittest.TestCase):
                 "}\n"
                 "def invoke(arguments):\n"
                 "    return 'Hello, ' + arguments['name']\n",
+                encoding="utf-8",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
             registry.register(
