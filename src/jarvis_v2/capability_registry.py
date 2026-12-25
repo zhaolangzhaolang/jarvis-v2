@@ -376,7 +376,10 @@ class CapabilityRegistry:
             raise ValueError("模块路径无效")
         from .workspace import workspace_root
         root = workspace_root()
-        capabilities_root = (root / "capabilities").resolve()
+        raw_capabilities_root = root / "capabilities"
+        if raw_capabilities_root.is_symlink():
+            raise ValueError("工作区 capabilities 目录不能是符号链接")
+        capabilities_root = raw_capabilities_root.resolve()
         raw_candidate = root / module_path
         if raw_candidate.is_symlink():
             raise ValueError("能力模块不能是符号链接")
