@@ -81,12 +81,34 @@ class AgentOrchestrator:
             "运行最小相关测试并记录结构化结果；单次测试超过 300 秒按异常处理，不得判定通过。",
             "汇总文件变更、测试证据、未解决风险和 Windows 使用方式，等待主人审阅与能力验收批准。",
         ]
-        task = self.task_store.create(goal, steps, context={
-            "type": "capability_proposal",
-            "proposal_id": proposal_id,
-            "proposal_text": proposal_text,
-            "capability_verification_step_index": 4,
-        })
+        task = self.task_store.create(
+            goal,
+            steps,
+            context={
+                "type": "capability_proposal",
+                "proposal_id": proposal_id,
+                "proposal_text": proposal_text,
+                "capability_verification_step_index": 4,
+            },
+            step_dependencies={
+                2: [1],
+                3: [2],
+                4: [3],
+                5: [4],
+            },
+            step_evidence_requirements={
+                1: ["file_inspection"],
+                2: ["file_inspection"],
+                3: ["file_write"],
+                4: ["test_report"],
+                5: ["file_inspection"],
+            },
+            step_execution_policies={
+                1: "read_only_evidence",
+                2: "read_only_evidence",
+                5: "read_only_evidence",
+            },
+        )
         if registry is not None:
             for capability_id in dict.fromkeys(capability_names):
                 if registry.get(capability_id).get("development_task_id") != task["id"]:

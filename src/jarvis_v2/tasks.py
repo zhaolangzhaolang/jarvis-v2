@@ -106,6 +106,7 @@ class TaskStore:
         self, goal: str, steps: list[str], context: dict | None = None,
         priority: str = "normal", step_dependencies: dict[int, list[int]] | None = None,
         step_evidence_requirements: dict[int, list[str]] | None = None,
+        step_execution_policies: dict[int, str] | None = None,
     ) -> dict:
         goal = goal.strip() if isinstance(goal, str) else ""
         if context is not None:
@@ -169,6 +170,18 @@ class TaskStore:
             ):
                 raise ValueError("步骤证据要求必须是去重后的 test_report、file_write、file_inspection、webpage_read、file_batch、file_content、document_delivery 非空列表")
             normalized_evidence_requirements[step_index] = list(required)
+        execution_policies = {} if step_execution_policies is None else step_execution_policies
+        if not isinstance(execution_policies, dict):
+            raise ValueError("步骤执行策略必须是步骤编号到策略名称的对象")
+        normalized_execution_policies = {}
+        for step_index, policy in execution_policies.items():
+            if (
+                isinstance(step_index, bool) or not isinstance(step_index, int)
+                or not 1 <= step_index <= len(steps)
+                or policy != "read_only_evidence"
+            ):
+                raise ValueError("步骤执行策略仅允许有效步骤使用 read_only_evidence")
+            normalized_execution_policies[step_index] = policy
         tasks = self._read()
         task = {
             "id": uuid.uuid4().hex[:12],
@@ -184,6 +197,8 @@ class TaskStore:
                     "depends_on": normalized_dependencies.get(index, []),
                     **({"required_evidence": normalized_evidence_requirements[index]}
                        if index in normalized_evidence_requirements else {}),
+                    **({"execution_policy": normalized_execution_policies[index]}
+                       if index in normalized_execution_policies else {}),
                     "status_history": [{"type": "status", "from": None, "to": "pending", "at": self._now()}],
                 }
                 for index, step in enumerate(steps, 1)
