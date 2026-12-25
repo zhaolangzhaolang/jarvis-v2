@@ -1,11 +1,13 @@
 """Small, explicit tool registry callable by the model."""
 from __future__ import annotations
 import ast
+import hashlib
+import importlib.util
 import json
 import operator
 import re
 from datetime import datetime
-from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change
+from .workspace import describe_workspace, read_workspace_file, search_workspace, write_workspace_file, inspect_workspace_file, preview_workspace_file_change, workspace_root
 from .project_analysis import analyze_project
 from .test_runner import run_workspace_tests
 from .repair_log import record_repair_tool_event, find_repair_experience, find_repair_patterns
@@ -45,6 +47,8 @@ class ToolRegistry:
         self.task_store = task_store or TaskStore()
         self.browser = BrowserController()
         self._pending_browser_action_plan: dict | None = None
+        self._dynamic_tool_names: set[str] = set()
+        self._dynamic_tool_specs: list[dict] = []
         self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "prepare_repair_batch": self.prepare_repair_batch, "prepare_document_delivery": self.prepare_document_delivery, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "get_global_ready_task_queue": self.get_global_ready_task_queue, "get_browser_task_context": self.get_browser_task_context, "verify_browser_evidence": self.verify_browser_evidence, "verify_file_deliverables": self.verify_file_deliverables, "verify_file_content_expectation": self.verify_file_content_expectation, "list_applications": self.list_applications, "open_application": self.open_application, "open_url": self.open_url, "read_webpage": self.read_webpage, "copy_to_clipboard": self.copy_to_clipboard, "browser_navigate": self.browser_navigate, "browser_inspect": self.browser_inspect, "browser_inspect_controls": self.browser_inspect_controls, "prepare_browser_action_plan": self.prepare_browser_action_plan, "browser_click_link": self.browser_click_link, "close_browser": self.close_browser}
 
     def search_memory(self, query: str, limit: int = 5) -> str:
@@ -541,12 +545,114 @@ class ToolRegistry:
         self._pending_browser_action_plan = None
         return self.browser.close()
 
+    def load_approved_capabilities(self, capability_registry) -> list[str]:
+        """Load only exact-hash local modules whose capability version is owner-approved."""
+        loaded = []
+        root = workspace_root()
+        capability_root = (root / "capabilities").resolve()
+        for item in capability_registry.list_capabilities(limit=200):
+            if (
+                item.get("status") != "available"
+                or item.get("verification_status") != "passed"
+                or not item.get("owner_approved_at")
+            ):
+                continue
+            dependencies = item.get("dependencies", [])
+            if not isinstance(dependencies, list):
+                continue
+            dependencies_ready = True
+            for dependency_id in dependencies:
+                try:
+                    dependency = capability_registry.get(dependency_id)
+                except (ValueError, OSError):
+                    dependencies_ready = False
+                    break
+                if (
+                    dependency.get("status") != "available"
+                    or dependency.get("verification_status") != "passed"
+                    or not dependency.get("owner_approved_at")
+                ):
+                    dependencies_ready = False
+                    break
+            if not dependencies_ready:
+                continue
+            module_path = item.get("runtime_module_path")
+            expected_digest = item.get("runtime_module_sha256")
+            tool_name = item.get("runtime_tool_name")
+            description = item.get("runtime_tool_description")
+            if not all(isinstance(value, str) and value for value in (
+                module_path, expected_digest, tool_name, description,
+            )):
+                continue
+            if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", tool_name):
+                continue
+            if tool_name in self._tools:
+                continue
+            source_path = root / module_path
+            if source_path.is_symlink():
+                continue
+            try:
+                resolved = source_path.resolve(strict=True)
+                resolved.relative_to(capability_root)
+            except (OSError, ValueError):
+                continue
+            if not resolved.is_file() or resolved.suffix.lower() != ".py":
+                continue
+            try:
+                source = resolved.read_bytes()
+            except OSError:
+                continue
+            actual_digest = hashlib.sha256(source).hexdigest()
+            if actual_digest != expected_digest:
+                continue
+            module_name = "_jarvis_capability_" + re.sub(r"[^a-zA-Z0-9_]", "_", item["capability_id"])
+            spec = importlib.util.spec_from_file_location(module_name, resolved)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            try:
+                spec.loader.exec_module(module)
+            except Exception:
+                continue
+            invoke = getattr(module, "invoke", None)
+            if not callable(invoke):
+                continue
+
+            def handler(arguments, _invoke=invoke):
+                if not isinstance(arguments, dict):
+                    raise ValueError("能力模块参数必须是 JSON 对象")
+                result = _invoke(arguments)
+                if not isinstance(result, str):
+                    raise ValueError("能力模块 invoke(arguments) 必须返回文本")
+                if len(result) > 20000:
+                    raise ValueError("能力模块返回内容超过 20000 字符")
+                return result
+
+            self._tools[tool_name] = handler
+            self._dynamic_tool_names.add(tool_name)
+            self._dynamic_tool_specs.append({
+                "type": "function",
+                "function": {
+                    "name": tool_name,
+                    "description": description,
+                    "parameters": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": True,
+                    },
+                },
+            })
+            loaded.append(tool_name)
+        return loaded
+
     def names(self) -> list[str]:
         return sorted(self._tools)
 
     def call(self, name: str, argument: str | dict = "") -> str:
         if name not in self._tools:
             raise KeyError(f"未授权或不存在的工具：{name}")
+        if name in self._dynamic_tool_names:
+            return self._tools[name](argument)
 
         if name == "verify_browser_evidence":
             if not isinstance(argument, dict):
@@ -696,7 +802,7 @@ class ToolRegistry:
         return result
 
     def model_tool_specs(self) -> list[dict]:
-        return [
+        specs = [
             {"type": "function", "function": {"name": "search_memory", "description": "搜索较早的持久化对话记忆，查找当前20条上下文之外的历史信息；可指定返回条数", "parameters": {"type": "object", "properties": {"query": {"type": "string", "description": "要查找的关键词或短语，1到200个字符"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "最多返回多少条匹配记录，默认5条"}}, "required": ["query"], "additionalProperties": False}}},
 
             {"type": "function", "function": {"name": "remember_fact", "description": "将候选长期目标、稳定偏好或重要事实生成待主人批准的新增/更新提案；此工具调用不会直接写入记忆，必须由主人输入 /fact-approve 确认；使用简洁稳定的 key，避免保存临时信息或敏感信息", "parameters": {"type": "object", "properties": {"key": {"type": "string", "description": "稳定记忆标识，例如 project_goal"}, "content": {"type": "string", "description": "需要长期保留的事实，最多1000字符"}, "category": {"type": "string", "enum": ["goal", "preference", "experience", "person", "other"], "description": "记忆分类，默认 other"}}, "required": ["key", "content"], "additionalProperties": False}}},
@@ -738,8 +844,11 @@ class ToolRegistry:
             {"type": "function", "function": {"name": "prepare_document_delivery", "description": "创建独立文档交付提案，支持 Markdown、文本、CSV、JSON；先展示完整 diff 并等待主人本地终端输入 /approve-document 授权码；不会运行代码测试，也不会直接写文件。新建文件 expected_sha256 使用 NEW_FILE，修改已有文件须先 inspect_file 并传入 SHA-256。若属于当前任务步骤，必须同时传入 task_id 和 step_index，将审批结果绑定到本次执行尝试。", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string", "default": "NEW_FILE"}, "task_id": {"type": "string", "description": "可选：关联当前任务步骤；必须与 step_index 同时提供"}, "step_index": {"type": "integer", "minimum": 1, "description": "可选：当前任务步骤编号；必须与 task_id 同时提供"}}, "required": ["path", "content"], "additionalProperties": False}}},
             {"type": "function", "function": {"name": "prepare_repair_batch", "description": "把同一开发任务的 1 到 20 个文件合并为一个待审批提案；每项包含 path、content、expected_sha256（新建文件使用 NEW_FILE，修改文件使用 inspect_file 返回的 SHA-256）。一次展示所有 unified diff；模型只暂存不写入，只有主人在本地终端输入 /approve-repair-batch 授权码才执行。执行前会预检全部文件；中途失败会报告部分写入，不自动回滚或重试。", "parameters": {"type": "object", "properties": {"changes": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "expected_sha256": {"type": "string"}}, "required": ["path", "content", "expected_sha256"], "additionalProperties": False}}, "test_target": {"type": "string", "description": "批次全部写入后运行一次的验证目标；支持 all、单个 test_*.py 或 file.py::Class::test_method"}}, "required": ["changes", "test_target"], "additionalProperties": False}}},
         ]
+        return specs + list(self._dynamic_tool_specs)
 
     def call_from_model(self, name: str, arguments: dict) -> str:
+        if name in self._dynamic_tool_names:
+            return self.call(name, arguments)
         if name == "search_memory":
             query = arguments.get("query")
             if not isinstance(query, str):
