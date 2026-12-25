@@ -1846,6 +1846,20 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         self.assertIn("不得尝试其他工具", prompt)
         self.assertNotIn("prepare_document_delivery", prompt)
 
+    def test_evidence_collection_prompt_requires_bounded_evidence_linked_report(self):
+        prompt = app.build_task_step_prompt(
+            {"id": "task-evidence-report", "goal": "调查项目问题"},
+            {"index": 2, "description": "检查相关源码",
+             "execution_policy": "read_only_evidence"},
+        )
+        self.assertIn("简洁的调查报告", prompt)
+        self.assertIn("结论、已检查文件、关键发现、依据、未知/未确认、建议下一步", prompt)
+        self.assertIn("inspect_file 实际成功读取的路径", prompt)
+        self.assertIn("SHA-256", prompt)
+        self.assertIn("不要粘贴文件正文", prompt)
+        self.assertIn("不是独立证据", prompt)
+        self.assertIn("约 900 个中文字符以内", prompt)
+
     def test_task_prompt_includes_saved_owner_answers_without_granting_authority(self):
         prompt = app.build_task_step_prompt(
             {"id": "task-1", "goal": "调查资料", "plan_proposals": [{
