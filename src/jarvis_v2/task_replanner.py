@@ -173,7 +173,7 @@ class BrainTaskReplanner:
             '"required_evidence":["file_inspection"],"target_paths":["src/example.py"]}],"questions":[]}。'
             "只有确实需要改变后续计划时才选择 revise_plan，并提出最多10个 proposed_steps。"
             "当判断为 gather_evidence 时，可提出最多10个 evidence_steps，且目前仅限本地只读文件调查；"
-            "普通本地只读证据收集步骤的 required_evidence 只能使用 file_inspection；每一步必须提供 target_paths，且只能列出本次搜索摘要中的相关 matched_paths，最多10个；系统会将其绑定为证据目标路径，只有 inspect_file 实际读取到其中一个目标路径才算满足证据要求。file_batch 仅适用于已有主人批准批次的核验，file_content 仅适用于主人明确确认的交付文本验收，不得用于通用文件调查。"
+            "普通本地只读证据收集步骤的 required_evidence 只能使用 file_inspection；每一步必须提供 target_paths，且只能列出本次成功工作区搜索摘要中的相关 matched_paths，最多10个；系统会强制校验每个目标路径都来自本次成功的 search_files 结果，再将其绑定为证据目标路径；只有 inspect_file 实际读取到其中一个目标路径才算满足证据要求。file_batch 仅适用于已有主人批准批次的核验，file_content 仅适用于主人明确确认的交付文本验收，不得用于通用文件调查。"
             "不得提出网页读取、网络访问、测试/命令执行、文件写入、应用启动或其他外部状态变更。"
             "这些步骤必须经主人单独审阅批准后才会追加到任务计划；批准后仍受只读工具白名单约束。"
             "其他 decision 不得包含步骤。"
@@ -236,6 +236,28 @@ class BrainTaskReplanner:
             raise ValueError("大脑返回的新增步骤数量无效")
         if not isinstance(evidence_steps, list) or len(evidence_steps) > 10:
             raise ValueError("大脑返回的证据收集步骤数量无效")
+        if decision == "gather_evidence" and evidence_steps:
+            available_targets = {
+                path
+                for outcome in _tool_outcome_summary(attempt.get("tool_events", []))
+                if (
+                    outcome.get("tool_name") == "search_files"
+                    and outcome.get("call_status") == "success"
+                    and outcome.get("result_kind") == "workspace_search"
+                    and outcome.get("operation_status") in {"searched", "incomplete"}
+                )
+                for path in outcome.get("matched_paths", [])
+            }
+            for item in evidence_steps:
+                target_paths = item.get("target_paths") if isinstance(item, dict) else None
+                if (
+                    not isinstance(target_paths, list) or not target_paths
+                    or any(
+                        not isinstance(path, str) or path not in available_targets
+                        for path in target_paths
+                    )
+                ):
+                    raise ValueError("证据收集目标路径必须来自本次成功的工作区搜索结果")
         if decision == "gather_evidence" and proposed_steps:
             raise ValueError("gather_evidence 只能使用 evidence_steps")
         if decision != "gather_evidence" and evidence_steps:
