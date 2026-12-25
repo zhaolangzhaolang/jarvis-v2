@@ -1889,6 +1889,49 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         self.assertIn("严禁调用 write_file", prompt)
         self.assertIn("不得把批次预览", prompt)
 
+    def test_capability_final_review_rechecks_batch_hashes_and_uses_persisted_evidence(self):
+        prompt = app.build_task_step_prompt(
+            {
+                "id": "task-capability-final",
+                "goal": "开发本地能力",
+                "context": {"type": "capability_proposal", "proposal_id": "proposal-final"},
+                "steps": [{
+                    "index": 3,
+                    "owner_approved_repair_batches": [{
+                        "approval_id": "approval-final",
+                        "batch_id": "batch-final",
+                        "status": "verified",
+                        "verification_target": "tests/test_feature.py::test_feature",
+                        "files": [{
+                            "path": "src/jarvis_v2/feature.py",
+                            "operation": "create",
+                            "proposed_sha256": "a" * 64,
+                            "write_status": "written",
+                        }],
+                        "latest_verification": {
+                            "status": "matched",
+                            "batch_status": "verified",
+                            "verified_at": "2026-12-25T00:00:00Z",
+                            "read_only": True,
+                            "files": [{
+                                "path": "src/jarvis_v2/feature.py",
+                                "expected_sha256": "a" * 64,
+                                "current_sha256": "a" * 64,
+                                "status": "matched",
+                            }],
+                        },
+                    }],
+                }],
+            },
+            {"index": 5, "description": "汇总实现与验收证据",
+        )
+        self.assertIn("approval-final", prompt)
+        self.assertIn("batch-final", prompt)
+        self.assertIn("verify_file_deliverables", prompt)
+        self.assertIn("step_index=3", prompt)
+        self.assertIn("重新执行只读 SHA-256 核验", prompt)
+        self.assertIn("哈希匹配只证明当前字节", prompt)
+
     def test_evidence_collection_prompt_forbids_mutating_tools_and_actions(self):
         prompt = app.build_task_step_prompt(
             {"id": "task-evidence", "goal": "补充证据"},
