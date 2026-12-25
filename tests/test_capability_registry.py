@@ -195,17 +195,16 @@ class TestCapabilityRegistry(unittest.TestCase):
                     "windows_core", module_path="capabilities/hello.py",
                     tool_name="hello_world", description="Say hello",
                 )
+                with self.assertRaisesRegex(ValueError, "capabilities"):
+                    self.registry.bind_runtime_module(
+                        "windows_core", module_path="../outside.py",
+                        tool_name="outside_tool", description="Outside",
+                    )
         self.assertEqual(bound["runtime_module_sha256"], digest)
         self.assertEqual(bound["runtime_tool_name"], "hello_world")
         self.assertEqual(bound["status"], "planned")
         self.assertEqual(bound["verification_status"], "not_verified")
         self.assertIsNone(bound["owner_approved_at"])
-        with self.assertRaisesRegex(ValueError, "capabilities"):
-            with patch.dict(os.environ, {"JARVIS_WORKSPACE": workspace}):
-                self.registry.bind_runtime_module(
-                    "windows_core", module_path="../outside.py",
-                    tool_name="outside_tool", description="Outside",
-                )
 
     def test_register_and_restart_persist_metadata(self):
         item = self.register()
