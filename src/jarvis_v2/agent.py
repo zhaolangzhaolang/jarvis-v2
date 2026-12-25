@@ -63,7 +63,8 @@ class AgentOrchestrator:
             ):
                 if registry is not None:
                     for capability_id in dict.fromkeys(capability_names):
-                        registry.link_development_task(capability_id, existing["id"])
+                        if registry.get(capability_id).get("development_task_id") != existing["id"]:
+                            registry.link_development_task(capability_id, existing["id"])
                 return {"status": "task_reused", "task_id": existing["id"]}
 
         proposal_text = path.read_text(encoding="utf-8")
@@ -88,7 +89,8 @@ class AgentOrchestrator:
         })
         if registry is not None:
             for capability_id in dict.fromkeys(capability_names):
-                registry.link_development_task(capability_id, task["id"])
+                if registry.get(capability_id).get("development_task_id") != task["id"]:
+                    registry.link_development_task(capability_id, task["id"])
         return {"status": "task_created", "task_id": task["id"], "step_count": len(steps)}
 
     def run_one_step(
