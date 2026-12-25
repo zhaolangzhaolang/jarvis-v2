@@ -37,6 +37,7 @@ class AgentOrchestrator:
         if (
             not isinstance(proposal_id, str) or not proposal_id.strip()
             or Path(proposal_id).name != proposal_id
+            or "/" in proposal_id or chr(92) in proposal_id
             or not isinstance(proposal_path, str) or not proposal_path.strip()
         ):
             return None
@@ -53,7 +54,6 @@ class AgentOrchestrator:
             str(item.get("capability_id")) for item in linked
             if isinstance(item, dict) and isinstance(item.get("capability_id"), str)
         ]
-        registry = getattr(self.growth_engine, "capability_registry", None)
         for existing in self.task_store.list_tasks(limit=100):
             context = existing.get("context")
             if isinstance(context, dict) and (
