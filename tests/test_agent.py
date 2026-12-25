@@ -169,7 +169,7 @@ class AgentOrchestratorTests(unittest.TestCase):
             self.assertEqual(saved["steps"][4]["required_evidence"], ["file_inspection"])
             self.assertEqual(saved["steps"][0]["execution_policy"], "read_only_evidence")
             self.assertEqual(saved["steps"][1]["execution_policy"], "read_only_evidence")
-            self.assertNotIn("execution_policy", saved["steps"][2])
+            self.assertEqual(saved["steps"][2]["execution_policy"], "owner_approved_repair_proposal")
             self.assertNotIn("execution_policy", saved["steps"][3])
             self.assertEqual(saved["steps"][4]["execution_policy"], "read_only_evidence")
             self.assertEqual(saved["context"]["type"], "capability_proposal")

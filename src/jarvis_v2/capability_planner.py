@@ -133,6 +133,15 @@ class CapabilityPlanner:
             # step description. The policy remains bounded by the hard allowlist.
             available = set(plan.get("available_tool_names", []))
             return sorted(available & _READ_ONLY_EVIDENCE_TOOLS)
+        if isinstance(step, dict) and step.get("execution_policy") == "owner_approved_repair_proposal":
+            # Capability implementation may prepare a single owner-reviewable
+            # batch, but must not gain direct write or test execution tools.
+            available = set(plan.get("available_tool_names", []))
+            allowed = {
+                "workspace", "read_file", "search_files", "inspect_file",
+                "analyze_project", "prepare_repair_batch",
+            }
+            return sorted(available & allowed)
         if plan.get("status") != "routed":
             # A recognized unsupported capability must not fall through to
             # ask_jarvis's unrestricted-tool mode (None).

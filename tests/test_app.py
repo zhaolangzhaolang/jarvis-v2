@@ -1865,6 +1865,30 @@ class TestCapabilityVerificationTaskReport(unittest.TestCase):
 
 
 class TestCapabilityProposalTaskPrompt(unittest.TestCase):
+    def test_capability_plan_step_requires_a_grounded_file_level_implementation_plan(self):
+        prompt = app.build_task_step_prompt(
+            {"id": "task-capability", "goal": "开发本地能力",
+             "context": {"type": "capability_proposal", "proposal_id": "proposal-1"}},
+            {"index": 2, "description": "制定最小实现方案",
+             "execution_policy": "read_only_evidence"},
+        )
+        self.assertIn("文件级的实现方案", prompt)
+        self.assertIn("工作区相对路径", prompt)
+        self.assertIn("最多规划 10 个文件", prompt)
+        self.assertIn("不准备或执行修复批次", prompt)
+
+    def test_capability_implementation_step_only_prepares_owner_approved_batch(self):
+        prompt = app.build_task_step_prompt(
+            {"id": "task-capability", "goal": "开发本地能力",
+             "context": {"type": "capability_proposal", "proposal_id": "proposal-1"}},
+            {"index": 3, "description": "根据批准方案准备多文件变更",
+             "execution_policy": "owner_approved_repair_proposal"},
+        )
+        self.assertIn("prepare_repair_batch", prompt)
+        self.assertIn("/approve-repair-batch", prompt)
+        self.assertIn("严禁调用 write_file", prompt)
+        self.assertIn("不得把批次预览", prompt)
+
     def test_evidence_collection_prompt_forbids_mutating_tools_and_actions(self):
         prompt = app.build_task_step_prompt(
             {"id": "task-evidence", "goal": "补充证据"},

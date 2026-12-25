@@ -77,6 +77,18 @@ class CapabilityPlannerTests(unittest.TestCase):
         self.assertNotIn("run_tests", names)
         self.assertNotIn("open_application", names)
 
+    def test_owner_approved_repair_proposal_policy_only_allows_batch_preparation_and_inspection(self):
+        result = self.planner.plan("请修改多个代码文件并补充测试")
+        names = set(CapabilityPlanner.selected_tool_names(
+            result, {"execution_policy": "owner_approved_repair_proposal"},
+        ))
+        self.assertIn("inspect_file", names)
+        self.assertIn("prepare_repair_batch", names)
+        self.assertNotIn("write_file", names)
+        self.assertNotIn("prepare_repair_change", names)
+        self.assertNotIn("run_tests", names)
+        self.assertNotIn("open_application", names)
+
     def test_capability_development_routes_to_approval_based_repair_tools(self):
         result = self.planner.plan(
             "开发能力：本地浏览器读取；在主人批准具体代码变更后实现能力，并补充针对性测试"
