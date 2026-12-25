@@ -30,7 +30,7 @@ passed its registered acceptance tests and the owner has explicitly approved the
 exact version. JARVIS rechecks approval, dependencies, path, and file hash on every
 tool invocation.
 
-The optional host context is intentionally narrow. Modules can call
+The host context is intentionally narrow. Modules can call
 `context.call_tool(name, argument)` only for local read-only tools:
 `workspace`, `read_file`, `search_files`, `inspect_file`, `analyze_project`,
 `search_memory`, `search_facts`, `related_facts`, `time`, and `calc`.
