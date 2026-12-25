@@ -98,13 +98,25 @@ class CapabilityPlanner:
                 ranked.append({"category": category, "score": len(hits),
                                "matched_keywords": hits[:5], "tools": candidates})
         ranked.sort(key=lambda item: (-item["score"], item["category"]))
-        gaps = [capability for capability, words in _UNAVAILABLE.items()
-                if any(word.casefold() in normalized for word in words)]
         raw_extension_names = getattr(self.tool_registry, "_dynamic_tool_names", set())
         extension_names = set(raw_extension_names) if isinstance(raw_extension_names, (set, list, tuple)) else set()
+        raw_extension_ids = getattr(self.tool_registry, "_dynamic_capability_ids", {})
+        extension_ids = raw_extension_ids if isinstance(raw_extension_ids, dict) else {}
         extension_tools = [
-            {"name": name, "description": str(available[name].get("description", ""))[:240]}
+            {
+                "name": name,
+                "capability_id": str(extension_ids.get(name, ""))[:80],
+                "description": str(available[name].get("description", ""))[:240],
+            }
             for name in sorted(extension_names & set(available))
+        ]
+        gaps = [
+            capability for capability, words in _UNAVAILABLE.items()
+            if any(word.casefold() in normalized for word in words)
+            and capability not in {
+                str(extension_ids.get(name, "")).casefold()
+                for name in extension_names
+            }
         ]
         return {
             "status": "routed" if ranked else "no_match",
