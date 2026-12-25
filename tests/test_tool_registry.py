@@ -943,9 +943,14 @@ class ToolRegistryTests(unittest.TestCase):
             capabilities.mkdir(parents=True)
             module = capabilities / "hello.py"
             module.write_text(
+                "TOOL_PARAMETERS = {\n"
+                "    'type': 'object',\n"
+                "    'properties': {'name': {'type': 'string', 'minLength': 1}},\n"
+                "    'required': ['name'],\n"
+                "    'additionalProperties': False,\n"
+                "}\n"
                 "def invoke(arguments):\n"
-                "    name = arguments.get('name', 'there')\n"
-                "    return 'Hello, ' + str(name)\n",
+                "    return 'Hello, ' + arguments['name']\n",
                 encoding="utf-8",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
@@ -971,6 +976,14 @@ class ToolRegistryTests(unittest.TestCase):
                     tools.call_from_model("hello_world", {"name": "JARVIS"}),
                     "Hello, JARVIS",
                 )
+                with self.assertRaisesRegex(ValueError, "缺少必需参数"):
+                    tools.call_from_model("hello_world", {})
+                with self.assertRaisesRegex(ValueError, "未声明参数"):
+                    tools.call_from_model("hello_world", {"name": "JARVIS", "extra": True})
+                with self.assertRaisesRegex(ValueError, "长度超出"):
+                    tools.call_from_model("hello_world", {"name": ""})
+                with self.assertRaisesRegex(ValueError, "类型必须是 string"):
+                    tools.call_from_model("hello_world", {"name": 123})
                 registry.record_verification(
                     "hello_capability", "1.0", target="tests/test_hello.py",
                     status="failed", exit_code=1, duration_seconds=1,
@@ -982,7 +995,9 @@ class ToolRegistryTests(unittest.TestCase):
                     if item["function"]["name"] == "hello_world"
                 )
                 self.assertEqual(spec["description"], "Greet a person")
-                self.assertTrue(spec["parameters"]["additionalProperties"])
+                self.assertFalse(spec["parameters"]["additionalProperties"])
+                self.assertEqual(spec["parameters"]["required"], ["name"])
+                self.assertEqual(spec["parameters"]["properties"]["name"]["type"], "string")
 
     def test_capability_module_hash_mismatch_is_not_loaded(self):
         from jarvis_v2.capability_registry import CapabilityRegistry
@@ -992,7 +1007,11 @@ class ToolRegistryTests(unittest.TestCase):
             capabilities = workspace / "capabilities"
             capabilities.mkdir(parents=True)
             module = capabilities / "hello.py"
-            module.write_text("def invoke(arguments):\n    return 'original'\n", encoding="utf-8")
+            module.write_text(
+                "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
+                "def invoke(arguments):\n    return 'original'\n",
+                encoding="utf-8",
+            )
             registry = CapabilityRegistry(Path(temp) / "home")
             registry.register(
                 "hello_capability", "Hello capability", "1.0", ["tests/test_hello.py"],
@@ -1007,7 +1026,11 @@ class ToolRegistryTests(unittest.TestCase):
                     status="passed", exit_code=0, duration_seconds=1,
                 )
                 registry.approve("hello_capability", "1.0")
-                module.write_text("def invoke(arguments):\n    return 'tampered'\n", encoding="utf-8")
+                module.write_text(
+                    "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
+                    "def invoke(arguments):\n    return 'tampered'\n",
+                    encoding="utf-8",
+                )
                 tools = ToolRegistry()
                 self.assertEqual(tools.load_approved_capabilities(registry), [])
             self.assertNotIn("hello_world", tools.names())

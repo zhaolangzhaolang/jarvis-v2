@@ -4,6 +4,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import math
 import operator
 import re
 from datetime import datetime
@@ -26,6 +27,115 @@ from .browser_task_plan import build_browser_action_plan
 
 _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow}
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+
+def _is_finite_number(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
+def _validate_capability_tool_parameters(value: object) -> dict:
+    """Accept a deliberately small JSON Schema subset for local capability tools."""
+    if not isinstance(value, dict) or set(value) - {"type", "properties", "required", "additionalProperties"}:
+        raise ValueError("TOOL_PARAMETERS 必须是受支持的 JSON 对象参数 schema")
+    properties = value.get("properties")
+    required = value.get("required", [])
+    if (
+        value.get("type") != "object"
+        or not isinstance(properties, dict)
+        or len(properties) > 20
+        or value.get("additionalProperties") is not False
+        or not isinstance(required, list)
+        or any(not isinstance(name, str) for name in required)
+        or len(required) != len(set(required))
+        or any(name not in properties for name in required)
+    ):
+        raise ValueError("TOOL_PARAMETERS 必须定义 object、properties、required，并关闭 additionalProperties")
+    normalized = {"type": "object", "properties": {}, "required": list(required), "additionalProperties": False}
+    allowed_keys = {"type", "description", "enum", "minLength", "maxLength", "minimum", "maximum"}
+    for name, raw in properties.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name):
+            raise ValueError("能力工具参数名称无效")
+        if not isinstance(raw, dict) or set(raw) - allowed_keys:
+            raise ValueError(f"能力工具参数 {name} 使用了不支持的 schema 字段")
+        kind = raw.get("type")
+        if not isinstance(kind, str) or kind not in {"string", "integer", "number", "boolean"}:
+            raise ValueError(f"能力工具参数 {name} 仅支持 string、integer、number、boolean")
+        prop = {"type": kind}
+        if "description" in raw:
+            description = raw["description"]
+            if not isinstance(description, str) or len(description) > 160:
+                raise ValueError(f"能力工具参数 {name} 的 description 无效")
+            prop["description"] = description
+        if "enum" in raw:
+            choices = raw["enum"]
+            if not isinstance(choices, list) or not choices or len(choices) > 50:
+                raise ValueError(f"能力工具参数 {name} 的 enum 必须是 1 到 50 项")
+            for choice in choices:
+                if kind == "string" and not isinstance(choice, str):
+                    raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
+                if kind == "integer" and (isinstance(choice, bool) or not isinstance(choice, int)):
+                    raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
+                if kind == "number" and (
+                    isinstance(choice, bool) or not isinstance(choice, (int, float))
+                    or not _is_finite_number(choice)
+                ):
+                    raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
+                if kind == "boolean" and not isinstance(choice, bool):
+                    raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
+            prop["enum"] = list(choices)
+        for key in ("minLength", "maxLength"):
+            if key in raw:
+                number = raw[key]
+                if kind != "string" or isinstance(number, bool) or not isinstance(number, int) or number < 0 or number > 20000:
+                    raise ValueError(f"能力工具参数 {name} 的 {key} 无效")
+                prop[key] = number
+        if prop.get("minLength", 0) > prop.get("maxLength", 20000):
+            raise ValueError(f"能力工具参数 {name} 的字符串长度范围无效")
+        for key in ("minimum", "maximum"):
+            if key in raw:
+                number = raw[key]
+                if kind not in {"integer", "number"} or isinstance(number, bool) or not isinstance(number, (int, float)) or not _is_finite_number(number):
+                    raise ValueError(f"能力工具参数 {name} 的 {key} 无效")
+                prop[key] = number
+        if prop.get("minimum", float("-inf")) > prop.get("maximum", float("inf")):
+            raise ValueError(f"能力工具参数 {name} 的数值范围无效")
+        normalized["properties"][name] = prop
+    return normalized
+
+
+def _validate_capability_tool_arguments(arguments: dict, schema: dict) -> None:
+    if any(not isinstance(name, str) for name in arguments):
+        raise ValueError("能力工具参数名称必须是文本")
+    properties = schema["properties"]
+    missing = set(schema["required"]) - set(arguments)
+    extra = set(arguments) - set(properties)
+    if missing:
+        raise ValueError("能力工具缺少必需参数：" + "、".join(sorted(missing)))
+    if extra:
+        raise ValueError("能力工具包含未声明参数：" + "、".join(sorted(extra)))
+    for name, value in arguments.items():
+        spec = properties[name]
+        kind = spec["type"]
+        valid = (
+            isinstance(value, str) if kind == "string" else
+            isinstance(value, int) and not isinstance(value, bool) if kind == "integer" else
+            isinstance(value, (int, float)) and not isinstance(value, bool) and _is_finite_number(value) if kind == "number" else
+            isinstance(value, bool)
+        )
+        if not valid:
+            raise ValueError(f"能力工具参数 {name} 类型必须是 {kind}")
+        if "enum" in spec and value not in spec["enum"]:
+            raise ValueError(f"能力工具参数 {name} 不在允许值范围内")
+        if kind == "string":
+            if len(value) < spec.get("minLength", 0) or len(value) > spec.get("maxLength", 20000):
+                raise ValueError(f"能力工具参数 {name} 长度超出允许范围")
+        if kind in {"integer", "number"}:
+            if value < spec.get("minimum", float("-inf")) or value > spec.get("maximum", float("inf")):
+                raise ValueError(f"能力工具参数 {name} 数值超出允许范围")
+
 
 def _calculate_node(node):
     if isinstance(node, ast.Expression):
@@ -621,14 +731,22 @@ class ToolRegistry:
             invoke = getattr(module, "invoke", None)
             if not callable(invoke):
                 continue
+            try:
+                parameters = _validate_capability_tool_parameters(
+                    getattr(module, "TOOL_PARAMETERS", None),
+                )
+            except ValueError:
+                continue
 
             def handler(
-                arguments, _invoke=invoke, _registry=capability_registry,
+                arguments, _invoke=invoke, _parameters=parameters,
+                _registry=capability_registry,
                 _capability_id=item["capability_id"], _module_path=module_path,
                 _expected_digest=expected_digest,
             ):
                 if not isinstance(arguments, dict):
                     raise ValueError("能力模块参数必须是 JSON 对象")
+                _validate_capability_tool_arguments(arguments, _parameters)
                 current = _registry.get(_capability_id)
                 if (
                     current.get("status") != "available"
@@ -675,11 +793,7 @@ class ToolRegistry:
                 "function": {
                     "name": tool_name,
                     "description": description,
-                    "parameters": {
-                        "type": "object",
-                        "properties": {},
-                        "additionalProperties": True,
-                    },
+                    "parameters": parameters,
                 },
             })
             loaded.append(tool_name)

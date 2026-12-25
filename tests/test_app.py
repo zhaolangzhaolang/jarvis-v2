@@ -1894,7 +1894,12 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
             {
                 "id": "task-capability-final",
                 "goal": "开发本地能力",
-                "context": {"type": "capability_proposal", "proposal_id": "proposal-final"},
+                "context": {
+                    "type": "capability_proposal",
+                    "proposal_id": "proposal-final",
+                    "capability_ids": ["browser"],
+                    "capability_versions": {"browser": "2.0"},
+                },
                 "steps": [{
                     "index": 3,
                     "owner_approved_repair_batches": [{
@@ -1931,6 +1936,9 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
         self.assertIn("step_index=3", prompt)
         self.assertIn("重新执行只读 SHA-256 核验", prompt)
         self.assertIn("哈希匹配只证明当前字节", prompt)
+        self.assertIn("/capability-module browser", prompt)
+        self.assertIn("/capability-verify browser", prompt)
+        self.assertIn("/capability-approve browser 2.0", prompt)
 
     def test_evidence_collection_prompt_forbids_mutating_tools_and_actions(self):
         prompt = app.build_task_step_prompt(
