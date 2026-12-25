@@ -636,6 +636,7 @@ class ToolRegistry:
                     or not current.get("owner_approved_at")
                     or current.get("runtime_module_path") != _module_path
                     or current.get("runtime_module_sha256") != _expected_digest
+                    or current.get("runtime_tool_name") != tool_name
                 ):
                     raise PermissionError("能力当前未获主人批准或运行时绑定已变化；拒绝调用")
                 for dependency_id in current.get("dependencies", []):
