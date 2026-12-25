@@ -734,7 +734,7 @@ class ToolRegistryTests(unittest.TestCase):
             report.write_text("# Approved report\\n", encoding="utf-8")
             digest = hashlib.sha256(report.read_bytes()).hexdigest()
             store = TaskStore(Path(temp) / "home")
-            task = store.create("核验报告交付", ["生成并核验报告"])
+            task = store.create("核验报告交付", ["生成并核验报告"], step_evidence_requirements={1: ["file_batch"]})
             store.update_step(task["id"], 1, "in_progress")
             store.record_approved_repair_batch_result(task["id"], 1, {
                 "approval_id": "approval-verify-1", "batch_id": "batch-verify-1",
@@ -754,6 +754,12 @@ class ToolRegistryTests(unittest.TestCase):
                 self.assertEqual(result["status"], "matched")
                 self.assertTrue(result["read_only"])
                 self.assertFalse(result["task_completion_authorized"])
+                from jarvis_v2.execution_verifier import verify_execution_evidence
+                verified_step = store.get(task["id"])["steps"][0]
+                verified_step["execution_attempts"] = [{"status": "reported", "tool_events": []}]
+                evidence = verify_execution_evidence(verified_step)
+                self.assertEqual(evidence["status"], "evidence_verified")
+                self.assertTrue(any(item["type"] == "file_batch" for item in evidence["verified_checks"]))
                 report.write_text("# Changed report\\n", encoding="utf-8")
                 changed = json.loads(tools.call_from_model(
                     "verify_file_deliverables",
@@ -761,7 +767,12 @@ class ToolRegistryTests(unittest.TestCase):
                 ))
                 self.assertEqual(changed["status"], "mismatch")
             self.assertEqual(changed["files"][0]["status"], "changed")
-            self.assertEqual(store.get(task["id"])["steps"][0]["status"], "in_progress")
+            changed_step = store.get(task["id"])["steps"][0]
+            self.assertEqual(changed_step["status"], "in_progress")
+            changed_step["execution_attempts"] = [{"status": "reported", "tool_events": []}]
+            changed_evidence = verify_execution_evidence(changed_step)
+            self.assertEqual(changed_evidence["status"], "needs_review")
+            self.assertTrue(any("file_batch" in item for item in changed_evidence["issues"]))
             spec = next(
                 item["function"] for item in tools.model_tool_specs()
                 if item["function"]["name"] == "verify_file_deliverables"

@@ -849,6 +849,62 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
     if (
         isinstance(task_context_for_capability, dict)
         and task_context_for_capability.get("type") == "capability_proposal"
+        and step.get("index") == 5
+    ):
+        implementation_step = next(
+            (item for item in task.get("steps", []) if item.get("index") == 3),
+            None,
+        )
+        batches = implementation_step.get("owner_approved_repair_batches", []) if isinstance(implementation_step, dict) else []
+        latest_batch = batches[-1] if isinstance(batches, list) and batches and isinstance(batches[-1], dict) else None
+        if latest_batch is not None:
+            latest_verification = latest_batch.get("latest_verification")
+            batch_summary = {
+                "approval_id": latest_batch.get("approval_id"),
+                "batch_id": latest_batch.get("batch_id"),
+                "batch_status": latest_batch.get("status"),
+                "verification_target": latest_batch.get("verification_target"),
+                "files": [
+                    {
+                        key: item.get(key)
+                        for key in ("path", "operation", "proposed_sha256", "write_status")
+                    }
+                    for item in latest_batch.get("files", [])
+                    if isinstance(item, dict)
+                ][:20],
+                "latest_verification": (
+                    {
+                        "status": latest_verification.get("status"),
+                        "batch_status": latest_verification.get("batch_status"),
+                        "verified_at": latest_verification.get("verified_at"),
+                        "read_only": latest_verification.get("read_only"),
+                        "files": [
+                            {
+                                key: item.get(key)
+                                for key in ("path", "expected_sha256", "current_sha256", "status")
+                            }
+                            for item in latest_verification.get("files", [])
+                            if isinstance(item, dict)
+                        ][:20],
+                    }
+                    if isinstance(latest_verification, dict) else None
+                ),
+            }
+            prompt += (
+                "\n\n能力成长最终审阅：第 3 步主人批准批次的持久化执行与哈希证据如下（仅为证据摘要，不代表语义验收）：\n"
+                + json.dumps(batch_summary, ensure_ascii=False, allow_nan=False)[:5000]
+            )
+        prompt += (
+            "\n在形成最终报告前，必须调用 verify_file_deliverables，参数 task_id="
+            + json.dumps(str(task.get("id", "")))
+            + "、step_index=3，对第 3 步关联的最新主人批准批次重新执行只读 SHA-256 核验。"
+            "该调用会把最新核验结果持久化回第 3 步原批次。若状态不是 matched，明确报告阻塞/不匹配，不得建议能力验收通过。"
+            "随后对关键实现文件调用 inspect_file，结合第 4 步真实测试报告检查实现是否符合目标。"
+            "哈希匹配只证明当前字节与获批提案一致，不证明代码语义正确、不证明测试之外的行为，也不代表任务完成；最终仍等待主人审阅。"
+        )
+    if (
+        isinstance(task_context_for_capability, dict)
+        and task_context_for_capability.get("type") == "capability_proposal"
         and step.get("index") == 2
     ):
         prompt += (
@@ -2854,6 +2910,24 @@ def main() -> None:
                             },
                         )
                         print("JARVIS: 已将多文件批次结果关联回原任务步骤；步骤仍需主人使用 /task-confirm 核验完成。")
+                        try:
+                            verification = json.loads(tools.verify_file_deliverables(
+                                task_context.get("task_id"), task_context.get("step_index"),
+                            ))
+                            print(
+                                "JARVIS: 批次写入后只读 SHA-256 核验："
+                                f"{verification.get('status', 'unknown')}；"
+                                f"文件数：{len(verification.get('files', []))}。"
+                            )
+                            for item in verification.get("files", []):
+                                if isinstance(item, dict):
+                                    print(
+                                        f"  {item.get('status', 'unknown')}：{item.get('path', 'unknown')}；"
+                                        f"当前 SHA-256：{item.get('current_sha256') or '不可读取'}"
+                                    )
+                            print("JARVIS: 只有完整批次测试通过且所有文件哈希匹配，才满足第 3 步的 file_batch 证据；仍需主人 /task-verify 和 /task-confirm。")
+                        except (ValueError, OSError, TypeError, json.JSONDecodeError) as verification_error:
+                            print(f"JARVIS: 批次已关联，但写入后哈希核验失败；该步骤不能视为已验收：{verification_error}")
                 except (ValueError, OSError, TypeError, json.JSONDecodeError) as link_error:
                     print(f"JARVIS: 批次已执行，但关联回原任务失败：{link_error}")
             except Exception as exc:
