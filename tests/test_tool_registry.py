@@ -377,8 +377,8 @@ class ToolRegistryTests(unittest.TestCase):
 
     def test_model_can_stage_a_multi_file_repair_batch(self) -> None:
         changes = [
-            {"path": "src/a.py", "content": "A = 1\n", "expected_sha256": "a" * 64},
-            {"path": "src/b.py", "content": "B = 2\n", "expected_sha256": "NEW_FILE"},
+            {"path": "src/a.py", "content": "A = 1\\n", "expected_sha256": "a" * 64},
+            {"path": "src/b.py", "content": "B = 2\\n", "expected_sha256": "NEW_FILE"},
         ]
         with patch("jarvis_v2.tools.prepare_repair_batch", return_value='{"status":"awaiting_owner_approval"}') as prepare:
             result = self.tools.call_from_model(
@@ -731,7 +731,7 @@ class ToolRegistryTests(unittest.TestCase):
             workspace = Path(temp) / "workspace"
             workspace.mkdir()
             report = workspace / "report.md"
-            report.write_text("# Approved report\n", encoding="utf-8")
+            report.write_text("# Approved report\\n", encoding="utf-8")
             digest = hashlib.sha256(report.read_bytes()).hexdigest()
             store = TaskStore(Path(temp) / "home")
             task = store.create("核验报告交付", ["生成并核验报告"], step_evidence_requirements={1: ["file_batch"]})
@@ -760,7 +760,7 @@ class ToolRegistryTests(unittest.TestCase):
                 evidence = verify_execution_evidence(verified_step)
                 self.assertEqual(evidence["status"], "evidence_verified")
                 self.assertTrue(any(item["type"] == "file_batch" for item in evidence["verified_checks"]))
-                report.write_text("# Changed report\n", encoding="utf-8")
+                report.write_text("# Changed report\\n", encoding="utf-8")
                 changed = json.loads(tools.call_from_model(
                     "verify_file_deliverables",
                     {"task_id": task["id"], "step_index": 1},
