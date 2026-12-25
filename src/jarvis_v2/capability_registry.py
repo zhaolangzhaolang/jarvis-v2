@@ -372,7 +372,10 @@ class CapabilityRegistry:
         from .workspace import workspace_root
         root = workspace_root()
         capabilities_root = (root / "capabilities").resolve()
-        candidate = (root / module_path).resolve()
+        raw_candidate = root / module_path
+        if raw_candidate.is_symlink():
+            raise ValueError("能力模块不能是符号链接")
+        candidate = raw_candidate.resolve()
         try:
             candidate.relative_to(capabilities_root)
         except ValueError as exc:
