@@ -309,8 +309,10 @@ class CapabilityPlannerTests(unittest.TestCase):
         })
         self.registry._dynamic_tool_names = {"hello_world"}
         self.registry._dynamic_capability_ids = {"hello_world": "email"}
-        result = self.planner.plan("请帮我发一封邮件")
+        result = self.planner.plan("请帮我发一封邮件并计算 2+2")
         self.assertEqual(result["capability_gaps"], [])
+        self.assertIn("calc", CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("hello_world", CapabilityPlanner.selected_tool_names(result))
         self.assertEqual(
             result["registered_capability_tools"],
             [{"name": "hello_world", "capability_id": "email", "description": "向指定对象问好"}],
