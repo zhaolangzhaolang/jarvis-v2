@@ -1624,6 +1624,8 @@ def main() -> None:
                     "type": "capability_proposal",
                     "proposal_id": proposal_id,
                     "proposal_text": proposal_text,
+                    "capability_ids": [capability_id],
+                    "capability_versions": {capability_id: capability.get("version")},
                     "capability_verification_step_index": 4,
                 })
                 capability_registry.link_development_task(capability_id, task["id"])
