@@ -1623,6 +1623,31 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(task["steps"][3]["required_evidence"], ["file_content"])
         self.assertNotIn("required_evidence", task["steps"][4])
 
+    def test_create_persists_read_only_execution_policies(self):
+        task = self.store.create(
+            "只读调查",
+            ["检查源码", "整理方案", "提交审阅"],
+            step_execution_policies={1: "read_only_evidence", 2: "read_only_evidence"},
+        )
+        self.assertEqual(task["steps"][0]["execution_policy"], "read_only_evidence")
+        self.assertEqual(task["steps"][1]["execution_policy"], "read_only_evidence")
+        self.assertNotIn("execution_policy", task["steps"][2])
+
+    def test_create_rejects_invalid_execution_policies(self):
+        task_steps = ["检查源码", "整理方案"]
+        for policies in (
+            {0: "read_only_evidence"},
+            {3: "read_only_evidence"},
+            {1: "unrestricted"},
+            {True: "read_only_evidence"},
+        ):
+            with self.subTest(policies=policies):
+                with self.assertRaises(ValueError):
+                    self.store.create(
+                        "无效执行策略", task_steps,
+                        step_execution_policies=policies,
+                    )
+
     def test_create_rejects_invalid_step_evidence_requirements(self):
         task_steps = ["读取来源", "生成报告"]
         for requirements in (
