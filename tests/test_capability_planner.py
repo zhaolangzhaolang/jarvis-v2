@@ -33,6 +33,23 @@ class CapabilityPlannerTests(unittest.TestCase):
         ]
         self.planner = CapabilityPlanner(self.registry)
 
+    def test_routes_project_reconnaissance_to_loaded_workspace_evidence_capability(self):
+        self.registry.model_tool_specs.return_value.append({
+            "type": "function",
+            "function": {
+                "name": "workspace_evidence_brief",
+                "description": "构建工作区结构和关键词搜索证据简报",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+            },
+        })
+        self.registry._dynamic_tool_names = {"workspace_evidence_brief"}
+        self.registry._dynamic_capability_ids = {"workspace_evidence_brief": "workspace_evidence"}
+        result = self.planner.plan("请分析项目结构并搜索代码中的 CapabilityPlanner")
+        names = set(CapabilityPlanner.selected_tool_names(result))
+        self.assertIn("project_analysis", result["matched_categories"])
+        self.assertIn("file_search", result["matched_categories"])
+        self.assertIn("workspace_evidence_brief", names)
+
     def test_routes_only_tools_that_are_registered(self):
         result = self.planner.plan("请检查文件并运行测试")
         names = {tool["name"] for route in result["routes"] for tool in route["tools"]}
