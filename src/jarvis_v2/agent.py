@@ -103,6 +103,11 @@ class AgentOrchestrator:
                 4: ["test_report"],
                 5: ["file_inspection"],
             },
+            step_execution_policies={
+                1: "read_only_evidence",
+                2: "read_only_evidence",
+                5: "read_only_evidence",
+            },
         )
         if registry is not None:
             for capability_id in dict.fromkeys(capability_names):
