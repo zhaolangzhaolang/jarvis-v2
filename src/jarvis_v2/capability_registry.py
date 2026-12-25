@@ -397,6 +397,11 @@ class CapabilityRegistry:
         item = next((entry for entry in items if entry.get("capability_id") == key), None)
         if item is None:
             raise ValueError("没有找到该能力")
+        if any(
+            entry.get("capability_id") != key and entry.get("runtime_tool_name") == tool_name
+            for entry in items
+        ):
+            raise ValueError("该工具名称已绑定到其他能力")
         item.update({
             "runtime_module_path": candidate.relative_to(root).as_posix(),
             "runtime_module_sha256": digest,
