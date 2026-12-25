@@ -1086,6 +1086,10 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
 
         self.assertIn(report, prompt)
         self.assertIn("报告摘要不是独立完成证明", prompt)
+        self.assertIn("作为已完成工作的摘要和当前步骤的起点", prompt)
+        self.assertIn("避免没有理由地重复前置步骤已经完成的相同调查", prompt)
+        self.assertIn("只有当当前步骤需要确认易变的当前状态", prompt)
+        self.assertIn("不得因报告写有结论就跳过当前步骤实际需要的核验", prompt)
 
     def test_prompt_includes_ten_dependency_handoffs_and_discloses_omissions(self):
         steps = []
