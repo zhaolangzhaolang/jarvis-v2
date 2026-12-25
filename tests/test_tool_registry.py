@@ -934,6 +934,79 @@ class ToolRegistryTests(unittest.TestCase):
                         "task_id": task["id"],
                     })
 
+    def test_only_owner_approved_hash_matched_capability_module_becomes_a_model_tool(self):
+        from jarvis_v2.capability_registry import CapabilityRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            capabilities = workspace / "capabilities"
+            capabilities.mkdir(parents=True)
+            module = capabilities / "hello.py"
+            module.write_text(
+                "def invoke(arguments):\\n"
+                "    name = arguments.get('name', 'there')\\n"
+                "    return 'Hello, ' + str(name)\\n",
+                encoding="utf-8",
+            )
+            registry = CapabilityRegistry(Path(temp) / "home")
+            registry.register(
+                "hello_capability", "Hello capability", "1.0", ["tests/test_hello.py"],
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                registry.bind_runtime_module(
+                    "hello_capability", module_path="capabilities/hello.py",
+                    tool_name="hello_world", description="Greet a person",
+                )
+                self.assertEqual(ToolRegistry().load_approved_capabilities(registry), [])
+                registry.record_verification(
+                    "hello_capability", "1.0", target="tests/test_hello.py",
+                    status="passed", exit_code=0, duration_seconds=1,
+                )
+                registry.approve("hello_capability", "1.0")
+                tools = ToolRegistry()
+                loaded = tools.load_approved_capabilities(registry)
+            self.assertEqual(loaded, ["hello_world"])
+            self.assertIn("hello_world", tools.names())
+            self.assertEqual(
+                tools.call_from_model("hello_world", {"name": "JARVIS"}),
+                "Hello, JARVIS",
+            )
+            spec = next(
+                item["function"] for item in tools.model_tool_specs()
+                if item["function"]["name"] == "hello_world"
+            )
+            self.assertEqual(spec["description"], "Greet a person")
+            self.assertTrue(spec["parameters"]["additionalProperties"])
+
+    def test_capability_module_hash_mismatch_is_not_loaded(self):
+        from jarvis_v2.capability_registry import CapabilityRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            capabilities = workspace / "capabilities"
+            capabilities.mkdir(parents=True)
+            module = capabilities / "hello.py"
+            module.write_text("def invoke(arguments):\\n    return 'original'\\n", encoding="utf-8")
+            registry = CapabilityRegistry(Path(temp) / "home")
+            registry.register(
+                "hello_capability", "Hello capability", "1.0", ["tests/test_hello.py"],
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                registry.bind_runtime_module(
+                    "hello_capability", module_path="capabilities/hello.py",
+                    tool_name="hello_world", description="Greet a person",
+                )
+                registry.record_verification(
+                    "hello_capability", "1.0", target="tests/test_hello.py",
+                    status="passed", exit_code=0, duration_seconds=1,
+                )
+                registry.approve("hello_capability", "1.0")
+                module.write_text("def invoke(arguments):\\n    return 'tampered'\\n", encoding="utf-8")
+                tools = ToolRegistry()
+                self.assertEqual(tools.load_approved_capabilities(registry), [])
+            self.assertNotIn("hello_world", tools.names())
+
+
 
 if __name__ == "__main__":
     unittest.main()
