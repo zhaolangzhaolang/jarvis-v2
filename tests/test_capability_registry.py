@@ -172,6 +172,40 @@ class TestCapabilityRegistry(unittest.TestCase):
             proposal_id="proposal-123", dependencies=["memory"],
         )
 
+    def test_binding_runtime_module_invalidates_previous_approval_and_binds_exact_hash(self):
+        import hashlib
+        import os
+        from unittest.mock import patch
+
+        self.register()
+        with tempfile.TemporaryDirectory() as workspace:
+            capabilities = Path(workspace) / "capabilities"
+            capabilities.mkdir()
+            module = capabilities / "hello.py"
+            module.write_text("def invoke(arguments):\n    return 'hello'\n", encoding="utf-8")
+            digest = hashlib.sha256(module.read_bytes()).hexdigest()
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": workspace}):
+                passed = self.registry.record_verification(
+                    "windows_core", "1.0", target="tests/test_core.py",
+                    status="passed", exit_code=0, duration_seconds=1,
+                )
+                self.assertEqual(passed["verification_status"], "passed")
+                self.registry.approve("windows_core", "1.0")
+                bound = self.registry.bind_runtime_module(
+                    "windows_core", module_path="capabilities/hello.py",
+                    tool_name="hello_world", description="Say hello",
+                )
+                with self.assertRaisesRegex(ValueError, "capabilities"):
+                    self.registry.bind_runtime_module(
+                        "windows_core", module_path="../outside.py",
+                        tool_name="outside_tool", description="Outside",
+                    )
+        self.assertEqual(bound["runtime_module_sha256"], digest)
+        self.assertEqual(bound["runtime_tool_name"], "hello_world")
+        self.assertEqual(bound["status"], "planned")
+        self.assertEqual(bound["verification_status"], "not_verified")
+        self.assertIsNone(bound["owner_approved_at"])
+
     def test_register_and_restart_persist_metadata(self):
         item = self.register()
         restored = CapabilityRegistry(self.temp.name).get("windows_core")

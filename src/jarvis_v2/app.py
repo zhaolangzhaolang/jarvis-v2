@@ -1456,6 +1456,15 @@ def main() -> None:
     task_store = TaskStore()
     capability_registry = CapabilityRegistry()
     tools, evolution = ToolRegistry(memory=memory, task_store=task_store), Evolution()
+    try:
+        loaded_capabilities = tools.load_approved_capabilities(capability_registry)
+        if isinstance(loaded_capabilities, list) and loaded_capabilities:
+            print("JARVIS: 已加载主人批准的本地能力工具：" + ", ".join(
+                name for name in loaded_capabilities if isinstance(name, str)
+            ))
+            print("JARVIS: 扩展模块是受信任的本地 Python 代码，在当前进程权限内运行；不提供独立沙箱隔离。")
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"JARVIS: 本地能力模块加载受阻；基础工具仍可使用：{exc}")
     experience_store = ExperienceStore()
     knowledge_reasoner = KnowledgeReasoner(memory, experience_store, pattern_search=find_repair_patterns)
     agent = AgentOrchestrator(task_store, planner=CapabilityPlanner(tools), dynamic_planner=DynamicExecutionPlanner(), growth_engine=CapabilityGrowthEngine(evolution, capability_registry=capability_registry), experience_store=experience_store, knowledge_reasoner=knowledge_reasoner, task_replanner=BrainTaskReplanner(brain, task_store))
@@ -1488,7 +1497,7 @@ def main() -> None:
             print("JARVIS: 我先待命。")
             break
         if user_text == "/help":
-            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-queue [条数]  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID|next>  /task-proposals <任务ID>  /task-proposal-approve <任务ID> <提案ID> | <审阅说明>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /investigation-diagnose <调查任务ID> | <JSON诊断>  /investigation-confirm <调查任务ID> | <审阅说明>  /investigation-propose <调查任务ID> | <JSON提案>  /investigation-proposal-approve <调查任务ID> | <审阅说明>  /exit")
+            print("命令：/help  /status  /doctor  /model-test  /time  /calc 表达式  /tools  /analyze  /workspace  /read 相对路径  /search 关键词  /upgrade 目标  /plan 目标  /test [测试文件名]  /repair-plan [测试目标]  /approve-repair 授权码  /approve-document 授权码  /repairs [条数]  /recovery [条数]  /experience 关键词  /experience-feedback <指纹前缀> <当前测试目标> <applied|ignored> [理由]  /experience-stats [条数]  /knowledge 关键词  /facts [条数|分类]  /fact <key>  /fact-history <key>  /fact-timeline <key>  /fact-search <关键词>  /fact-stats  /fact-duplicates  /fact-compare <key1> <key2>  /fact-review  /fact-review-mark <候选ID> <keep|corrected|ignore>  /fact-review-history  /fact-propose <key> <category> <新内容>  /fact-pending  /fact-approve <授权码>  /fact-approval-history [条数]  /fact-stale [天数]  /fact-freshness <key> <verified_current|needs_update> [备注]  /fact-revoke <key> | <原因>  /fact-restore <key>  /fact-revoked [条数]  /tasks  /task-queue [条数]  /task-create <目标> | <步骤1> | <步骤2>  /task-plan <目标>  /task-priority <任务ID> <urgent|high|normal|low>  /task-show <任务ID>  /task-step <任务ID> <步骤编号> <状态>  /task-confirm <任务ID> <步骤编号> | <完成证据>  /task-resume <任务ID>  /task-work <任务ID|next>  /task-proposals <任务ID>  /task-proposal-approve <任务ID> <提案ID> | <审阅说明>  /task-attempt-interrupt <任务ID> <步骤编号> <尝试ID> | <核对结论>  /task-file-expect <任务ID> <步骤编号> | <文件相对路径> | <必需文本>  /task-require <任务ID> <步骤编号> | test_report,file_write,webpage_read,file_batch,file_content,document_delivery  /task-verify <任务ID> [步骤编号]  /experiences [关键词]  /experience-rate <经验ID> <effective|ineffective|uncertain> [说明]  /experience-revoke <经验ID>  /knowledge-map <关键词>  /capabilities  /capability-show <id>  /capability-task <id>  /capability-add <id> | <名称> | <版本> | <验收测试目标[,目标]> [| <提案ID> | <依赖ID[,ID]>]  /capability-module <id> | <工具名> | <说明> | capabilities/<模块.py>  /capability-verify <id>  /capability-approve <id> <版本>  /memory 关键词  /investigation-diagnose <调查任务ID> | <JSON诊断>  /investigation-confirm <调查任务ID> | <审阅说明>  /investigation-propose <调查任务ID> | <JSON提案>  /investigation-proposal-approve <调查任务ID> | <审阅说明>  /exit")
             continue
         if user_text == "/model-test":
             try:
@@ -1600,7 +1609,7 @@ def main() -> None:
             try:
                 item = capability_registry.get(capability_id)
                 print(f"JARVIS: 能力详情：{item['capability_id']} / {item['name']}")
-                for key in ("status", "version", "proposal_id", "proposal_history", "development_task_id", "development_task_history", "dependencies", "acceptance_checks", "verification_status", "last_verified_at", "owner_approved_at"):
+                for key in ("status", "version", "proposal_id", "proposal_history", "development_task_id", "development_task_history", "dependencies", "acceptance_checks", "verification_status", "last_verified_at", "owner_approved_at", "runtime_module_path", "runtime_module_sha256", "runtime_tool_name"):
                     print(f"  {key}: {item.get(key)}")
                 verification = item.get("verification") or {}
                 if verification:
@@ -1648,6 +1657,28 @@ def main() -> None:
                 print(f"JARVIS: 已登记能力 {item['capability_id']} v{item['version']}，状态为 planned；尚未验证或启用。")
             except (ValueError, OSError, RuntimeError) as exc:
                 print(f"能力登记失败：{exc}")
+            continue
+        if user_text.startswith("/capability-module "):
+            parts = user_text[len("/capability-module "):].split("|")
+            if len(parts) != 4:
+                print("用法：/capability-module <id> | <工具名> | <说明> | capabilities/<模块.py>")
+                continue
+            try:
+                capability_id, tool_name, description, module_path = (part.strip() for part in parts)
+                if tool_name in tools.names():
+                    raise ValueError("工具名称与当前运行时工具冲突")
+                item = capability_registry.bind_runtime_module(
+                    capability_id, module_path=module_path,
+                    tool_name=tool_name, description=description,
+                )
+                print(
+                    f"JARVIS: 已绑定本地能力模块 {item['runtime_module_path']}，"
+                    f"SHA-256={item['runtime_module_sha256']}。"
+                )
+                print("JARVIS: 旧验收和批准已失效；请重新运行能力验收并由主人批准后，重启才会加载该工具。")
+                print("JARVIS: 模块代码经主人批准后会在 JARVIS 进程权限内运行，不是沙箱；请先审阅完整代码。")
+            except (ValueError, OSError, RuntimeError, TypeError) as exc:
+                print(f"能力模块绑定失败：{exc}")
             continue
         if user_text.startswith("/capability-verify "):
             capability_id = user_text[len("/capability-verify "):].strip()

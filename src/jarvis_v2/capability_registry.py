@@ -1,8 +1,10 @@
 """Owner-controlled capability catalog with version-bound verification records."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
 import os
 import tempfile
 import uuid
@@ -111,6 +113,11 @@ class CapabilityRegistry:
             item["last_verified_at"] = None
             item["owner_approved_at"] = None
             item["verification"] = None
+            for field in (
+                "runtime_module_path", "runtime_module_sha256",
+                "runtime_tool_name", "runtime_tool_description",
+            ):
+                item.pop(field, None)
         item.update({
             "name": name.strip(), "version": version.strip(),
             "proposal_id": proposal_id.strip() or None,
@@ -353,6 +360,60 @@ class CapabilityRegistry:
                 entry["follow_up"] = dict(follow_up)
                 break
         item["updated_at"] = self._now()
+        self._write(items)
+        return item
+
+    def bind_runtime_module(
+        self, capability_id: str, *, module_path: str, tool_name: str, description: str,
+    ) -> dict:
+        """Bind a local Python entrypoint; binding invalidates prior verification and approval."""
+        key = self._validate_id(capability_id)
+        if not isinstance(tool_name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", tool_name):
+            raise ValueError("工具名称必须是 2 到 64 位小写字母、数字或下划线，且以字母开头")
+        if not isinstance(description, str) or not description.strip() or len(description.strip()) > 240:
+            raise ValueError("工具说明不能为空且不能超过 240 个字符")
+        if not isinstance(module_path, str) or not module_path.strip() or len(module_path) > 240:
+            raise ValueError("模块路径无效")
+        from .workspace import workspace_root
+        root = workspace_root()
+        raw_capabilities_root = root / "capabilities"
+        if raw_capabilities_root.is_symlink():
+            raise ValueError("工作区 capabilities 目录不能是符号链接")
+        capabilities_root = raw_capabilities_root.resolve()
+        raw_candidate = root / module_path
+        if raw_candidate.is_symlink():
+            raise ValueError("能力模块不能是符号链接")
+        candidate = raw_candidate.resolve()
+        try:
+            candidate.relative_to(capabilities_root)
+        except ValueError as exc:
+            raise ValueError("能力模块必须位于工作区 capabilities 目录内") from exc
+        if candidate.suffix.lower() != ".py" or not candidate.is_file():
+            raise ValueError("能力模块必须是 capabilities 目录内已存在的 .py 文件")
+        if candidate.is_symlink():
+            raise ValueError("能力模块不能是符号链接")
+        digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+        items = self._read()
+        item = next((entry for entry in items if entry.get("capability_id") == key), None)
+        if item is None:
+            raise ValueError("没有找到该能力")
+        if any(
+            entry.get("capability_id") != key and entry.get("runtime_tool_name") == tool_name
+            for entry in items
+        ):
+            raise ValueError("该工具名称已绑定到其他能力")
+        item.update({
+            "runtime_module_path": candidate.relative_to(root).as_posix(),
+            "runtime_module_sha256": digest,
+            "runtime_tool_name": tool_name,
+            "runtime_tool_description": description.strip(),
+            "status": "planned",
+            "verification_status": "not_verified",
+            "verification": None,
+            "last_verified_at": None,
+            "owner_approved_at": None,
+            "updated_at": self._now(),
+        })
         self._write(items)
         return item
 

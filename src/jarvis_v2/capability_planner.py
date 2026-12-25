@@ -98,14 +98,33 @@ class CapabilityPlanner:
                 ranked.append({"category": category, "score": len(hits),
                                "matched_keywords": hits[:5], "tools": candidates})
         ranked.sort(key=lambda item: (-item["score"], item["category"]))
-        gaps = [capability for capability, words in _UNAVAILABLE.items()
-                if any(word.casefold() in normalized for word in words)]
+        raw_extension_names = getattr(self.tool_registry, "_dynamic_tool_names", set())
+        extension_names = set(raw_extension_names) if isinstance(raw_extension_names, (set, list, tuple)) else set()
+        raw_extension_ids = getattr(self.tool_registry, "_dynamic_capability_ids", {})
+        extension_ids = raw_extension_ids if isinstance(raw_extension_ids, dict) else {}
+        extension_tools = [
+            {
+                "name": name,
+                "capability_id": str(extension_ids.get(name, ""))[:80],
+                "description": str(available[name].get("description", ""))[:240],
+            }
+            for name in sorted(extension_names & set(available))
+        ]
+        gaps = [
+            capability for capability, words in _UNAVAILABLE.items()
+            if any(word.casefold() in normalized for word in words)
+            and capability not in {
+                str(extension_ids.get(name, "")).casefold()
+                for name in extension_names
+            }
+        ]
         return {
             "status": "routed" if ranked else "no_match",
             "goal": goal.strip(),
             "available_tool_names": sorted(available),
             "routes": ranked,
             "capability_gaps": gaps,
+            "registered_capability_tools": extension_tools,
             "matched_categories": matched_categories,
             "note": "候选路由只提供给模型参考；实际调用仍须通过现有工具注册表和参数校验。未匹配的能力不得编造工具或伪称已执行。",
         }
@@ -121,6 +140,9 @@ class CapabilityPlanner:
             lines.append("- 未识别到明确的本地工具路线；先判断是否属于普通问答或需要新增能力。")
         if plan["capability_gaps"]:
             lines.append("- 当前能力缺口：" + "、".join(plan["capability_gaps"]) + "；必须向主人说明，不能假装工具存在。")
+        if plan.get("registered_capability_tools"):
+            names = "、".join(item["name"] for item in plan["registered_capability_tools"])
+            lines.append("- 已加载的主人批准扩展能力：" + names + "；这些工具已进入本轮运行时注册表，可按各自参数说明调用。")
         lines.append(plan["note"])
         return "\n".join(lines)
 
@@ -154,4 +176,8 @@ class CapabilityPlanner:
             for tool in route.get("tools", [])
             if isinstance(tool, dict) and isinstance(tool.get("name"), str)
         }
+        names.update(
+            item["name"] for item in plan.get("registered_capability_tools", [])
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        )
         return sorted(names) if names else None
