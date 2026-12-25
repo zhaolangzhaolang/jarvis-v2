@@ -298,6 +298,26 @@ class CapabilityPlannerTests(unittest.TestCase):
 
 
 
+    def test_loaded_capability_tools_are_visible_to_planning_and_prompt_context(self):
+        self.registry.model_tool_specs.return_value.append({
+            "type": "function",
+            "function": {
+                "name": "hello_world",
+                "description": "向指定对象问好",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": True},
+            },
+        })
+        self.registry._dynamic_tool_names = {"hello_world"}
+        result = self.planner.plan("请向 JARVIS 问好")
+        self.assertEqual(
+            result["registered_capability_tools"],
+            [{"name": "hello_world", "description": "向指定对象问好"}],
+        )
+        context = self.planner.prompt_context(result)
+        self.assertIn("已加载的主人批准扩展能力", context)
+        self.assertIn("hello_world", context)
+
+
 
 if __name__ == "__main__":
     unittest.main()
