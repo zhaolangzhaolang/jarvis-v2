@@ -107,6 +107,8 @@ def _validate_capability_tool_parameters(value: object) -> dict:
 
 
 def _validate_capability_tool_arguments(arguments: dict, schema: dict) -> None:
+    if any(not isinstance(name, str) for name in arguments):
+        raise ValueError("能力工具参数名称必须是文本")
     properties = schema["properties"]
     missing = set(schema["required"]) - set(arguments)
     extra = set(arguments) - set(properties)
