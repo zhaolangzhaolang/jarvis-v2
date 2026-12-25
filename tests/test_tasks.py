@@ -1626,12 +1626,16 @@ class TaskStoreTests(unittest.TestCase):
     def test_create_persists_read_only_execution_policies(self):
         task = self.store.create(
             "只读调查",
-            ["检查源码", "整理方案", "提交审阅"],
-            step_execution_policies={1: "read_only_evidence", 2: "read_only_evidence"},
+            ["检查源码", "整理方案", "准备获批批次", "提交审阅"],
+            step_execution_policies={
+                1: "read_only_evidence", 2: "read_only_evidence",
+                3: "owner_approved_repair_proposal",
+            },
         )
         self.assertEqual(task["steps"][0]["execution_policy"], "read_only_evidence")
         self.assertEqual(task["steps"][1]["execution_policy"], "read_only_evidence")
-        self.assertNotIn("execution_policy", task["steps"][2])
+        self.assertEqual(task["steps"][2]["execution_policy"], "owner_approved_repair_proposal")
+        self.assertNotIn("execution_policy", task["steps"][3])
 
     def test_create_rejects_invalid_execution_policies(self):
         task_steps = ["检查源码", "整理方案"]
@@ -1639,6 +1643,8 @@ class TaskStoreTests(unittest.TestCase):
             {0: "read_only_evidence"},
             {3: "read_only_evidence"},
             {1: "unrestricted"},
+            {1: []},
+            {1: {"policy": "read_only_evidence"}},
             {True: "read_only_evidence"},
         ):
             with self.subTest(policies=policies):
