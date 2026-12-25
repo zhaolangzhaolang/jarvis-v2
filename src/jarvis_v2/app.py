@@ -245,7 +245,7 @@ def summarize_tool_result(tool_name: str, result: object) -> dict:
             })
             return summary
     if tool_name == "write_file":
-        path_match = re.search(r"^已修改：([^\\r\n]+)", raw, re.MULTILINE)
+        path_match = re.search(r"^已修改：([^\\r\\n]+)", raw, re.MULTILINE)
         hashes = re.findall(r"(?:原文件|新文件) SHA-256：([0-9a-fA-F]{64})", raw)
         if path_match and len(hashes) == 2:
             summary.update({
