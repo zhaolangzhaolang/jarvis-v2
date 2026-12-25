@@ -1024,8 +1024,8 @@ class ToolRegistryTests(unittest.TestCase):
                 )
                 registry.approve("hello_capability", "1.0")
                 module.write_text(
-                    "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\\n"
-                    "def invoke(arguments):\\n    return 'tampered'\\n",
+                    "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
+                    "def invoke(arguments):\n    return 'tampered'\n",
                     encoding="utf-8",
                 )
                 tools = ToolRegistry()
