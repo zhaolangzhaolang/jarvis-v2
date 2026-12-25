@@ -48,6 +48,7 @@ class ToolRegistry:
         self.browser = BrowserController()
         self._pending_browser_action_plan: dict | None = None
         self._dynamic_tool_names: set[str] = set()
+        self._dynamic_capability_ids: dict[str, str] = {}
         self._dynamic_tool_specs: list[dict] = []
         self._tools = {"search_memory": self.search_memory, "remember_fact": self.remember_fact, "search_facts": self.search_facts, "related_facts": self.related_facts,"time": self.current_time, "calc": self.calculate, "workspace": self.describe_workspace, "read_file": self.read_file, "search_files": self.search_files, "analyze_project": self.analyze_project, "write_file": self.write_file, "inspect_file": self.inspect_file, "run_tests": self.run_tests, "find_repair_experience": self.find_repair_experience, "find_repair_patterns": self.find_repair_patterns, "create_repair_plan": self.create_repair_plan, "preview_file_change": self.preview_file_change, "prepare_repair_change": self.prepare_repair_change, "prepare_repair_batch": self.prepare_repair_batch, "prepare_document_delivery": self.prepare_document_delivery, "create_task": self.create_task, "update_task_step": self.update_task_step, "list_tasks": self.list_tasks, "get_global_ready_task_queue": self.get_global_ready_task_queue, "get_browser_task_context": self.get_browser_task_context, "verify_browser_evidence": self.verify_browser_evidence, "verify_file_deliverables": self.verify_file_deliverables, "verify_file_content_expectation": self.verify_file_content_expectation, "list_applications": self.list_applications, "open_application": self.open_application, "open_url": self.open_url, "read_webpage": self.read_webpage, "copy_to_clipboard": self.copy_to_clipboard, "browser_navigate": self.browser_navigate, "browser_inspect": self.browser_inspect, "browser_inspect_controls": self.browser_inspect_controls, "prepare_browser_action_plan": self.prepare_browser_action_plan, "browser_click_link": self.browser_click_link, "close_browser": self.close_browser}
 
@@ -633,6 +634,7 @@ class ToolRegistry:
 
             self._tools[tool_name] = handler
             self._dynamic_tool_names.add(tool_name)
+            self._dynamic_capability_ids[tool_name] = str(item.get("capability_id", ""))
             self._dynamic_tool_specs.append({
                 "type": "function",
                 "function": {
