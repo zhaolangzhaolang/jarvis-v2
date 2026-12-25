@@ -68,11 +68,6 @@ class AgentOrchestrator:
         proposal_text = path.read_text(encoding="utf-8")
         if len(proposal_text) > 12000:
             return {"status": "task_not_created", "reason": "proposal_too_large"}
-        linked = proposal.get("linked_capabilities", [])
-        capability_names = [
-            str(item.get("capability_id")) for item in linked
-            if isinstance(item, dict) and isinstance(item.get("capability_id"), str)
-        ]
         display_name = "、".join(capability_names) or "待补充能力"
         goal_match = re.search(r"^## 目标\s*\n(.+)$", proposal_text, re.MULTILINE)
         proposal_goal = goal_match.group(1).strip() if goal_match else display_name
