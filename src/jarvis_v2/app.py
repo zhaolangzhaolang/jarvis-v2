@@ -902,6 +902,25 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             "随后对关键实现文件调用 inspect_file，结合第 4 步真实测试报告检查实现是否符合目标。"
             "哈希匹配只证明当前字节与获批提案一致，不证明代码语义正确、不证明测试之外的行为，也不代表任务完成；最终仍等待主人审阅。"
         )
+        capability_ids = task_context_for_capability.get("capability_ids", [])
+        capability_versions = task_context_for_capability.get("capability_versions", {})
+        if isinstance(capability_ids, list) and capability_ids:
+            commands = []
+            for capability_id in capability_ids:
+                if not isinstance(capability_id, str) or not capability_id:
+                    continue
+                version = capability_versions.get(capability_id, "<版本>") if isinstance(capability_versions, dict) else "<版本>"
+                commands.append(
+                    f"/capability-module {capability_id} | <tool_name> | <description> | capabilities/<module.py>"
+                    f"；随后 /capability-verify {capability_id}；最后 /capability-approve {capability_id} {version}"
+                )
+            if commands:
+                prompt += (
+                    "\\n\\n能力运行时登记步骤（必须写入最终报告，不得替主人执行）："
+                    + "\\n".join(commands)
+                    + "。模块绑定会使旧验收和批准失效；主人完成绑定后必须重新验收、明确批准，并重启 JARVIS 才会加载。"
+                    "只在模块源文件、工具名称和参数 schema 已通过审阅且 SHA-256 匹配时提供命令；缺少依据时明确标记阻塞。"
+                )
     if (
         isinstance(task_context_for_capability, dict)
         and task_context_for_capability.get("type") == "capability_proposal"
@@ -915,7 +934,12 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             "说明输入输出、失败处理、Windows 使用方式、兼容性和风险。"
             "所有路径必须来自已检查源码或有明确依据的项目结构；标记尚未确认的路径和假设，不得编造。"
             "最多规划 10 个文件，优先最小可行改动；不生成大段完整源码，不写文件，不准备或执行修复批次。"
-            "将结论、文件清单、测试目标、风险和未确认项整理成简洁报告，供下一步直接使用。"
+            "对每个需要进入 JARVIS 运行时的新能力，还必须定义 tool_name、简洁 description、"
+            "唯一模块路径 capabilities/<module>.py，以及模块入口契约：TOOL_PARAMETERS 是受支持的 JSON object schema，"
+            "必须设置 additionalProperties=False；参数属性只支持 string、integer、number、boolean，"
+            "可声明 required、enum、minLength、maxLength、minimum、maximum；模块必须实现 invoke(arguments: dict) -> str。"
+            "模块应提供可测试、边界明确的本地功能；不要假定模块有沙箱隔离，也不要引入未获批准的网络、shell 或外部服务调用。"
+            "将模块路径、工具名、参数 schema、验收目标、风险和未确认项整理成简洁报告，供下一步直接使用。"
         )
     if (
         isinstance(task_context_for_capability, dict)
@@ -928,6 +952,10 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
             "新建文件不得覆盖现有路径，使用 expected_sha256='NEW_FILE'，且父目录必须已存在。"
             "按批准方案准备完整文件内容，使用 prepare_repair_batch 一次提交本次所有文件（1 到 20 个），"
             "每项只包含 path、content、expected_sha256，并选择最精确的测试目标。"
+            "若这是可由模型调用的运行时能力，必须在 capabilities/ 目录创建模块文件，"
+            "实现第 2 步约定的 TOOL_PARAMETERS 和 invoke(arguments: dict) -> str；"
+            "同时在批次中加入覆盖必需参数、非法参数和正常结果的测试。"
+            "不要把模块直接加入 ToolRegistry 静态代码，也不要尝试在本步骤导入或执行新模块。"
             "必须展示所有文件的完整 diff、操作类型、授权码和测试目标，明确等待主人亲自在本地终端输入 "
             "/approve-repair-batch 授权码。"
             "此步骤只允许准备待审批批次；严禁调用 write_file、prepare_repair_change、run_tests 或其他写入/执行工具。"
