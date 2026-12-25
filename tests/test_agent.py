@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from jarvis_v2.agent import AgentOrchestrator
+from jarvis_v2.capability_registry import CapabilityRegistry
 from jarvis_v2.tasks import TaskStore
 
 
@@ -135,7 +136,8 @@ class AgentOrchestratorTests(unittest.TestCase):
                 encoding="utf-8",
             )
             store = TaskStore(directory)
-            registry = Mock()
+            registry = CapabilityRegistry(directory)
+            registry.link_proposal("browser", "浏览器能力", "proposal-123")
             growth = Mock()
             growth.evolution.proposals = proposal_root
             growth.capability_registry = registry
@@ -158,7 +160,8 @@ class AgentOrchestratorTests(unittest.TestCase):
             self.assertEqual(saved["context"]["type"], "capability_proposal")
             self.assertEqual(saved["context"]["proposal_id"], "proposal-123")
             self.assertIn("增加本地浏览器自动化能力", saved["goal"])
-            registry.link_development_task.assert_called_once_with("browser", first["task_id"])
+            self.assertEqual(registry.get("browser")["development_task_id"], first["task_id"])
+            self.assertEqual(registry.get("browser")["development_task_history"], [first["task_id"]])
 
     def test_capability_proposal_task_rejects_path_outside_proposal_store(self):
         with tempfile.TemporaryDirectory() as directory:
