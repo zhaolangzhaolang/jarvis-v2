@@ -99,7 +99,7 @@ class AgentOrchestrator:
             step_evidence_requirements={
                 1: ["file_inspection"],
                 2: ["file_inspection"],
-                3: ["file_write"],
+                3: ["file_batch"],
                 4: ["test_report"],
                 5: ["file_inspection"],
             },
