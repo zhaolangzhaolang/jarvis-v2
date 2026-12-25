@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import re
 from pathlib import Path
 from typing import Any
 
@@ -64,9 +65,7 @@ class AgentOrchestrator:
             if isinstance(item, dict) and isinstance(item.get("capability_id"), str)
         ]
         display_name = "、".join(capability_names) or "待补充能力"
-        goal_match = __import__("re").search(
-            r"^## 目标\\s*\\n(.+)$", proposal_text, __import__("re").MULTILINE
-        )
+        goal_match = re.search(r"^## 目标\s*\n(.+)$", proposal_text, re.MULTILINE)
         proposal_goal = goal_match.group(1).strip() if goal_match else display_name
         goal = f"开发能力：{display_name}（提案 {proposal_id}）— {proposal_goal[:300]}"
         steps = [
