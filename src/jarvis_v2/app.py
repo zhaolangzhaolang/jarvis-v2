@@ -1663,6 +1663,8 @@ def main() -> None:
                 continue
             try:
                 capability_id, tool_name, description, module_path = (part.strip() for part in parts)
+                if tool_name in tools.names():
+                    raise ValueError("工具名称与当前运行时工具冲突")
                 item = capability_registry.bind_runtime_module(
                     capability_id, module_path=module_path,
                     tool_name=tool_name, description=description,
