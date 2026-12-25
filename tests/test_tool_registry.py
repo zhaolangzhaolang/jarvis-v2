@@ -950,8 +950,7 @@ class ToolRegistryTests(unittest.TestCase):
                 "    'additionalProperties': False,\n"
                 "}\n"
                 "def invoke(arguments):\n"
-                "    return 'Hello, ' + arguments['name']\n"
-                , encoding="utf-8",
+                "    return 'Hello, ' + arguments['name']\n",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
             registry.register(
@@ -980,6 +979,8 @@ class ToolRegistryTests(unittest.TestCase):
                     tools.call_from_model("hello_world", {})
                 with self.assertRaisesRegex(ValueError, "未声明参数"):
                     tools.call_from_model("hello_world", {"name": "JARVIS", "extra": True})
+                with self.assertRaisesRegex(ValueError, "长度超出"):
+                    tools.call_from_model("hello_world", {"name": ""})
                 registry.record_verification(
                     "hello_capability", "1.0", target="tests/test_hello.py",
                     status="failed", exit_code=1, duration_seconds=1,
@@ -1022,7 +1023,11 @@ class ToolRegistryTests(unittest.TestCase):
                     status="passed", exit_code=0, duration_seconds=1,
                 )
                 registry.approve("hello_capability", "1.0")
-                module.write_text("def invoke(arguments):\n    return 'tampered'\n", encoding="utf-8")
+                module.write_text(
+                    "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\\n"
+                    "def invoke(arguments):\\n    return 'tampered'\\n",
+                    encoding="utf-8",
+                )
                 tools = ToolRegistry()
                 self.assertEqual(tools.load_approved_capabilities(registry), [])
             self.assertNotIn("hello_world", tools.names())
