@@ -100,12 +100,18 @@ class CapabilityPlanner:
         ranked.sort(key=lambda item: (-item["score"], item["category"]))
         gaps = [capability for capability, words in _UNAVAILABLE.items()
                 if any(word.casefold() in normalized for word in words)]
+        extension_names = set(getattr(self.tool_registry, "_dynamic_tool_names", set()))
+        extension_tools = [
+            {"name": name, "description": str(available[name].get("description", ""))[:240]}
+            for name in sorted(extension_names & set(available))
+        ]
         return {
             "status": "routed" if ranked else "no_match",
             "goal": goal.strip(),
             "available_tool_names": sorted(available),
             "routes": ranked,
             "capability_gaps": gaps,
+            "registered_capability_tools": extension_tools,
             "matched_categories": matched_categories,
             "note": "候选路由只提供给模型参考；实际调用仍须通过现有工具注册表和参数校验。未匹配的能力不得编造工具或伪称已执行。",
         }
@@ -121,6 +127,9 @@ class CapabilityPlanner:
             lines.append("- 未识别到明确的本地工具路线；先判断是否属于普通问答或需要新增能力。")
         if plan["capability_gaps"]:
             lines.append("- 当前能力缺口：" + "、".join(plan["capability_gaps"]) + "；必须向主人说明，不能假装工具存在。")
+        if plan.get("registered_capability_tools"):
+            names = "、".join(item["name"] for item in plan["registered_capability_tools"])
+            lines.append("- 已加载的主人批准扩展能力：" + names + "；这些工具已进入本轮运行时注册表，可按各自参数说明调用。")
         lines.append(plan["note"])
         return "\n".join(lines)
 
