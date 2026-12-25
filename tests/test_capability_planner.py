@@ -308,10 +308,12 @@ class CapabilityPlannerTests(unittest.TestCase):
             },
         })
         self.registry._dynamic_tool_names = {"hello_world"}
-        result = self.planner.plan("请向 JARVIS 问好")
+        self.registry._dynamic_capability_ids = {"hello_world": "email"}
+        result = self.planner.plan("请帮我发一封邮件")
+        self.assertEqual(result["capability_gaps"], [])
         self.assertEqual(
             result["registered_capability_tools"],
-            [{"name": "hello_world", "description": "向指定对象问好"}],
+            [{"name": "hello_world", "capability_id": "email", "description": "向指定对象问好"}],
         )
         context = self.planner.prompt_context(result)
         self.assertIn("已加载的主人批准扩展能力", context)
