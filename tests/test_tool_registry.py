@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jarvis_v2.tools import ToolRegistry
+from jarvis_v2.capability_planner import CapabilityPlanner
 from jarvis_v2.browser_controller import compute_control_snapshot_id
 from jarvis_v2.memory import Memory
 from jarvis_v2.tasks import TaskStore
@@ -933,6 +934,74 @@ class ToolRegistryTests(unittest.TestCase):
                         "path": "report.md", "content": "# Report",
                         "task_id": task["id"],
                     })
+
+
+    def test_workspace_evidence_capability_loads_after_owner_approval_and_runs_end_to_end(self):
+        from jarvis_v2.capability_registry import CapabilityRegistry
+
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp) / "workspace"
+            capabilities = workspace / "capabilities"
+            source_dir = workspace / "src"
+            capabilities.mkdir(parents=True)
+            source_dir.mkdir()
+            (source_dir / "example.py").write_text(
+                "class NeedleToken:\\n    pass\\n",
+                encoding="utf-8",
+            )
+            module_source = (
+                Path(__file__).resolve().parents[1]
+                / "capabilities"
+                / "workspace_evidence_brief.py"
+            )
+            module_target = capabilities / "workspace_evidence_brief.py"
+            module_target.write_text(module_source.read_text(encoding="utf-8"), encoding="utf-8")
+
+            registry = CapabilityRegistry(Path(temp) / "home")
+            registry.register(
+                "workspace_evidence",
+                "工作区只读证据简报",
+                "1.0",
+                ["tests/test_workspace_evidence_brief.py"],
+            )
+            with patch.dict(os.environ, {"JARVIS_WORKSPACE": str(workspace)}):
+                registry.bind_runtime_module(
+                    "workspace_evidence",
+                    module_path="capabilities/workspace_evidence_brief.py",
+                    tool_name="workspace_evidence_brief",
+                    description="汇总工作区概览、静态结构分析和关键词搜索的只读证据",
+                )
+                self.assertEqual(ToolRegistry().load_approved_capabilities(registry), [])
+                registry.record_verification(
+                    "workspace_evidence",
+                    "1.0",
+                    target="tests/test_workspace_evidence_brief.py",
+                    status="passed",
+                    exit_code=0,
+                    duration_seconds=1,
+                )
+                registry.approve("workspace_evidence", "1.0")
+                tools = ToolRegistry()
+                self.assertEqual(
+                    tools.load_approved_capabilities(registry),
+                    ["workspace_evidence_brief"],
+                )
+                result = tools.call_from_model(
+                    "workspace_evidence_brief",
+                    {"query": "NeedleToken"},
+                )
+                self.assertIn("工作区只读调查简报", result)
+                self.assertIn("src/example.py", result)
+                self.assertIn("NeedleToken", result)
+                self.assertIn("不可信项目数据", result)
+
+                plan = CapabilityPlanner(tools).plan(
+                    "请分析项目结构并搜索代码中的 NeedleToken"
+                )
+                self.assertIn(
+                    "workspace_evidence_brief",
+                    CapabilityPlanner.selected_tool_names(plan),
+                )
 
     def test_only_owner_approved_hash_matched_capability_module_becomes_a_model_tool(self):
         from jarvis_v2.capability_registry import CapabilityRegistry
