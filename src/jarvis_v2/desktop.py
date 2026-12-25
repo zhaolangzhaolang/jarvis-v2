@@ -195,6 +195,22 @@ def execute_desktop_task_step(
             f"已生成能力成长提案：{proposal.get('path', 'unknown')}；"
             "提案仅供主人审阅，不会自动安装能力或连接外部服务。"
         )
+    development_task = outcome.get("growth_development_task")
+    if isinstance(development_task, dict):
+        if development_task.get("status") == "task_created":
+            lines.append(
+                f"已自动形成能力开发任务 {development_task.get('task_id')} "
+                f"（{development_task.get('step_count', 0)} 步，等待主人审批；尚未执行）。"
+            )
+        elif development_task.get("status") == "task_reused":
+            lines.append(
+                f"已复用现有能力开发任务 {development_task.get('task_id')}；不会重复创建。"
+            )
+    if outcome.get("growth_development_task_error"):
+        lines.append(
+            "能力开发任务自动形成失败；成长提案仍已保留："
+            + str(outcome["growth_development_task_error"])[:240]
+        )
     if outcome.get("experience_id"):
         lines.append(
             f"已保存执行经验 {outcome['experience_id']}（unverified，"
