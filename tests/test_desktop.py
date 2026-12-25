@@ -72,7 +72,7 @@ class TestDesktopDashboardSnapshot(unittest.TestCase):
         capabilities.list_capabilities.side_effect = [
             [{
                 "capability_id": "memory-search", "name": "记忆检索",
-                "status": "available", "verification_status": "passed",
+                "status": "available", "verification_status": "failed",
                 "verification": {
                     "target": "tests/test_memory.py::TestSearch",
                     "status": "failed",
