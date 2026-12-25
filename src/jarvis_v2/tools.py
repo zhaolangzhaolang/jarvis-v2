@@ -549,7 +549,10 @@ class ToolRegistry:
         """Load only exact-hash local modules whose capability version is owner-approved."""
         loaded = []
         root = workspace_root()
-        capability_root = (root / "capabilities").resolve()
+        raw_capability_root = root / "capabilities"
+        if raw_capability_root.is_symlink():
+            return loaded
+        capability_root = raw_capability_root.resolve()
         for item in capability_registry.list_capabilities(limit=200):
             if (
                 item.get("status") != "available"
