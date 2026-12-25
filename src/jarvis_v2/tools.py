@@ -820,7 +820,7 @@ class ToolRegistry:
                     raise PermissionError("能力模块 SHA-256 已变化；拒绝调用")
                 result = _invoke(arguments, CapabilityContext(self))
                 if not isinstance(result, str):
-                    raise ValueError("能力模块 invoke(arguments) 必须返回文本")
+                    raise ValueError("能力模块 invoke(arguments, context) 必须返回文本")
                 if len(result) > 20000:
                     raise ValueError("能力模块返回内容超过 20000 字符")
                 return result
