@@ -113,6 +113,11 @@ class CapabilityRegistry:
             item["last_verified_at"] = None
             item["owner_approved_at"] = None
             item["verification"] = None
+            for field in (
+                "runtime_module_path", "runtime_module_sha256",
+                "runtime_tool_name", "runtime_tool_description",
+            ):
+                item.pop(field, None)
         item.update({
             "name": name.strip(), "version": version.strip(),
             "proposal_id": proposal_id.strip() or None,
