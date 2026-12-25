@@ -176,4 +176,8 @@ class CapabilityPlanner:
             for tool in route.get("tools", [])
             if isinstance(tool, dict) and isinstance(tool.get("name"), str)
         }
+        names.update(
+            item["name"] for item in plan.get("registered_capability_tools", [])
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        )
         return sorted(names) if names else None
