@@ -100,7 +100,8 @@ class CapabilityPlanner:
         ranked.sort(key=lambda item: (-item["score"], item["category"]))
         gaps = [capability for capability, words in _UNAVAILABLE.items()
                 if any(word.casefold() in normalized for word in words)]
-        extension_names = set(getattr(self.tool_registry, "_dynamic_tool_names", set()))
+        raw_extension_names = getattr(self.tool_registry, "_dynamic_tool_names", set())
+        extension_names = set(raw_extension_names) if isinstance(raw_extension_names, (set, list, tuple)) else set()
         extension_tools = [
             {"name": name, "description": str(available[name].get("description", ""))[:240]}
             for name in sorted(extension_names & set(available))
