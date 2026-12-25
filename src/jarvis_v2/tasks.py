@@ -178,7 +178,7 @@ class TaskStore:
             if (
                 isinstance(step_index, bool) or not isinstance(step_index, int)
                 or not 1 <= step_index <= len(steps)
-                or policy != "read_only_evidence"
+                or policy not in {"read_only_evidence", "owner_approved_repair_proposal"}
             ):
                 raise ValueError("步骤执行策略仅允许有效步骤使用 read_only_evidence")
             normalized_execution_policies[step_index] = policy
