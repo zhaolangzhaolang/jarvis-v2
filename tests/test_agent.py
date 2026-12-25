@@ -166,6 +166,7 @@ class AgentOrchestratorTests(unittest.TestCase):
             self.assertEqual(saved["steps"][1]["required_evidence"], ["file_inspection"])
             self.assertEqual(saved["steps"][2]["required_evidence"], ["file_batch"])
             self.assertEqual(saved["steps"][3]["required_evidence"], ["test_report"])
+            self.assertIn("主人必须在确认本步骤前完成运行时模块绑定", saved["steps"][3]["description"])
             self.assertEqual(saved["steps"][4]["required_evidence"], ["file_inspection"])
             self.assertEqual(saved["steps"][0]["execution_policy"], "read_only_evidence")
             self.assertEqual(saved["steps"][1]["execution_policy"], "read_only_evidence")
