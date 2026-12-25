@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .dynamic_planner import DynamicExecutionPlanner
@@ -23,6 +24,69 @@ class AgentOrchestrator:
         self.experience_store = experience_store
         self.knowledge_reasoner = knowledge_reasoner
         self.task_replanner = task_replanner
+
+    def _ensure_capability_development_task(self, proposal: dict) -> dict | None:
+        """Persist one owner-reviewable development plan for a generated growth proposal."""
+        if not isinstance(proposal, dict) or proposal.get("status") not in {
+            "proposal_created", "proposal_reused",
+        }:
+            return None
+        proposal_id = proposal.get("proposal_id")
+        proposal_path = proposal.get("path")
+        if (
+            not isinstance(proposal_id, str) or not proposal_id.strip()
+            or Path(proposal_id).name != proposal_id
+            or not isinstance(proposal_path, str) or not proposal_path.strip()
+        ):
+            return None
+        proposal_root = getattr(getattr(self.growth_engine, "evolution", None), "proposals", None)
+        if proposal_root is None:
+            return None
+        root = Path(proposal_root).resolve()
+        path = Path(proposal_path).resolve()
+        if path.parent != root or path.name != f"{proposal_id}.md" or not path.is_file():
+            return None
+
+        for existing in self.task_store.list_tasks(limit=100):
+            context = existing.get("context")
+            if isinstance(context, dict) and (
+                context.get("type") == "capability_proposal"
+                and context.get("proposal_id") == proposal_id
+            ):
+                return {"status": "task_reused", "task_id": existing["id"]}
+
+        proposal_text = path.read_text(encoding="utf-8")
+        if len(proposal_text) > 12000:
+            return {"status": "task_not_created", "reason": "proposal_too_large"}
+        linked = proposal.get("linked_capabilities", [])
+        capability_names = [
+            str(item.get("capability_id")) for item in linked
+            if isinstance(item, dict) and isinstance(item.get("capability_id"), str)
+        ]
+        display_name = "、".join(capability_names) or "待补充能力"
+        goal_match = __import__("re").search(
+            r"^## 目标\\s*\\n(.+)$", proposal_text, __import__("re").MULTILINE
+        )
+        proposal_goal = goal_match.group(1).strip() if goal_match else display_name
+        goal = f"开发能力：{display_name}（提案 {proposal_id}）— {proposal_goal[:300]}"
+        steps = [
+            "只读检查当前 Windows 优先架构、相关源码、现有工具接口与依赖，确认能力缺口仍然存在。",
+            "制定最小实现方案，明确输入输出、错误处理、权限边界和可替换接口；记录验收标准。",
+            "在主人批准具体代码变更后实现能力，并补充针对性测试；未经批准不得写入代码或接入外部服务。",
+            "运行最小相关测试并记录结构化结果；单次测试超过 300 秒按异常处理，不得判定通过。",
+            "汇总文件变更、测试证据、未解决风险和 Windows 使用方式，等待主人审阅与能力验收批准。",
+        ]
+        task = self.task_store.create(goal, steps, context={
+            "type": "capability_proposal",
+            "proposal_id": proposal_id,
+            "proposal_text": proposal_text,
+            "capability_verification_step_index": 4,
+        })
+        registry = getattr(self.growth_engine, "capability_registry", None)
+        if registry is not None:
+            for capability_id in dict.fromkeys(capability_names):
+                registry.link_development_task(capability_id, task["id"])
+        return {"status": "task_created", "task_id": task["id"], "step_count": len(steps)}
 
     def run_one_step(
         self,
@@ -149,10 +213,17 @@ class AgentOrchestrator:
             except (OSError, ValueError, RuntimeError, TypeError) as exc:
                 replanning_error = f"{type(exc).__name__}: {exc}"
         growth_proposal = None
+        growth_development_task = None
+        growth_development_task_error = None
         if self.growth_engine is not None:
             growth_proposal = self.growth_engine.propose_for_gap(
                 task.get("goal", ""), capability_plan, execution_review
             )
+            if growth_proposal:
+                try:
+                    growth_development_task = self._ensure_capability_development_task(growth_proposal)
+                except (OSError, ValueError, RuntimeError, TypeError, KeyError) as exc:
+                    growth_development_task_error = f"{type(exc).__name__}: {exc}"
         return {
             "status": "reported",
             "task": updated_task,
@@ -163,6 +234,8 @@ class AgentOrchestrator:
             "replanning_proposal": replanning_proposal,
             "replanning_error": replanning_error,
             "growth_proposal": growth_proposal,
+            "growth_development_task": growth_development_task,
+            "growth_development_task_error": growth_development_task_error,
             "experience_id": experience_id,
             "related_experience_ids": related_experience_ids,
             "result": result,
