@@ -949,8 +949,8 @@ class ToolRegistryTests(unittest.TestCase):
                 "    'required': ['name'],\n"
                 "    'additionalProperties': False,\n"
                 "}\n"
-                "def invoke(arguments):\n"
-                "    return 'Hello, ' + arguments['name']\n",
+                "def invoke(arguments, context):\n"
+                "    return 'Hello, ' + arguments['name'] + ' (' + context.call_tool('calc', '2+2') + ')'\n",
                 encoding="utf-8",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
@@ -974,7 +974,7 @@ class ToolRegistryTests(unittest.TestCase):
                 self.assertIn("hello_world", tools.names())
                 self.assertEqual(
                     tools.call_from_model("hello_world", {"name": "JARVIS"}),
-                    "Hello, JARVIS",
+                    "Hello, JARVIS (4)",
                 )
                 with self.assertRaisesRegex(ValueError, "缺少必需参数"):
                     tools.call_from_model("hello_world", {})
@@ -998,6 +998,11 @@ class ToolRegistryTests(unittest.TestCase):
                 self.assertFalse(spec["parameters"]["additionalProperties"])
                 self.assertEqual(spec["parameters"]["required"], ["name"])
                 self.assertEqual(spec["parameters"]["properties"]["name"]["type"], "string")
+                from jarvis_v2.tools import CapabilityContext
+                context = CapabilityContext(tools)
+                self.assertIn("calc", context.available_tools())
+                with self.assertRaisesRegex(PermissionError, "只允许调用本地只读工具"):
+                    context.call_tool("write_file", "anything")
 
     def test_capability_module_hash_mismatch_is_not_loaded(self):
         from jarvis_v2.capability_registry import CapabilityRegistry
@@ -1009,7 +1014,7 @@ class ToolRegistryTests(unittest.TestCase):
             module = capabilities / "hello.py"
             module.write_text(
                 "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
-                "def invoke(arguments):\n    return 'original'\n",
+                "def invoke(arguments, context):\n    return 'original'\n",
                 encoding="utf-8",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
@@ -1028,7 +1033,7 @@ class ToolRegistryTests(unittest.TestCase):
                 registry.approve("hello_capability", "1.0")
                 module.write_text(
                     "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
-                    "def invoke(arguments):\n    return 'tampered'\n",
+                    "def invoke(arguments, context):\n    return 'tampered'\n",
                     encoding="utf-8",
                 )
                 tools = ToolRegistry()

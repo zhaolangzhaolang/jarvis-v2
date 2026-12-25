@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib.util
+import inspect
 import json
 import math
 import operator
@@ -150,6 +151,29 @@ def _calculate_node(node):
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY:
         return _UNARY[type(node.op)](_calculate_node(node.operand))
     raise ValueError("只支持数字及 + - * / // % ** 和括号")
+
+class CapabilityContext:
+    """Narrow host API for composing local, read-only JARVIS tools."""
+
+    _READ_ONLY_TOOLS = frozenset({
+        "workspace", "read_file", "search_files", "inspect_file",
+        "analyze_project", "search_memory", "search_facts",
+        "related_facts", "time", "calc",
+    })
+
+    def __init__(self, tool_registry) -> None:
+        self._tool_registry = tool_registry
+
+    def available_tools(self) -> list[str]:
+        return sorted(self._READ_ONLY_TOOLS & set(self._tool_registry.names()))
+
+    def call_tool(self, name: str, argument: str = "") -> str:
+        if not isinstance(name, str) or name not in self._READ_ONLY_TOOLS:
+            raise PermissionError("能力上下文只允许调用本地只读工具")
+        if not isinstance(argument, str):
+            raise ValueError("能力上下文工具参数必须是文本")
+        return self._tool_registry.call(name, argument)
+
 
 class ToolRegistry:
     def __init__(self, memory: Memory | None = None, task_store: TaskStore | None = None) -> None:
@@ -732,6 +756,22 @@ class ToolRegistry:
             if not callable(invoke):
                 continue
             try:
+                signature = inspect.signature(invoke)
+                invoke_parameters = list(signature.parameters.values())
+            except (TypeError, ValueError):
+                continue
+            if (
+                len(invoke_parameters) != 2
+                or any(
+                    parameter.kind not in {
+                        inspect.Parameter.POSITIONAL_ONLY,
+                        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    }
+                    for parameter in invoke_parameters
+                )
+            ):
+                continue
+            try:
                 parameters = _validate_capability_tool_parameters(
                     getattr(module, "TOOL_PARAMETERS", None),
                 )
@@ -778,9 +818,9 @@ class ToolRegistry:
                     raise PermissionError("能力模块当前路径不可验证；拒绝调用") from exc
                 if current_digest != _expected_digest:
                     raise PermissionError("能力模块 SHA-256 已变化；拒绝调用")
-                result = _invoke(arguments)
+                result = _invoke(arguments, CapabilityContext(self))
                 if not isinstance(result, str):
-                    raise ValueError("能力模块 invoke(arguments) 必须返回文本")
+                    raise ValueError("能力模块 invoke(arguments, context) 必须返回文本")
                 if len(result) > 20000:
                     raise ValueError("能力模块返回内容超过 20000 字符")
                 return result
