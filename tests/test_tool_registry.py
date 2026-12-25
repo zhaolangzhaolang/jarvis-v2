@@ -946,7 +946,7 @@ class ToolRegistryTests(unittest.TestCase):
             capabilities.mkdir(parents=True)
             source_dir.mkdir()
             (source_dir / "example.py").write_text(
-                "class NeedleToken:\\n    pass\\n",
+                "class NeedleToken:\n    pass\n",
                 encoding="utf-8",
             )
             module_source = (
