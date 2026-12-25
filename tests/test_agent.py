@@ -1,7 +1,10 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import Mock
 
 from jarvis_v2.agent import AgentOrchestrator
+from jarvis_v2.tasks import TaskStore
 
 
 class AgentOrchestratorTests(unittest.TestCase):
@@ -121,6 +124,60 @@ class AgentOrchestratorTests(unittest.TestCase):
         )
         growth.propose_for_gap.assert_called_once()
         self.assertEqual(result["growth_proposal"]["status"], "proposal_created")
+
+    def test_capability_gap_creates_one_persisted_owner_review_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proposal_root = Path(directory) / "proposals"
+            proposal_root.mkdir()
+            proposal_path = proposal_root / "proposal-123.md"
+            proposal_path.write_text(
+                "# 能力提案\\n\\n## 目标\\n增加本地浏览器自动化能力\\n",
+                encoding="utf-8",
+            )
+            store = TaskStore(directory)
+            registry = Mock()
+            growth = Mock()
+            growth.evolution.proposals = proposal_root
+            growth.capability_registry = registry
+            agent = AgentOrchestrator(store, growth_engine=growth)
+            proposal = {
+                "status": "proposal_created",
+                "proposal_id": "proposal-123",
+                "path": str(proposal_path),
+                "linked_capabilities": [{"capability_id": "browser"}],
+            }
+
+            first = agent._ensure_capability_development_task(proposal)
+            second = agent._ensure_capability_development_task(proposal)
+
+            self.assertEqual(first["status"], "task_created")
+            self.assertEqual(second, {"status": "task_reused", "task_id": first["task_id"]})
+            saved = store.get(first["task_id"])
+            self.assertEqual(saved["status"], "pending")
+            self.assertEqual(len(saved["steps"]), 5)
+            self.assertEqual(saved["context"]["type"], "capability_proposal")
+            self.assertEqual(saved["context"]["proposal_id"], "proposal-123")
+            self.assertIn("增加本地浏览器自动化能力", saved["goal"])
+            registry.link_development_task.assert_called_once_with("browser", first["task_id"])
+
+    def test_capability_proposal_task_rejects_path_outside_proposal_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proposal_root = Path(directory) / "proposals"
+            proposal_root.mkdir()
+            outside = Path(directory) / "outside.md"
+            outside.write_text("## 目标\\n不可信提案", encoding="utf-8")
+            growth = Mock()
+            growth.evolution.proposals = proposal_root
+            agent = AgentOrchestrator(TaskStore(directory), growth_engine=growth)
+
+            result = agent._ensure_capability_development_task({
+                "status": "proposal_created",
+                "proposal_id": "outside",
+                "path": str(outside),
+            })
+
+            self.assertIsNone(result)
+            self.assertEqual(agent.task_store.list_tasks(), [])
 
     def test_knowledge_conflicts_are_passed_to_read_only_execution_review(self):
         reasoner = Mock()
