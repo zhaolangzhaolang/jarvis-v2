@@ -1060,6 +1060,33 @@ class TestTaskRecoveryPrompt(unittest.TestCase):
         self.assertNotIn("raw result", prompt)
         self.assertIn("不能证明当前环境仍保持相同状态", prompt)
 
+    def test_dependency_handoff_preserves_full_bounded_investigation_report(self):
+        report = "调查结论与依据。" + ("已核对相关实现。" * 90) + "【未知项与建议下一步】"
+        self.assertLessEqual(len(report), 1000)
+        task = {
+            "goal": "基于调查结果继续工作",
+            "steps": [
+                {
+                    "index": 1, "description": "调查相关实现", "status": "completed",
+                    "last_result": report,
+                    "last_result_attempt_id": "attempt-investigation",
+                    "execution_attempts": [{
+                        "id": "attempt-investigation", "status": "reported",
+                        "tool_events": [],
+                    }],
+                },
+                {
+                    "index": 2, "description": "依据调查结果继续", "status": "in_progress",
+                    "depends_on": [1], "execution_attempts": [],
+                },
+            ],
+        }
+
+        prompt = app.build_task_step_prompt(task, task["steps"][1])
+
+        self.assertIn(report, prompt)
+        self.assertIn("报告摘要不是独立完成证明", prompt)
+
     def test_prompt_includes_ten_dependency_handoffs_and_discloses_omissions(self):
         steps = []
         for index in range(1, 12):

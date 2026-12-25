@@ -1099,7 +1099,7 @@ def build_task_step_prompt(task: dict, step: dict, memory: Memory | None = None)
                 handoff["result_attempt_id"] = result_attempt_id[:80]
                 last_result = dependency.get("last_result")
                 if isinstance(last_result, str):
-                    handoff["reported_summary"] = last_result[:600]
+                    handoff["reported_summary"] = last_result[:1000]
                 events = result_attempt.get("tool_events", [])
                 safe_events = []
                 if isinstance(events, list):
