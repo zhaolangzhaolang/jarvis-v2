@@ -718,14 +718,22 @@ class ToolRegistry:
             invoke = getattr(module, "invoke", None)
             if not callable(invoke):
                 continue
+            try:
+                parameters = _validate_capability_tool_parameters(
+                    getattr(module, "TOOL_PARAMETERS", None),
+                )
+            except ValueError:
+                continue
 
             def handler(
-                arguments, _invoke=invoke, _registry=capability_registry,
+                arguments, _invoke=invoke, _parameters=parameters,
+                _registry=capability_registry,
                 _capability_id=item["capability_id"], _module_path=module_path,
                 _expected_digest=expected_digest,
             ):
                 if not isinstance(arguments, dict):
                     raise ValueError("能力模块参数必须是 JSON 对象")
+                _validate_capability_tool_arguments(arguments, _parameters)
                 current = _registry.get(_capability_id)
                 if (
                     current.get("status") != "available"
@@ -772,11 +780,7 @@ class ToolRegistry:
                 "function": {
                     "name": tool_name,
                     "description": description,
-                    "parameters": {
-                        "type": "object",
-                        "properties": {},
-                        "additionalProperties": True,
-                    },
+                    "parameters": parameters,
                 },
             })
             loaded.append(tool_name)
