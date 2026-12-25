@@ -131,7 +131,7 @@ class AgentOrchestratorTests(unittest.TestCase):
             proposal_root.mkdir()
             proposal_path = proposal_root / "proposal-123.md"
             proposal_path.write_text(
-                "# 能力提案\\n\\n## 目标\\n增加本地浏览器自动化能力\\n",
+                "# 能力提案\n\n## 目标\n增加本地浏览器自动化能力\n",
                 encoding="utf-8",
             )
             store = TaskStore(directory)
@@ -165,7 +165,7 @@ class AgentOrchestratorTests(unittest.TestCase):
             proposal_root = Path(directory) / "proposals"
             proposal_root.mkdir()
             outside = Path(directory) / "outside.md"
-            outside.write_text("## 目标\\n不可信提案", encoding="utf-8")
+            outside.write_text("## 目标\n不可信提案", encoding="utf-8")
             growth = Mock()
             growth.evolution.proposals = proposal_root
             agent = AgentOrchestrator(TaskStore(directory), growth_engine=growth)
