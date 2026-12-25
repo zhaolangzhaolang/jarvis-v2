@@ -594,6 +594,7 @@ class BrainTaskReplannerTests(unittest.TestCase):
             task = store.create("核实项目配置", ["搜索配置线索", "形成核验结论"])
             store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
             store.update_step(task["id"], 1, "in_progress")
+            store.start_step_attempt(task["id"], 1)
 
             brain = FakeBrain(json.dumps({
                 "decision": "gather_evidence",
