@@ -949,8 +949,8 @@ class ToolRegistryTests(unittest.TestCase):
                 "    'required': ['name'],\n"
                 "    'additionalProperties': False,\n"
                 "}\n"
-                "def invoke(arguments):\n"
-                "    return 'Hello, ' + arguments['name']\n",
+                "def invoke(arguments, context):\n"
+                "    return 'Hello, ' + arguments['name'] + ' (' + context.call_tool('calc', '2+2') + ')'\n",
                 encoding="utf-8",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
@@ -1014,7 +1014,7 @@ class ToolRegistryTests(unittest.TestCase):
             module = capabilities / "hello.py"
             module.write_text(
                 "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
-                "def invoke(arguments):\n    return 'original'\n",
+                "def invoke(arguments, context):\n    return 'original'\n",
                 encoding="utf-8",
             )
             registry = CapabilityRegistry(Path(temp) / "home")
@@ -1033,7 +1033,7 @@ class ToolRegistryTests(unittest.TestCase):
                 registry.approve("hello_capability", "1.0")
                 module.write_text(
                     "TOOL_PARAMETERS = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}\n"
-                    "def invoke(arguments):\n    return 'tampered'\n",
+                    "def invoke(arguments, context):\n    return 'tampered'\n",
                     encoding="utf-8",
                 )
                 tools = ToolRegistry()
