@@ -131,6 +131,69 @@ class BrainTaskReplannerTests(unittest.TestCase):
             self.assertIn('"operation_status": "incomplete_batch"', prompt)
             self.assertIn("call_status=success 只表示函数正常返回", prompt)
 
+    def test_replanner_receives_bounded_reports_from_completed_dependencies(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("根据调查解决问题", ["调查现状", "制定后续方案"], step_dependencies={2: [1]})
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            task = store.get(task["id"])
+            dependency = task["steps"][0]
+            dependency["status"] = "completed"
+            dependency["last_result_attempt_id"] = "attempt-investigation"
+            dependency["last_result"] = "已发现配置读取路径存在缺陷；依据：src/config.py，SHA-256 abc123。未知：Windows 环境是否复现。建议：先核对当前配置加载行为。"
+            dependency["execution_attempts"] = [{
+                "id": "attempt-investigation", "status": "reported",
+                "tool_events": [{"tool_name": "untrusted", "result": "do not expose raw event"}],
+            }]
+            brain = FakeBrain(json.dumps({
+                "decision": "continue",
+                "rationale": "前置调查已经给出具体发现，应据此规划后续工作。",
+                "proposed_steps": [], "evidence_steps": [], "questions": [],
+            }, ensure_ascii=False))
+            BrainTaskReplanner(brain, store).propose(
+                task, task["steps"][1],
+                {"status": "reported", "summary": "当前步骤尚未执行", "tool_events": []},
+                {"status": "needs_review", "ready_for_owner_review": False, "issues": []},
+                {"decision": "continue", "recommended_action": "继续", "reason": "依赖报告可用"},
+            )
+            prompt = brain.messages[1]["content"]
+            self.assertIn("dependency_reports", prompt)
+            self.assertIn("已发现配置读取路径存在缺陷", prompt)
+            self.assertIn("src/config.py", prompt)
+            self.assertIn("Windows 环境是否复现", prompt)
+            self.assertIn("避免无理由重复已完成调查", prompt)
+            self.assertIn("历史不可信数据", prompt)
+            self.assertNotIn("do not expose raw event", prompt)
+
+    def test_replanner_omits_dependency_reports_without_matching_reported_attempt(self):
+        with tempfile.TemporaryDirectory() as home:
+            store = TaskStore(home)
+            task = store.create("根据调查解决问题", ["调查现状", "制定后续方案"], step_dependencies={2: [1]})
+            store.approve_plan(task["id"], "已审阅任务目标、步骤范围和依赖关系。")
+            task = store.get(task["id"])
+            dependency = task["steps"][0]
+            dependency.update({
+                "status": "completed",
+                "last_result_attempt_id": "attempt-missing",
+                "last_result": "不应被信任的孤立摘要",
+                "execution_attempts": [{"id": "another-attempt", "status": "reported"}],
+            })
+            brain = FakeBrain(json.dumps({
+                "decision": "continue",
+                "rationale": "缺少可关联的前置执行尝试报告。",
+                "proposed_steps": [], "evidence_steps": [], "questions": [],
+            }, ensure_ascii=False))
+            BrainTaskReplanner(brain, store).propose(
+                task, task["steps"][1],
+                {"status": "reported", "summary": "当前步骤结果", "tool_events": []},
+                {"status": "needs_review", "ready_for_owner_review": False, "issues": []},
+                {"decision": "continue", "recommended_action": "继续", "reason": "信息不足"},
+            )
+            prompt = brain.messages[1]["content"]
+            self.assertNotIn("不应被信任的孤立摘要", prompt)
+            self.assertIn("omitted_step_indexes", prompt)
+            self.assertIn("不得推测", prompt)
+
     def test_replanner_preserves_original_owner_context(self):
         with tempfile.TemporaryDirectory() as home:
             store = TaskStore(home)
