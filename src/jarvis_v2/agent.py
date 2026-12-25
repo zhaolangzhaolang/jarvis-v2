@@ -48,12 +48,21 @@ class AgentOrchestrator:
         if path.parent != root or path.name != f"{proposal_id}.md" or not path.is_file():
             return None
 
+        linked = proposal.get("linked_capabilities", [])
+        capability_names = [
+            str(item.get("capability_id")) for item in linked
+            if isinstance(item, dict) and isinstance(item.get("capability_id"), str)
+        ]
+        registry = getattr(self.growth_engine, "capability_registry", None)
         for existing in self.task_store.list_tasks(limit=100):
             context = existing.get("context")
             if isinstance(context, dict) and (
                 context.get("type") == "capability_proposal"
                 and context.get("proposal_id") == proposal_id
             ):
+                if registry is not None:
+                    for capability_id in dict.fromkeys(capability_names):
+                        registry.link_development_task(capability_id, existing["id"])
                 return {"status": "task_reused", "task_id": existing["id"]}
 
         proposal_text = path.read_text(encoding="utf-8")
