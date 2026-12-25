@@ -182,7 +182,7 @@ class TestCapabilityRegistry(unittest.TestCase):
             capabilities = Path(workspace) / "capabilities"
             capabilities.mkdir()
             module = capabilities / "hello.py"
-            module.write_text("def invoke(arguments):\\n    return 'hello'\\n", encoding="utf-8")
+            module.write_text("def invoke(arguments):\n    return 'hello'\n", encoding="utf-8")
             digest = hashlib.sha256(module.read_bytes()).hexdigest()
             with patch.dict(os.environ, {"JARVIS_WORKSPACE": workspace}):
                 passed = self.registry.record_verification(
