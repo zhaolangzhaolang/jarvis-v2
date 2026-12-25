@@ -1923,7 +1923,7 @@ class TestCapabilityProposalTaskPrompt(unittest.TestCase):
                     }],
                 }],
             },
-            {"index": 5, "description": "汇总实现与验收证据",
+            {"index": 5, "description": "汇总实现与验收证据"},
         )
         self.assertIn("approval-final", prompt)
         self.assertIn("batch-final", prompt)
