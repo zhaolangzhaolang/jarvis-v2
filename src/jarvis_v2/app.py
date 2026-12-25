@@ -1460,6 +1460,7 @@ def main() -> None:
         loaded_capabilities = tools.load_approved_capabilities(capability_registry)
         if loaded_capabilities:
             print("JARVIS: 已加载主人批准的本地能力工具：" + ", ".join(loaded_capabilities))
+            print("JARVIS: 扩展模块是受信任的本地 Python 代码，在当前进程权限内运行；不提供独立沙箱隔离。")
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"JARVIS: 本地能力模块加载受阻；基础工具仍可使用：{exc}")
     experience_store = ExperienceStore()
@@ -1671,6 +1672,7 @@ def main() -> None:
                     f"SHA-256={item['runtime_module_sha256']}。"
                 )
                 print("JARVIS: 旧验收和批准已失效；请重新运行能力验收并由主人批准后，重启才会加载该工具。")
+                print("JARVIS: 模块代码经主人批准后会在 JARVIS 进程权限内运行，不是沙箱；请先审阅完整代码。")
             except (ValueError, OSError, RuntimeError, TypeError) as exc:
                 print(f"能力模块绑定失败：{exc}")
             continue
