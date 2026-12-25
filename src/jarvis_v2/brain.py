@@ -2,12 +2,22 @@
 from __future__ import annotations
 import json, os, urllib.error, urllib.request
 from urllib.parse import urlsplit
+from .local_model_config import load_preset
 
 class Brain:
     """Talk to a configured Chat Completions endpoint, or run locally without one."""
     def __init__(self) -> None:
         self.base_url = os.getenv("JARVIS_MODEL_BASE_URL", "").strip().rstrip("/")
         self.model = os.getenv("JARVIS_MODEL_NAME", "").strip()
+        self.local_config_error = None
+        if not self.base_url and not self.model:
+            try:
+                preset = load_preset()
+                if preset:
+                    self.model, port = preset
+                    self.base_url = f"http://127.0.0.1:{port}/v1"
+            except (OSError, ValueError) as exc:
+                self.local_config_error = str(exc)
         self.timeout = self._timeout_from_env()
 
     @staticmethod
@@ -26,6 +36,8 @@ class Brain:
         return bool(self.base_url and self.model)
 
     def status(self) -> str:
+        if self.local_config_error:
+            return f"本地模型配置读取失败：{self.local_config_error}"
         if not self.base_url and not self.model:
             return "本地演示模式（尚未配置模型）"
         if not self.base_url or not self.model:

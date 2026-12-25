@@ -31,6 +31,7 @@ from .task_planner import create_task_plan
 from .tools import ToolRegistry
 from .browser_panel import BrowserPanel
 from .document_delivery_panel import DocumentDeliveryPanel
+from .local_model_panel import open_local_model_panel
 from .execution_verifier import verify_execution_evidence
 from .repair_execution import (
     list_pending_repair_approvals, reject_pending_repair_approval,
@@ -2006,6 +2007,11 @@ class JarvisDesktop:
             command=self._test_model_connection,
         )
         self.model_test_button.pack(side="right", padx=(0, 8))
+        self.local_model_button = ttk.Button(
+            header, text="本地模型", style="Jarvis.TButton",
+            command=lambda: open_local_model_panel(self.root),
+        )
+        self.local_model_button.pack(side="right", padx=(0, 8))
         ttk.Button(
             header, text="DOCS", style="Jarvis.TButton",
             command=self._open_document_delivery_panel,

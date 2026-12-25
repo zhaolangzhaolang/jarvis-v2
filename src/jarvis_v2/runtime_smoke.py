@@ -42,6 +42,14 @@ def check_desktop_shell() -> dict[str, Any]:
                 app = JarvisDesktop(root, brain, memory, tools)
                 root.update_idletasks()
                 root.update()
+                previous_windows = set(root.winfo_children())
+                app.local_model_button.invoke()
+                root.update_idletasks()
+                panels = [child for child in root.winfo_children()
+                          if child not in previous_windows and isinstance(child, tk.Toplevel)]
+                if len(panels) != 1 or not panels[0].winfo_exists():
+                    raise RuntimeError("本地模型配置面板未能初始化")
+                panels[0].destroy()
                 app._open_document_delivery_panel()
                 root.update_idletasks()
                 root.update()
@@ -57,7 +65,7 @@ def check_desktop_shell() -> dict[str, Any]:
                 return {
                     "name": "Desktop HUD",
                     "status": "ok",
-                    "detail": "真实 JARVIS Desktop、HUD、任务/能力面板、聊天输入区和文档交付主人审批面板已初始化、完成事件刷新并正常关闭。",
+                    "detail": "真实 JARVIS Desktop、HUD、聊天输入区、本地模型配置和文档交付面板已初始化、完成事件刷新并正常关闭。",
                 }
             finally:
                 if previous_home is None:
