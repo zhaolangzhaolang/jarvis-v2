@@ -29,6 +29,13 @@ _BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
 _UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
+def _is_finite_number(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
 def _validate_capability_tool_parameters(value: object) -> dict:
     """Accept a deliberately small JSON Schema subset for local capability tools."""
     if not isinstance(value, dict) or set(value) - {"type", "properties", "required", "additionalProperties"}:
@@ -73,7 +80,7 @@ def _validate_capability_tool_parameters(value: object) -> dict:
                     raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
                 if kind == "number" and (
                     isinstance(choice, bool) or not isinstance(choice, (int, float))
-                    or not math.isfinite(choice)
+                    or not _is_finite_number(choice)
                 ):
                     raise ValueError(f"能力工具参数 {name} 的 enum 类型不匹配")
                 if kind == "boolean" and not isinstance(choice, bool):
@@ -90,7 +97,7 @@ def _validate_capability_tool_parameters(value: object) -> dict:
         for key in ("minimum", "maximum"):
             if key in raw:
                 number = raw[key]
-                if kind not in {"integer", "number"} or isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+                if kind not in {"integer", "number"} or isinstance(number, bool) or not isinstance(number, (int, float)) or not _is_finite_number(number):
                     raise ValueError(f"能力工具参数 {name} 的 {key} 无效")
                 prop[key] = number
         if prop.get("minimum", float("-inf")) > prop.get("maximum", float("inf")):
@@ -113,7 +120,7 @@ def _validate_capability_tool_arguments(arguments: dict, schema: dict) -> None:
         valid = (
             isinstance(value, str) if kind == "string" else
             isinstance(value, int) and not isinstance(value, bool) if kind == "integer" else
-            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) if kind == "number" else
+            isinstance(value, (int, float)) and not isinstance(value, bool) and _is_finite_number(value) if kind == "number" else
             isinstance(value, bool)
         )
         if not valid:
