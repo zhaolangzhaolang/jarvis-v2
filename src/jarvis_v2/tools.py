@@ -622,9 +622,43 @@ class ToolRegistry:
             if not callable(invoke):
                 continue
 
-            def handler(arguments, _invoke=invoke):
+            def handler(
+                arguments, _invoke=invoke, _registry=capability_registry,
+                _capability_id=item["capability_id"], _module_path=module_path,
+                _expected_digest=expected_digest,
+            ):
                 if not isinstance(arguments, dict):
                     raise ValueError("能力模块参数必须是 JSON 对象")
+                current = _registry.get(_capability_id)
+                if (
+                    current.get("status") != "available"
+                    or current.get("verification_status") != "passed"
+                    or not current.get("owner_approved_at")
+                    or current.get("runtime_module_path") != _module_path
+                    or current.get("runtime_module_sha256") != _expected_digest
+                ):
+                    raise PermissionError("能力当前未获主人批准或运行时绑定已变化；拒绝调用")
+                for dependency_id in current.get("dependencies", []):
+                    dependency = _registry.get(dependency_id)
+                    if (
+                        dependency.get("status") != "available"
+                        or dependency.get("verification_status") != "passed"
+                        or not dependency.get("owner_approved_at")
+                    ):
+                        raise PermissionError(f"能力依赖 {dependency_id} 当前未获批准；拒绝调用")
+                current_root = workspace_root()
+                raw_capability_root = current_root / "capabilities"
+                source = current_root / _module_path
+                if raw_capability_root.is_symlink() or source.is_symlink():
+                    raise PermissionError("能力模块路径变为符号链接；拒绝调用")
+                try:
+                    resolved_source = source.resolve(strict=True)
+                    resolved_source.relative_to(raw_capability_root.resolve())
+                    current_digest = hashlib.sha256(resolved_source.read_bytes()).hexdigest()
+                except (OSError, ValueError) as exc:
+                    raise PermissionError("能力模块当前路径不可验证；拒绝调用") from exc
+                if current_digest != _expected_digest:
+                    raise PermissionError("能力模块 SHA-256 已变化；拒绝调用")
                 result = _invoke(arguments)
                 if not isinstance(result, str):
                     raise ValueError("能力模块 invoke(arguments) 必须返回文本")
