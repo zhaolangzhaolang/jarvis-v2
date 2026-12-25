@@ -6,9 +6,9 @@ from typing import Any
 _RULES = {
     "memory": (("记忆", "回忆", "之前", "历史对话", "长期事实", "remember", "memory"), ("search_memory", "search_facts", "related_facts")),
     "file_read": (("读取文件", "查看文件", "检查文件", "读文件", "文件内容", "看看文件", "读一下文件", "打开文件", "读取 readme", "阅读 readme", "查看 readme", "打开 readme", "read file", "inspect file", "readme"), ("read_file", "inspect_file")),
-    "file_search": (("搜索文件", "查找文件", "文件中", "代码中", "找文件", "搜索代码", "搜一下代码", "查找函数", "查找定义", "代码里有没有", "search files", "search code", "find function"), ("search_files",)),
+    "file_search": (("搜索文件", "查找文件", "文件中", "代码中", "找文件", "搜索代码", "搜一下代码", "查找函数", "查找定义", "代码里有没有", "search files", "search code", "find function"), ("search_files", "workspace_evidence_brief")),
     "file_change": (("多文件", "多个文件", "multiple files", "核验文件", "验证文件", "文件哈希", "verify file", "file verification", "创建文件", "新建文件", "写入文件", "修改文件", "保存文件", "保存到文件", "生成文件", "输出文件", "写报告", "保存报告", "导出文件", "生成文档", "整理成文档", "整理为文档", "形成报告", "撰写报告", "markdown", "csv", "json", "导出为文本", "create file", "write file", "save to file", "write report", "export file"), ("inspect_file", "read_file", "preview_file_change", "prepare_repair_change", "prepare_repair_batch", "prepare_document_delivery", "verify_file_deliverables")),
-    "project_analysis": (("分析项目", "项目结构", "代码结构", "静态分析", "查看项目目录", "列出项目文件", "项目有哪些文件", "仓库结构", "repo structure", "project directory", "list project files", "analyze project"), ("analyze_project", "workspace")),
+    "project_analysis": (("分析项目", "项目结构", "代码结构", "静态分析", "查看项目目录", "列出项目文件", "项目有哪些文件", "仓库结构", "repo structure", "project directory", "list project files", "analyze project"), ("analyze_project", "workspace", "workspace_evidence_brief")),
     "testing": (("测试", "运行测试", "单元测试", "test", "pytest", "unittest"), ("run_tests",)),
     "repair": (("修复", "修改代码", "改代码", "修复代码", "代码变更", "代码修改", "开发能力", "能力开发", "实现能力", "bug", "故障"), ("inspect_file", "read_file", "analyze_project", "run_tests", "find_repair_experience", "find_repair_patterns", "create_repair_plan", "prepare_repair_change", "prepare_repair_batch", "verify_file_deliverables")),
     "task_management": (("任务", "步骤", "继续执行", "task", "step"), ("create_task", "list_tasks", "update_task_step")),
@@ -32,7 +32,7 @@ _READ_ONLY_EVIDENCE_TOOLS = {
     "browser_inspect", "browser_inspect_controls", "get_browser_task_context",
     "verify_browser_evidence", "verify_file_deliverables",
     "verify_file_content_expectation", "search_memory", "search_facts",
-    "related_facts", "time", "calc",
+    "related_facts", "time", "calc", "workspace_evidence_brief",
 }
 
 
